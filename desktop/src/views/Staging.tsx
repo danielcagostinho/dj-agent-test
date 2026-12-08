@@ -1,0 +1,151 @@
+import { Inbox, Pause, Play, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { usePlayer } from "@/components/PlayerProvider";
+import { Button } from "@/components/ui/button";
+import { ListSkeleton } from "@/components/ui/skeleton";
+import { type LibraryRow, type StagingRow, api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+// The player speaks LibraryRow; a staging file only has partial info, so fill the
+// rest with harmless defaults (the player reads path/title/version/artist/format).
+function toPlayerRow(r: StagingRow): LibraryRow {
+  return {
+    artist: r.artist,
+    title: r.title,
+    version: r.version ?? "",
+    format: r.format,
+    size_mb: r.size_mb,
+    folder: "",
+    file: r.name,
+    path: r.path,
+  };
+}
+
+type Sort = "newest" | "oldest" | "name" | "size";
+
+const SORTS: { id: Sort; label: string }[] = [
+  { id: "newest", label: "Newest first" },
+  { id: "oldest", label: "Oldest first" },
+  { id: "name", label: "Name (A–Z)" },
+  { id: "size", label: "Largest first" },
+];
+
+function sortRows(rows: StagingRow[], sort: Sort): StagingRow[] {
+  const r = [...rows];
+  switch (sort) {
+    case "newest":
+      return r.sort((a, b) => b.mtime - a.mtime);
+    case "oldest":
+      return r.sort((a, b) => a.mtime - b.mtime);
+    case "name":
+      return r.sort((a, b) => a.name.localeCompare(b.name));
+    case "size":
+      return r.sort((a, b) => (b.size_mb ?? 0) - (a.size_mb ?? 0));
+  }
+}
+
+export function StagingView() {
+  const { current, isPlaying, play, toggle } = usePlayer();
+  const [rows, setRows] = useState<StagingRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort>("newest");
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.staging();
+      if (!res.configured) setError("No staging folder chosen yet — pick one in Settings.");
+      setRows(res.rows);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const sorted = sortRows(rows, sort);
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex items-center justify-between px-8 pt-7">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Staging</h1>
+          <p className="text-sm text-muted-foreground">
+            What’s in the folder you download new music to, before it goes into your library.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as Sort)}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          >
+            {SORTS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <Button variant="outline" size="sm" onClick={() => void load()}>
+            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /> Refresh
+          </Button>
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 space-y-2 overflow-auto px-8 py-6">
+        {loading && <ListSkeleton rows={6} />}
+        {error && (
+          <div className="rounded-md border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+            {error}
+          </div>
+        )}
+        {!loading && !error && rows.length === 0 && (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+            <Inbox className="h-8 w-8" />
+            <div>Nothing in your staging folder yet.</div>
+          </div>
+        )}
+
+        {!loading &&
+          sorted.map((r) => {
+            const active = current?.path === r.path;
+            const activePlaying = active && isPlaying;
+            return (
+              <div key={r.path} className="rounded-lg border border-border/60 bg-card/40 px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    title={activePlaying ? "Pause" : "Play"}
+                    onClick={() =>
+                      active ? toggle() : play(toPlayerRow(r), sorted.map(toPlayerRow))
+                    }
+                  >
+                    {activePlaying ? (
+                      <Pause className="h-4 w-4" />
+                    ) : (
+                      <Play className="ml-0.5 h-4 w-4" />
+                    )}
+                  </Button>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium">{r.name}</div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      {[r.format.toUpperCase(), r.size_mb ? `${r.size_mb} MB` : null]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,7 @@
+# What the desktop app's Python sidecar (api/server.py) needs — and what the
+# packaged build bundles with PyInstaller.
+mutagen                  # tags + embedded album art
+numpy                    # waveform
+soundfile                # waveform + AIFF → WAV for playback
+fastapi>=0.110
+uvicorn[standard]>=0.29

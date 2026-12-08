@@ -1,0 +1,123 @@
+"""The read models behind the desktop app: settings, the library, staging.
+
+Everything here only reads the user's folders; the one write is the app's own
+config (via `dj_agent.config`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+from pathlib import Path
+
+from dj_agent import tags
+from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
+from dj_agent.library import AUDIO_EXTENSIONS, FilesystemLibrary, _parse_filename
+
+
+def settings_status(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> dict:
+    """What's configured — drives the setup screen."""
+    cfg = load_config(config_path)
+    return {"library_path": cfg.library_path, "staging_path": cfg.staging_path}
+
+
+def _album_cache_path(config_path: str | Path) -> Path:
+    return Path(config_path).parent / "albums.json"
+
+
+def _load_album_cache(config_path: str | Path) -> dict:
+    try:
+        return json.loads(_album_cache_path(config_path).read_text())
+    except Exception:
+        return {}
+
+
+def _file_tags(path: str, mtime: float, cache: dict) -> dict:
+    """The file's album + year tags, memoized by (path, mtime) so a full library
+    render only opens files that are new or changed since the last load — reading
+    tags for every file on every refresh would be too slow. Mutates `cache`."""
+    ent = cache.get(path)
+    if ent and ent.get("m") == mtime and "y" in ent:
+        return ent
+    album, year = tags.read_album_year(path)
+    ent = {"m": mtime, "a": album, "y": year}
+    cache[path] = ent
+    return ent
+
+
+def library_view(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> list[dict]:
+    """Every file in the library folder with parsed identity, album/year, format
+    and size — the read model behind the Library view."""
+    config = load_config(config_path)
+    if not config.library_path:
+        raise RuntimeError("no library configured — run configure(<library folder>) first")
+
+    root = Path(config.library_path)
+    album_cache = _load_album_cache(config_path)  # file album tags, memoized by mtime
+    album_cache_size = len(album_cache)
+    rows: list[dict] = []
+    for lt in FilesystemLibrary(config.library_path).owned():
+        p = Path(lt.path)
+        try:
+            st = p.stat()
+            size_mb = round(st.st_size / 1_048_576, 1)
+            mtime = st.st_mtime
+        except OSError:
+            size_mb, mtime = None, 0.0
+        sub = str(p.parent.relative_to(root)) if p.parent != root else ""
+        ft = _file_tags(lt.path, mtime, album_cache)
+        rows.append(
+            {
+                "artist": lt.track.artist,
+                "title": lt.track.title,
+                "version": lt.track.version or "",
+                "album": ft["a"],
+                "year": ft["y"],
+                "format": p.suffix.lower().lstrip("."),
+                "size_mb": size_mb,
+                "folder": "" if sub == "." else sub,
+                "file": p.name,
+                "path": lt.path,
+            }
+        )
+    if len(album_cache) != album_cache_size:  # new/changed files were read → persist
+        with contextlib.suppress(OSError):
+            _album_cache_path(config_path).write_text(json.dumps(album_cache))
+    return rows
+
+
+def staging_view(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> dict:
+    """Audio files currently in the staging folder (incoming downloads), with
+    identity parsed from each filename, newest first. Recurses so files inside
+    subfolders still show."""
+    config = load_config(config_path)
+    if not config.staging_path:
+        raise RuntimeError("no staging folder configured")
+    target = Path(config.staging_path)
+    rows: list[dict] = []
+    for p in sorted(target.rglob("*")):
+        if not p.is_file() or p.suffix.lower() not in AUDIO_EXTENSIONS:
+            continue
+        parsed = _parse_filename(p.stem)
+        try:
+            st = p.stat()
+            size_mb: float | None = round(st.st_size / (1024 * 1024), 1)
+            # Arrival time, not content mtime: downloads often keep the source
+            # file's mtime. st_birthtime (macOS creation time) survives a move.
+            mtime = getattr(st, "st_birthtime", st.st_mtime)
+        except OSError:
+            size_mb, mtime = None, 0.0
+        rows.append(
+            {
+                "name": p.name,
+                "path": str(p),
+                "artist": parsed.artist,
+                "title": parsed.title,
+                "version": parsed.version,
+                "format": p.suffix.lstrip(".").lower(),
+                "size_mb": size_mb,
+                "mtime": mtime,  # epoch seconds — the UI sorts by this
+            }
+        )
+    rows.sort(key=lambda r: r["mtime"], reverse=True)
+    return {"staging": config.staging_path, "count": len(rows), "rows": rows}

@@ -1,0 +1,86 @@
+name: Desktop build
+
+# Builds the desktop app for macOS (Apple Silicon) and Windows: freezes the
+# Python sidecar with PyInstaller, smoke-tests it, then packages the Electron app.
+# Triggered by pushing a release tag (packaging/release.sh makes one), or by hand
+# from the Actions tab. Installers land as run artifacts.
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+# The jobs only read the repo; don't hand them a token that can write.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15  # Apple Silicon (macos-14 is no longer offered)
+            installer: |
+              desktop/release/*.dmg
+              desktop/release/SHA256SUMS.txt
+          - os: windows-latest
+            installer: |
+              desktop/release/*.exe
+              desktop/release/SHA256SUMS.txt
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          app="$(node -p "require('./desktop/package.json').version")"
+          if [ "desktop-v$app" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME but desktop/package.json is $app — use packaging/release.sh"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install Python deps
+        run: pip install -r requirements-dev.txt
+
+      - name: Freeze the sidecar
+        run: python packaging/build_sidecar.py
+      - name: Smoke-test the frozen sidecar
+        run: python packaging/smoke_sidecar.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install desktop deps
+        working-directory: desktop
+        run: npm ci
+      - name: Package the app (unsigned)
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run package
+
+      # The installers aren't code-signed, so give people a checksum to verify
+      # the file they downloaded is the one this run built.
+      - name: Checksums
+        working-directory: desktop/release
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(*.dmg *.exe)
+          if command -v sha256sum >/dev/null; then sha256sum "${files[@]}"; else shasum -a 256 "${files[@]}"; fi | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dj-agent-test-${{ github.ref_type == 'tag' && github.ref_name || 'manual' }}-${{ runner.os }}
+          path: ${{ matrix.installer }}
+          if-no-files-found: error
+          retention-days: 30

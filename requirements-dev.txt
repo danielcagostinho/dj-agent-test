@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest
+ruff
+httpx        # FastAPI's TestClient
+pyinstaller  # packaging/build_sidecar.py
