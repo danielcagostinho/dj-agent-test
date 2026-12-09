@@ -3,6 +3,7 @@ import { PlayerProvider } from "@/components/PlayerProvider";
 import { Sidebar, type ViewId } from "@/components/Sidebar";
 import { api } from "@/lib/api";
 import { LibraryView } from "@/views/Library";
+import { OnboardingView } from "@/views/Onboarding";
 import { SettingsView } from "@/views/Settings";
 import { StagingView } from "@/views/Staging";
 
@@ -11,6 +12,8 @@ const VIEWS: ViewId[] = ["library", "staging", "settings"];
 export default function App() {
   const [view, setView] = useState<ViewId | null>(null);
   const [libraryQuery, setLibraryQuery] = useState("");
+  // First run: the welcome flow, full-screen, until a library folder is saved.
+  const [onboarding, setOnboarding] = useState(false);
 
   // Browser-style view history for the back/forward buttons. Refs (not state) so
   // the closures always see the latest; `bump` re-renders for the enabled state.
@@ -43,17 +46,22 @@ export default function App() {
     }
   }
 
-  // First run (no library folder) → Setup. Otherwise restore the last view from a
-  // previous session, defaulting to Library.
+  // First run (no library folder) → the welcome flow. Otherwise restore the last
+  // view from a previous session, defaulting to Library.
   useEffect(() => {
     api
       .settings()
       .then((s) => {
-        if (!s.library_path) return pushView("settings");
+        if (!s.library_path) {
+          setOnboarding(true);
+          return pushView("library");
+        }
         const saved = localStorage.getItem("dj-view") as ViewId | null;
         pushView(saved && VIEWS.includes(saved) ? saved : "library");
       })
-      .catch(() => pushView("library"));
+      // Couldn't read settings (e.g. the sidecar was still starting): Setup is the
+      // safe landing, since it works whether or not folders are already chosen.
+      .catch(() => pushView("settings"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -64,9 +72,18 @@ export default function App() {
 
   if (view === null) return <div className="h-full w-full bg-background" />;
 
+  if (onboarding) {
+    return (
+      <>
+        <div className="fixed inset-x-0 top-0 z-30 h-7 [-webkit-app-region:drag]" />
+        <OnboardingView onFinish={() => setOnboarding(false)} />
+      </>
+    );
+  }
+
   return (
     <PlayerProvider>
-      <div className="flex h-full w-full">
+      <div className="flex h-full w-full motion-safe:animate-appear">
         {/* The window is frameless (titleBarStyle: hiddenInset), so it can only be
             moved by an -webkit-app-region: drag zone. This slim top strip is that
             handle; it sits above every view's header (titles start at pt-7) and
@@ -83,9 +100,13 @@ export default function App() {
         <main className="min-w-0 flex-1">
           {view === "settings" && <SettingsView onDone={() => pushView("library")} />}
           {view === "library" && (
-            <LibraryView query={libraryQuery} onQueryChange={setLibraryQuery} />
+            <LibraryView
+              query={libraryQuery}
+              onQueryChange={setLibraryQuery}
+              onOpenSettings={() => pushView("settings")}
+            />
           )}
-          {view === "staging" && <StagingView />}
+          {view === "staging" && <StagingView onOpenSettings={() => pushView("settings")} />}
         </main>
       </div>
     </PlayerProvider>
