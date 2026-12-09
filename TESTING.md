@@ -21,16 +21,13 @@ The app isn't code-signed yet, so your computer will warn you the first time.
 **Mac**
 
 1. Open the `.dmg` and drag **dj-agent-test** into Applications.
-2. Open Terminal and run:
-   ```bash
-   xattr -cr /Applications/dj-agent-test.app
-   ```
-   Without this, macOS says the app "is damaged" or "can't be checked for
-   malicious software". It isn't damaged; the warning is about the missing signature.
-3. Open the app from Applications.
-
-If macOS still blocks it, open **System Settings → Privacy & Security**, scroll down,
-and click **Open Anyway** next to dj-agent-test.
+   **Don't open it from the disk image window**; always open it from Applications.
+2. Open the app from Applications. macOS says *"Apple could not verify
+   'dj-agent-test.app' is free of malware…"*. Click **Done** (not Move to Trash).
+3. Open **System Settings → Privacy & Security**, scroll down to **Security**, and
+   click **Open Anyway** next to the message about dj-agent-test.
+4. Click **Open Anyway** again and enter your password. From then on it opens
+   normally.
 
 **Windows**
 
@@ -44,8 +41,9 @@ file's checksum. Compare with `shasum -a 256 <file>` (Mac) or
 
 ## 3. What to try
 
-1. **Setup:** pick your **Library folder** (your main music folder) and your
-   **Staging folder** (where new downloads land). Subfolders are included.
+1. **Welcome:** the first launch walks you through setup. Pick your **Library
+   folder** (your main music folder) and, optionally, your **Staging folder**
+   (where new downloads land). Does the track count it shows look right?
 2. **Library:** does every track show up? Are artist, title and version read
    correctly from the filename? Do search and sort behave?
 3. **Staging:** do new downloads show up? Try each sort option.

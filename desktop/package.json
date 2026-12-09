@@ -58,7 +58,8 @@
     "mac": {
       "target": "dmg",
       "category": "public.app-category.music",
-      "identity": null
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "win": {
       "target": "nsis"
