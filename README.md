@@ -5,6 +5,8 @@ folder and the folder you download new tracks to; it lists both, parses
 `Artist - Title (Version)` from the filenames, shows embedded album art, and plays
 any track with a frequency-coloured waveform.
 
+**Testers:** start with [TESTING.md](TESTING.md). It covers download, install and how to report bugs.
+
 It only reads your files — nothing is renamed, retagged, moved or deleted. The
 one thing it writes is its own settings, in `~/.dj-agent-test-app/`.
 
