@@ -103,5 +103,7 @@ export const api = {
   settings: () => getJSON<SettingsStatus>("/api/settings"),
   saveFolders: (folders: { library_path?: string; staging_path?: string }) =>
     sendJSON<SettingsStatus>("PUT", "/api/settings/folders", folders),
+  folderPreview: (path: string) =>
+    getJSON<{ tracks: number }>(`/api/folder-preview?path=${encodeURIComponent(path)}`),
   pickFolder: () => window.djAgent?.pickFolder?.() ?? Promise.resolve(null),
 };

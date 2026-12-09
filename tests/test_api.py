@@ -115,3 +115,20 @@ def test_there_is_no_way_to_write_to_the_users_files():
         if method not in {"GET", "HEAD"}
     }
     assert writes == {("PUT", "/api/settings/folders")}
+
+
+def test_folder_preview_counts_tracks_before_saving(tmp_path):
+    (tmp_path / "A - One.mp3").write_bytes(b"")
+    (tmp_path / "B - Two.wav").write_bytes(b"")
+    (tmp_path / "cover.jpg").write_bytes(b"")
+
+    res = _client().get("/api/folder-preview", params={"path": str(tmp_path)})
+
+    assert res.status_code == 200
+    assert res.json() == {"tracks": 2}
+
+
+def test_folder_preview_rejects_a_missing_folder(tmp_path):
+    res = _client().get("/api/folder-preview", params={"path": str(tmp_path / "nope")})
+
+    assert res.status_code == 400

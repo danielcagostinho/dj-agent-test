@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from dj_agent import app as dj
 from dj_agent import tags
 from dj_agent.config import configure, configure_staging, load_config
+from dj_agent.library import count_audio_files
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
 # anything that reaches it.
@@ -93,6 +94,16 @@ def settings_folders(folders: FoldersIn) -> dict:
     except NotADirectoryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return dj.settings_status()
+
+
+@api.get("/api/folder-preview")
+def folder_preview(path: str) -> dict:
+    """How many tracks a folder holds, so setup can show it before saving. Reads
+    only file names; returns a count, never the names themselves."""
+    try:
+        return {"tracks": count_audio_files(path)}
+    except NotADirectoryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @api.get("/api/library")

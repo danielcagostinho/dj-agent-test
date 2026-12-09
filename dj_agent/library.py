@@ -67,6 +67,15 @@ class LibraryTrack:
     path: str
 
 
+def count_audio_files(folder: str | Path) -> int:
+    """How many supported audio files sit under a folder (subfolders included).
+    Used to preview a folder before it's saved as the library or staging folder."""
+    root = Path(folder)
+    if not root.is_dir():
+        raise NotADirectoryError(f"not a folder: {root}")
+    return sum(1 for p in root.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS)
+
+
 class FilesystemLibrary:
     """Owned music under a folder. Built from config.library_path."""
 

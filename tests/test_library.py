@@ -3,7 +3,7 @@ from 'Artist - Title (Version).ext' filenames."""
 
 import pytest
 
-from dj_agent.library import FilesystemLibrary
+from dj_agent.library import FilesystemLibrary, count_audio_files
 from dj_agent.track import Track
 
 
@@ -113,3 +113,19 @@ def test_owned_handles_flac_wav_and_aiff(tmp_path):
 
 def test_owned_of_an_empty_library_is_empty(tmp_path):
     assert FilesystemLibrary(tmp_path).owned() == []
+
+
+def test_count_audio_files_counts_supported_audio_in_subfolders(tmp_path):
+    (tmp_path / "House").mkdir()
+    (tmp_path / "A - One.mp3").write_bytes(b"")
+    (tmp_path / "House" / "B - Two.FLAC").write_bytes(b"")
+    (tmp_path / "House" / "C - Three.aiff").write_bytes(b"")
+    (tmp_path / "cover.jpg").write_bytes(b"")
+    (tmp_path / "notes.txt").write_bytes(b"")
+
+    assert count_audio_files(tmp_path) == 3
+
+
+def test_count_audio_files_rejects_a_missing_folder(tmp_path):
+    with pytest.raises(NotADirectoryError):
+        count_audio_files(tmp_path / "nope")
