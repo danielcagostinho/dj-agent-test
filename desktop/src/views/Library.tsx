@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, Disc3, Pause, Play, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { FolderNotSet } from "@/components/FolderNotSet";
 import { usePlayer } from "@/components/PlayerProvider";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
@@ -73,9 +74,11 @@ function Metric({ label, value, sub }: { label: string; value: string; sub?: str
 export function LibraryView({
   query,
   onQueryChange,
+  onOpenSettings,
 }: {
   query: string;
   onQueryChange: (q: string) => void;
+  onOpenSettings: () => void;
 }) {
   const [data, setData] = useState<LibraryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -181,13 +184,11 @@ export function LibraryView({
             Couldn’t reach the local API: {error}
           </div>
         )}
-        {!error && data && !data.configured && (
-          <div className="rounded-md border border-border bg-card p-6 text-sm text-muted-foreground">
-            No library folder configured yet.
-          </div>
+        {!error && !loading && data && !data.configured && (
+          <FolderNotSet folder="library" onOpenSettings={onOpenSettings} />
         )}
         {!error && loading && <ListSkeleton rows={12} />}
-        {!error && !loading && (
+        {!error && !loading && data?.configured && (
           <table className="min-w-full border-separate border-spacing-0 whitespace-nowrap text-sm">
             <thead className="sticky top-0 z-10">
               <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">

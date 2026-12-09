@@ -1,5 +1,6 @@
 import { Inbox, Pause, Play, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { FolderNotSet } from "@/components/FolderNotSet";
 import { usePlayer } from "@/components/PlayerProvider";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -44,11 +45,12 @@ function sortRows(rows: StagingRow[], sort: Sort): StagingRow[] {
   }
 }
 
-export function StagingView() {
+export function StagingView({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { current, isPlaying, play, toggle } = usePlayer();
   const [rows, setRows] = useState<StagingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [configured, setConfigured] = useState(true);
   const [sort, setSort] = useState<Sort>("newest");
 
   async function load() {
@@ -56,7 +58,7 @@ export function StagingView() {
     setError(null);
     try {
       const res = await api.staging();
-      if (!res.configured) setError("No staging folder chosen yet — pick one in Settings.");
+      setConfigured(res.configured);
       setRows(res.rows);
     } catch (e) {
       setError(String(e));
@@ -105,7 +107,10 @@ export function StagingView() {
             {error}
           </div>
         )}
-        {!loading && !error && rows.length === 0 && (
+        {!loading && !error && !configured && (
+          <FolderNotSet folder="staging" onOpenSettings={onOpenSettings} />
+        )}
+        {!loading && !error && configured && rows.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
             <Inbox className="h-8 w-8" />
             <div>Nothing in your staging folder yet.</div>
