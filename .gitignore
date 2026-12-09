@@ -13,3 +13,6 @@ build/
 desktop/release/
 packaging/*.log
 *.tsbuildinfo
+
+# local sample library for manual testing (generated audio)
+test-music/
