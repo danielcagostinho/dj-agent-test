@@ -8,10 +8,13 @@ import { cn } from "@/lib/utils";
 /** Sets by the user's artists (from their library, wishlist and saved sets)
  *  that they haven't saved, with ways to tune who's in it. */
 export function ForYouView({
+  onOpen,
   onListen,
   onSave,
   savedIds,
 }: {
+  /** Open a suggestion's page (player and tracklist) without saving it. */
+  onOpen: (url: string) => void;
   onListen: (url: string) => void;
   onSave: (url: string) => void;
   /** YouTube ids of sets already saved (hidden once saved from here). */
@@ -137,8 +140,8 @@ export function ForYouView({
                         className="group relative overflow-hidden rounded-lg border border-border/60 bg-card/40"
                       >
                         <button
-                          onClick={() => onListen(v.url)}
-                          title="Play without saving"
+                          onClick={() => onOpen(v.url)}
+                          title="Open (player and tracklist), without saving"
                           className="relative block aspect-video w-full bg-muted"
                         >
                           {v.image && (
@@ -161,13 +164,24 @@ export function ForYouView({
                           <X className="h-3.5 w-3.5" />
                         </button>
                         <div className="p-2">
-                          <div className="line-clamp-2 text-xs leading-snug">
+                          <button
+                            onClick={() => onOpen(v.url)}
+                            className="line-clamp-2 text-left text-xs leading-snug hover:underline"
+                          >
                             {v.title}
-                          </div>
+                          </button>
                           <div className="mt-1 flex items-center justify-between gap-2">
                             <span className="truncate text-[11px] text-muted-foreground">
                               {v.channel}
                             </span>
+                            <button
+                              onClick={() => onListen(v.url)}
+                              title="Play now without opening"
+                              aria-label="Play"
+                              className="ml-auto shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                            >
+                              <Play className="h-3 w-3" />
+                            </button>
                             <button
                               onClick={() => onSave(v.url)}
                               className="flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-sky-300 hover:bg-accent"

@@ -42,6 +42,7 @@ import { cn } from "@/lib/utils";
 
 const PLATFORM = { youtube: "YouTube", soundcloud: "SoundCloud" } as const;
 const FOR_YOU = "for-you"; // the For you page, in place of a set
+const PREVIEW = "preview"; // a suggestion opened without saving it
 
 /** Paste (or edit) a set's tracklist and its page link. */
 function TracklistEditor({
@@ -116,11 +117,16 @@ function SetDetail({
   set,
   onChanged,
   onRemoved,
+  onSave,
 }: {
   set: SavedSet;
   onChanged: (s: SavedSet) => void;
   onRemoved: () => void;
+  /** Given for a set shown without saving it (a For you suggestion): its
+   *  page offers Save, and leaves out what needs a saved set. */
+  onSave?: () => void;
 }) {
+  const preview = !!onSave;
   const player = useSetPlayer();
   const [editing, setEditing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -245,7 +251,11 @@ function SetDetail({
             Open on {PLATFORM[set.platform]}{" "}
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
-          {confirming ? (
+          {preview ? (
+            <Button size="sm" onClick={onSave}>
+              <Plus className="h-4 w-4" /> Save set
+            </Button>
+          ) : confirming ? (
             <span className="flex items-center gap-1">
               <Button
                 size="sm"
@@ -334,8 +344,8 @@ function SetDetail({
                   <Crosshair className="h-3.5 w-3.5" /> Now playing
                 </Button>
               )}
-              {!set.tracklist_url && find1001}
-              {chaptersButton}
+              {!set.tracklist_url && !preview && find1001}
+              {!preview && chaptersButton}
               <Button
                 size="sm"
                 variant="outline"
@@ -359,7 +369,7 @@ function SetDetail({
             </div>
           )}
         </div>
-        {(tracks.length === 0 || editing) && (
+        {(tracks.length === 0 || editing) && !preview && (
           <div className="mb-2 flex items-center gap-1">
             {chaptersButton}
             {find1001}
@@ -378,6 +388,11 @@ function SetDetail({
           <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Looking for a tracklist
             on {PLATFORM[set.platform]}…
+          </p>
+        ) : tracks.length === 0 && preview ? (
+          <p className="py-4 text-sm text-muted-foreground">
+            No tracklist found on {PLATFORM[set.platform]}. Save the set to add
+            one (or find it on 1001Tracklists).
           </p>
         ) : tracks.length === 0 || editing ? (
           <TracklistEditor
@@ -539,6 +554,19 @@ export function SetsView() {
   }, []);
 
   const [results, setResults] = useState<YouTubeResult[] | null>(null);
+  // A For you suggestion opened without saving it.
+  const [previewSet, setPreviewSet] = useState<SavedSet | null>(null);
+  async function openSuggestion(url: string) {
+    setError(null);
+    try {
+      const { set, saved } = await setsApi.preview(url);
+      if (saved) return setSelected(saved);
+      setPreviewSet(set);
+      setSelected(PREVIEW);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
   const [searched, setSearched] = useState("");
   const isLink = (text: string) =>
     /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be|soundcloud\.com)\//i.test(
@@ -880,8 +908,25 @@ export function SetsView() {
           <ul className="space-y-1">{others.map(setRow)}</ul>
         </aside>
         <section className="flex min-w-0 flex-1 flex-col">
-          {selected === FOR_YOU ? (
+          {selected === PREVIEW && previewSet ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <button
+                onClick={() => setSelected(FOR_YOU)}
+                className="mb-2 flex items-center gap-1 self-start rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                ← For you
+              </button>
+              <SetDetail
+                key={previewSet.id}
+                set={previewSet}
+                onChanged={() => {}}
+                onRemoved={() => {}}
+                onSave={() => void save(previewSet.url)}
+              />
+            </div>
+          ) : selected === FOR_YOU ? (
             <ForYouView
+              onOpen={(url) => void openSuggestion(url)}
               onListen={(url) => void listen(url)}
               onSave={(url) => void save(url)}
               savedIds={

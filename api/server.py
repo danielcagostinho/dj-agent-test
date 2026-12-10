@@ -985,6 +985,11 @@ def sets_preview(url: str) -> dict:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail="couldn't reach the site; try again") from exc
+    # Its tracklist too (chapters, a top comment, the description), so it can be
+    # looked at before saving. Best effort.
+    text, source = "", None
+    with contextlib.suppress(Exception):
+        text, source = _description_tracklist(link, details)
     return {
         "set": {
             "id": f"preview:{link['platform']}:{link['key']}",
@@ -994,9 +999,11 @@ def sets_preview(url: str) -> dict:
             "image": details.get("image"),
             "embed": details.get("embed"),
             "added_at": 0,
-            "tracklist": None,
-            "tracklist_text": None,
+            "tracklist": parse_tracklist(text) or None if text else None,
+            "tracklist_text": text or None,
             "tracklist_url": None,
+            "tracklist_source": source if text else None,
+            "tracklist_checked": True,
         },
         "saved": None,
     }

@@ -444,3 +444,18 @@ def test_previewing_a_saved_set_points_to_it(monkeypatch, tmp_path):
 
     res = client.get("/api/sets/preview", params={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()
     assert res["saved"] == made["id"]
+
+
+def test_a_preview_includes_the_tracklist_from_the_page(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(
+        server, "fetch_chapters", lambda vid, **kw: ("0:00 A - B\n3:00 C - D", "comment")
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    res = client.get("/api/sets/preview", params={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()
+
+    assert [t["title"] for t in res["set"]["tracklist"]] == ["B", "D"]
+    assert res["set"]["tracklist_source"] == "youtube_comment"
+    assert client.get("/api/sets").json()["sets"] == []  # still nothing saved
