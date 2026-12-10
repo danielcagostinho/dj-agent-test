@@ -62,6 +62,7 @@ from dj_agent.spotify import (
 )
 from dj_agent.spotify_cache import SpotifyCache
 from dj_agent.tracklist import find_url, parse_tracklist, tracklist_title
+from dj_agent.updates import UpdateChecker, is_newer
 from dj_agent.wishlist import WishlistStore
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
@@ -172,6 +173,22 @@ def settings_hidden_playlists(choice: HiddenPlaylistIn) -> dict:
     the app's own config; nothing changes on Spotify."""
     cfg = set_playlist_hidden(choice.id, choice.hidden)
     return {"hidden_playlists": cfg.hidden_playlists}
+
+
+update_checker = UpdateChecker()
+
+
+@api.get("/api/update")
+def update(current: str) -> dict:
+    """Whether a newer release than `current` is out, and where to get it."""
+    latest = update_checker.latest()
+    if not latest:
+        return {"available": False}
+    return {
+        "available": is_newer(latest["version"], current),
+        "version": latest["version"],
+        "url": latest["url"],
+    }
 
 
 @api.get("/api/folder-preview")

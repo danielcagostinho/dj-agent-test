@@ -120,6 +120,17 @@ is shown, for signed in/out, and (b) the site's own export text, when the user
 clicks Copy/Import. Never scrape pages or search the site in the background:
 its terms forbid it. Searches are sent as its form's POST.
 
+## 1001Tracklists panel
+
+`main.cjs` shows 1001tracklists.com in a `WebContentsView` laid over the
+window's panel (`TracklistsPanel.tsx`), session `persist:1001tracklists`:
+sandboxed, no preload, no permissions but clipboard writes, common ad networks
+blocked, and navigation/pop-ups outside 1001tracklists.com and 1001.tl are
+blocked (never sent to the browser). The app reads only (a) which header icon
+is shown, for signed in/out, and (b) the site's own export text, when the user
+clicks Copy/Import. Never scrape pages or search the site in the background:
+its terms forbid it. Searches are sent as its form's POST.
+
 ## Search without connecting (worker/)
 
 `worker/` is a Cloudflare Worker (`dj-agent-test-spotify`) that holds the

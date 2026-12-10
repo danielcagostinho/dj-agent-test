@@ -2,14 +2,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Disc3,
+  Download,
   Heart,
   Inbox,
   Library,
   Radio,
   Settings,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export type ViewId =
@@ -93,6 +95,27 @@ export function Sidebar({
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [active]);
+
+  // A newer release: checked at launch and every 6 hours.
+  const [update, setUpdate] = useState<{ version: string; url: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    const check = () =>
+      api
+        .update(__APP_VERSION__)
+        .then((u) =>
+          setUpdate(
+            u.available && u.version && u.url
+              ? { version: u.version, url: u.url }
+              : null,
+          ),
+        )
+        .catch(() => {});
+    void check();
+    const timer = window.setInterval(check, 6 * 3600 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const item = (id: ViewId, label: string, Icon: NavItem["icon"]) => (
     <button
@@ -181,12 +204,30 @@ export function Sidebar({
       <div className="flex flex-col gap-0.5 border-t border-border/60 px-3 py-2">
         {item("settings", "Settings", Settings)}
       </div>
-      <div
-        className="px-5 py-3 text-xs text-muted-foreground"
-        title="Include this in bug reports"
-      >
-        v{__APP_VERSION__}
-      </div>
+      {update ? (
+        <a
+          href={update.url}
+          target="_blank"
+          rel="noreferrer"
+          title={`Download v${update.version} (you have v${__APP_VERSION__})`}
+          className="mx-3 mb-3 flex items-center gap-2 rounded-md bg-sky-500/15 px-2 py-1.5 text-xs text-sky-300 hover:bg-sky-500/25"
+        >
+          <Download className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0">
+            Update available: v{update.version}
+            <span className="block text-[10px] text-sky-300/70">
+              You have v{__APP_VERSION__}
+            </span>
+          </span>
+        </a>
+      ) : (
+        <div
+          className="px-5 py-3 text-xs text-muted-foreground"
+          title="Include this in bug reports"
+        >
+          v{__APP_VERSION__}
+        </div>
+      )}
     </aside>
   );
 }

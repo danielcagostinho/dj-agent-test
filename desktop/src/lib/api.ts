@@ -330,6 +330,11 @@ export const spotify = {
 
 export const api = {
   health: () => getJSON<{ status: string }>("/api/health"),
+  /** Is a newer release out than this one? */
+  update: (current: string) =>
+    getJSON<{ available: boolean; version?: string; url?: string }>(
+      `/api/update?current=${encodeURIComponent(current)}`,
+    ),
   library: () => getJSON<LibraryResponse>("/api/library"),
   staging: () =>
     getJSON<{
