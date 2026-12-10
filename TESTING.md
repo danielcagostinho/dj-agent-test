@@ -75,6 +75,26 @@ sign-in. If it doesn't work, use **Let the developer know** under the error.
 "Remove playlist" takes it out of your Spotify library (Spotify has no true
 delete).
 
+### New in 0.4
+
+- **Folders update by themselves:** add a track to your Library or Staging
+  folder while the app is open and it appears within a few seconds, marked
+  **New**.
+- **Wishlist arrivals:** when a track on your wishlist turns up in Staging or
+  your Library, a notification asks you to check it's the right one (play it,
+  then **That's it** or **Not this one**).
+- **Paste a tracklist:** in **Wishlist**, **Paste tracklist** takes a set's
+  tracklist (the panel shows how to copy one from 1001Tracklists), finds each
+  track on Spotify, and adds the ones you pick. Unidentified tracks (IDs) can
+  be kept with a link to check back on. Click the pencil on a line to fix it.
+- **Sets:** save YouTube and SoundCloud mixes (paste a link, or search
+  YouTube). Their tracklist is read from the video's chapters or the
+  SoundCloud description when there is one; click a timestamp to jump there.
+  A set keeps playing in a bar at the bottom while you use the rest of the app,
+  and resumes where you left off. Star your favourites.
+- **Hide playlists** you don't need here (e.g. a Christmas one): hover it in
+  the Spotify tab and click the eye. Nothing changes on Spotify.
+
 ### Metadata (needs Spotify)
 
 In **Library**, click **Find metadata**. The app looks each track up on Spotify
