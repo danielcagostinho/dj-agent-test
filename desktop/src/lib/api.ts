@@ -12,6 +12,11 @@ declare global {
         url: string | null,
       ) => Promise<"app" | "web" | false>;
       open1001?: (opts?: { query?: string; url?: string }) => Promise<boolean>;
+      setTracklistsBounds?: (
+        b: { x: number; y: number; width: number; height: number } | null,
+      ) => void;
+      tracklistsNav?: (action: "back" | "forward" | "reload") => void;
+      onTracklistsState?: (cb: (s: TracklistsState) => void) => () => void;
       readClipboard?: () => Promise<string>;
     };
   }
@@ -433,12 +438,26 @@ export function openInSpotify(
   else if (url) window.open(url, "_blank");
 }
 
-/** Open 1001Tracklists in the app's own window (signed in once, kept): search
- *  results for `query`, a page of the site (`url`), or its home page. Outside
- *  the app, a web search within the site / the page in a new tab. */
+/** The in-app 1001Tracklists page, for its panel's toolbar. */
+export interface TracklistsState {
+  title: string;
+  url: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
+/** Opening the 1001Tracklists panel (App listens for this). */
+export const OPEN_1001 = "dj-open-1001";
+
+/** Open 1001Tracklists in the app's panel (signed in once, kept): search
+ *  results for `query`, a page of the site (`url`), or where it was left.
+ *  Outside the app, a web search within the site / the page in a new tab. */
 export function open1001(opts: { query?: string; url?: string } = {}) {
-  if (window.djAgent?.open1001) void window.djAgent.open1001(opts);
-  else if (opts.url) window.open(opts.url, "_blank");
+  if (window.djAgent?.open1001) {
+    void window.djAgent.open1001(opts);
+    window.dispatchEvent(new Event(OPEN_1001));
+  } else if (opts.url) window.open(opts.url, "_blank");
   else
     window.open(
       `https://www.google.com/search?q=${encodeURIComponent(`site:1001tracklists.com ${opts.query ?? ""}`)}`,

@@ -3,7 +3,8 @@ import { ArrivalToast } from "@/components/ArrivalToast";
 import { PlayerProvider } from "@/components/PlayerProvider";
 import { SetPlayerProvider } from "@/components/SetPlayer";
 import { Sidebar, type ViewId } from "@/components/Sidebar";
-import { api } from "@/lib/api";
+import { TracklistsPanel } from "@/components/TracklistsPanel";
+import { OPEN_1001, api } from "@/lib/api";
 import { useWishlistArrivals } from "@/lib/useWishlistArrivals";
 import { LibraryView } from "@/views/Library";
 import {
@@ -34,6 +35,13 @@ export default function App() {
   const [pending, setPending] = useState<StepId[]>([]);
   // Wished-for tracks that turned up in staging or the library.
   const arrivals = useWishlistArrivals();
+  // 1001Tracklists, shown over the main area when opened from anywhere.
+  const [tracklistsOpen, setTracklistsOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setTracklistsOpen(true);
+    window.addEventListener(OPEN_1001, open);
+    return () => window.removeEventListener(OPEN_1001, open);
+  }, []);
 
   // Browser-style view history for the back/forward buttons. Refs (not state) so
   // the closures always see the latest; `bump` re-renders for the enabled state.
@@ -42,6 +50,7 @@ export default function App() {
   const [, bump] = useReducer((x) => x + 1, 0);
 
   function pushView(v: ViewId) {
+    setTracklistsOpen(false);
     setView(v);
     const trimmed = histRef.current.slice(0, hiRef.current + 1);
     if (trimmed[trimmed.length - 1] !== v) trimmed.push(v);
@@ -128,7 +137,10 @@ export default function App() {
             canForward={hiRef.current < histRef.current.length - 1}
             badges={{ wishlist: arrivals.waiting.length }}
           />
-          <main className="min-w-0 flex-1">
+          <main className="relative min-w-0 flex-1">
+            {tracklistsOpen && (
+              <TracklistsPanel onClose={() => setTracklistsOpen(false)} />
+            )}
             {view === "settings" && (
               <SettingsView onDone={() => pushView("library")} />
             )}

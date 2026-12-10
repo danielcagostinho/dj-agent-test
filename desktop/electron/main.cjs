@@ -4,6 +4,7 @@
 const {
   app,
   BrowserWindow,
+  WebContentsView,
   clipboard,
   ipcMain,
   dialog,
@@ -180,15 +181,17 @@ ipcMain.on("api-token", (event) => {
 const SPOTIFY_URI = /^spotify:(track|album|playlist|artist):[A-Za-z0-9]{10,40}$/;
 const SPOTIFY_WEB = /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\/[A-Za-z0-9]{10,40}(\?.*)?$/;
 // ---- 1001Tracklists, in the app --------------------------------------------
-// A window just for 1001tracklists.com with its own persistent session, so the
-// user signs in once and stays signed in (the app never sees the password: it's
-// typed into the site's own page; only the site's cookie is kept, on disk).
-// Sandboxed, no preload, no permissions; only 1001Tracklists pages open in it,
-// anything else goes to the browser. The site only searches by form (a POST),
-// so a search is sent as one.
+// A page of 1001tracklists.com shown inside the main window (a WebContentsView
+// laid over the window's 1001Tracklists panel) with its own persistent
+// session, so the user signs in once and stays signed in (the app never sees
+// the password: it's typed into the site's own page; only the site's cookie is
+// kept, on disk). Sandboxed, no preload, no permissions but clipboard writes;
+// only 1001Tracklists pages open in it, anything else goes to the browser. The
+// site only searches by form (a POST), so a search is sent as one.
 const TL_SESSION = "persist:1001tracklists";
 const TL_HOSTS = /(^|\.)(1001tracklists\.com|1001\.tl)$/i;
-let tlWin = null;
+let tlView = null;
+let tlShown = false;
 
 const isTracklistsUrl = (url) => {
   try {
@@ -199,18 +202,14 @@ const isTracklistsUrl = (url) => {
   }
 };
 
-function tracklistsWindow() {
-  if (tlWin && !tlWin.isDestroyed()) return tlWin;
+function tracklistsView() {
+  if (tlView && !tlView.webContents.isDestroyed()) return tlView;
   const tlSession = session.fromPartition(TL_SESSION);
   // Nothing but writing to the clipboard (its export's "Copy & Close").
   const allowed = (perm) => perm === "clipboard-sanitized-write";
   tlSession.setPermissionRequestHandler((_wc, perm, done) => done(allowed(perm)));
   tlSession.setPermissionCheckHandler((_wc, perm) => allowed(perm));
-  tlWin = new BrowserWindow({
-    width: 1200,
-    height: 860,
-    title: "1001Tracklists",
-    backgroundColor: "#111111",
+  tlView = new WebContentsView({
     webPreferences: {
       partition: TL_SESSION,
       sandbox: true,
@@ -218,42 +217,77 @@ function tracklistsWindow() {
       nodeIntegration: false,
     },
   });
+  const wc = tlView.webContents;
   const guard = (event, url) => {
     if (isTracklistsUrl(url)) return;
     event.preventDefault();
     if (/^https?:\/\//.test(url)) void shell.openExternal(url);
   };
-  tlWin.webContents.on("will-navigate", guard);
-  tlWin.webContents.on("will-redirect", guard);
-  tlWin.webContents.setWindowOpenHandler(({ url }) => {
-    if (isTracklistsUrl(url)) tlWin.loadURL(url);
+  wc.on("will-navigate", guard);
+  wc.on("will-redirect", guard);
+  wc.setWindowOpenHandler(({ url }) => {
+    if (isTracklistsUrl(url)) wc.loadURL(url);
     else if (/^https?:\/\//.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
-  tlWin.on("closed", () => (tlWin = null));
-  return tlWin;
+  // Tell the panel's toolbar where the page is.
+  const report = () =>
+    win?.webContents.send("tl-state", {
+      title: wc.getTitle(),
+      url: wc.getURL(),
+      loading: wc.isLoading(),
+      canGoBack: wc.navigationHistory.canGoBack(),
+      canGoForward: wc.navigationHistory.canGoForward(),
+    });
+  for (const ev of ["did-start-loading", "did-stop-loading", "did-navigate", "did-navigate-in-page", "page-title-updated"])
+    wc.on(ev, report);
+  return tlView;
 }
 
 // Open 1001Tracklists in the app: its search results for `query`, or a page of
-// the site (`url`, e.g. a set's tracklist), or its home page.
+// the site (`url`, e.g. a set's tracklist), or where it was left (else home).
 ipcMain.handle("open-1001", async (event, { query, url } = {}) => {
   if (!fromApp(event)) return false;
-  const w = tracklistsWindow();
+  const wc = tracklistsView().webContents;
   const q = typeof query === "string" ? query.trim().slice(0, 200) : "";
   if (q.length >= 2) {
     const body = new URLSearchParams({ main_search: q, search_selection: "9" });
-    await w.loadURL("https://www.1001tracklists.com/search/result.php", {
+    void wc.loadURL("https://www.1001tracklists.com/search/result.php", {
       postData: [{ type: "rawData", bytes: Buffer.from(body.toString()) }],
       extraHeaders: "Content-Type: application/x-www-form-urlencoded",
     });
   } else if (typeof url === "string" && isTracklistsUrl(url)) {
-    await w.loadURL(url);
-  } else if (!w.webContents.getURL()) {
-    await w.loadURL("https://www.1001tracklists.com/");
+    void wc.loadURL(url);
+  } else if (!wc.getURL()) {
+    void wc.loadURL("https://www.1001tracklists.com/");
   }
-  w.show();
-  w.focus();
   return true;
+});
+
+// The panel's page area, in window pixels (null: the panel is closed).
+ipcMain.on("tl-bounds", (event, b) => {
+  if (!fromApp(event) || !win || !tlView) return;
+  if (!b) {
+    if (tlShown) win.contentView.removeChildView(tlView);
+    tlShown = false;
+    return;
+  }
+  if (!tlShown) win.contentView.addChildView(tlView);
+  tlShown = true;
+  tlView.setBounds({
+    x: Math.round(b.x),
+    y: Math.round(b.y),
+    width: Math.max(0, Math.round(b.width)),
+    height: Math.max(0, Math.round(b.height)),
+  });
+});
+
+ipcMain.on("tl-nav", (event, action) => {
+  if (!fromApp(event) || !tlView) return;
+  const wc = tlView.webContents;
+  if (action === "back" && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+  else if (action === "forward" && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+  else if (action === "reload") wc.reload();
 });
 
 // What's on the clipboard, for "Paste from clipboard" after copying a

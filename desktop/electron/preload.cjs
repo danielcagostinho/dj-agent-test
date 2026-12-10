@@ -10,9 +10,18 @@ contextBridge.exposeInMainWorld("djAgent", {
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   // Opens a Spotify link in the Spotify app if installed, else the web player.
   openSpotify: (uri, url) => ipcRenderer.invoke("open-spotify", uri, url),
-  // 1001Tracklists in its own window (signed in once, kept): search results
-  // for a query, a page of the site, or its home page.
+  // 1001Tracklists inside the window (signed in once, kept): search results
+  // for a query, a page of the site, or where it was left. The panel tells
+  // the app where to draw it, drives its back/forward/reload, and hears its
+  // title, address and loading state.
   open1001: (opts) => ipcRenderer.invoke("open-1001", opts ?? {}),
+  setTracklistsBounds: (b) => ipcRenderer.send("tl-bounds", b),
+  tracklistsNav: (action) => ipcRenderer.send("tl-nav", action),
+  onTracklistsState: (cb) => {
+    const listener = (_e, state) => cb(state);
+    ipcRenderer.on("tl-state", listener);
+    return () => ipcRenderer.removeListener("tl-state", listener);
+  },
   // Text on the clipboard, when the user asks to paste a copied tracklist.
   readClipboard: () => ipcRenderer.invoke("read-clipboard"),
 });

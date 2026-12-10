@@ -1,0 +1,98 @@
+import { ArrowLeft, ArrowRight, Loader2, RotateCw, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { TracklistsState } from "@/lib/api";
+
+/** 1001Tracklists inside the app: a toolbar, and a space the page (a view the
+ *  main process lays over the window) is drawn into. Covers the main area; the
+ *  sidebar and player bars stay. Closing it returns to where you were. */
+export function TracklistsPanel({ onClose }: { onClose: () => void }) {
+  const area = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<TracklistsState | null>(null);
+  const bridge = window.djAgent;
+
+  useEffect(() => bridge?.onTracklistsState?.(setState), [bridge]);
+
+  // Keep the page over the space (it moves when the window resizes, or the
+  // player bars come and go); take it away when the panel closes.
+  useEffect(() => {
+    const el = area.current;
+    if (!el || !bridge?.setTracklistsBounds) return;
+    let raf = 0;
+    let last = "";
+    const tick = () => {
+      const r = el.getBoundingClientRect();
+      const key = `${r.x}|${r.y}|${r.width}|${r.height}`;
+      if (key !== last) {
+        last = key;
+        bridge.setTracklistsBounds?.({
+          x: r.x,
+          y: r.y,
+          width: r.width,
+          height: r.height,
+        });
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(raf);
+      bridge.setTracklistsBounds?.(null);
+    };
+  }, [bridge]);
+
+  const nav = (action: "back" | "forward" | "reload") =>
+    bridge?.tracklistsNav?.(action);
+  const btn =
+    "rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent";
+
+  return (
+    <div className="absolute inset-0 z-20 flex flex-col bg-background pt-7">
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-3">
+        <button
+          onClick={() => nav("back")}
+          disabled={!state?.canGoBack}
+          title="Back"
+          className={btn}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => nav("forward")}
+          disabled={!state?.canGoForward}
+          title="Forward"
+          className={btn}
+        >
+          <ArrowRight className="h-4 w-4" />
+        </button>
+        <button onClick={() => nav("reload")} title="Reload" className={btn}>
+          {state?.loading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <RotateCw className="h-4 w-4" />
+          )}
+        </button>
+        <div className="mx-2 min-w-0 flex-1 truncate text-sm">
+          <span className="font-medium">1001Tracklists</span>
+          {state?.title && (
+            <span className="text-muted-foreground">
+              {" "}
+              · {state.title.replace(/\s*[|⋅·-]\s*1001Tracklists.*$/i, "")}
+            </span>
+          )}
+        </div>
+        <span className="hidden text-xs text-muted-foreground lg:block">
+          Copy a tracklist (Tracklist Actions → export), then close this and
+          paste it.
+        </span>
+        <button
+          onClick={onClose}
+          title="Close and go back"
+          className="ml-2 flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent"
+        >
+          <X className="h-3.5 w-3.5" /> Close
+        </button>
+      </div>
+      <div ref={area} className="min-h-0 flex-1 bg-[#111]" />
+    </div>
+  );
+}
