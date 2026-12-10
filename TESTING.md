@@ -8,8 +8,8 @@ kept on your computer for future features. Nothing is sent anywhere.
 
 ## 1. Download
 
-Go to the [Releases page](https://github.com/danielcagostinho/dj-agent-test/releases)
-and grab the newest build:
+Go to the [latest release](https://github.com/danielcagostinho/dj-agent-test/releases/latest)
+and download the installer for your computer:
 
 - **Mac (Apple Silicon: M1 or later):** the `.dmg`
 - **Windows 10/11:** the `.exe`
