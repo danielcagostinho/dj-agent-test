@@ -18,8 +18,13 @@ add or remove tracks and playlists; and it looks library tracks up on Spotify
 and **MusicBrainz** (by ISRC, for genre) to suggest metadata the user reviews.
 Metadata is stored only in the app's own `metadata.json`, never in the files.
 
-Network access, all user-initiated: Spotify, MusicBrainz, and **Web3Forms** when
-a tester sends a problem report (throttled by the sidecar). The Spotify token is
+Network access, all user-initiated: Spotify, MusicBrainz, **Web3Forms** when a
+tester sends a problem report (throttled by the sidecar), and the project's own
+**search proxy** (`worker/`, a Cloudflare Worker) when the user searches Spotify
+without connecting their account. The proxy forwards only public catalogue
+lookups (search, artists, releases), is rate-limited per IP and overall, caches
+answers, and stores nothing about anyone. Catalogue answers are also cached on
+disk in `~/.dj-agent-test-app/spotify_cache.sqlite`; personal data never is. The Spotify token is
 stored in `~/.dj-agent-test-app/spotify.json`, readable only by the user.
 
 ## How it works

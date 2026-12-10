@@ -58,9 +58,13 @@ file's checksum. Compare with `shasum -a 256 <file>` (Mac) or
 Supported formats: MP3, FLAC, WAV, AIFF. Filenames are expected to look like
 `Artist - Title (Version).mp3`; tell us about files that come out wrong.
 
-### Spotify (optional)
+### Spotify
 
-Connect Spotify during setup or in **Settings** to see your playlists in the
+**Searching Spotify works without connecting:** use the search bar in the
+**Spotify** tab, open artists and releases, and add tracks you don't have to
+your **Wishlist**.
+
+Connect Spotify during setup or in **Settings** to also see your playlists in the
 **Spotify** tab. Tracks you already have show **In library**. You can create
 playlists, remove them, and add (via search) or remove tracks in playlists you
 own.

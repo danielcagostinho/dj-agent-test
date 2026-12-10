@@ -66,3 +66,22 @@ marks tracks already in the library (strict versions; "Original Mix" = none).
   per 2 min, 3 per day). Settings come from `desktop/.env.production`
   (`VITE_WEB3FORMS_KEY`, optional `VITE_FEEDBACK_EMAIL`); never hard-code the
   developer's email in source.
+
+## Search without connecting (worker/)
+
+`worker/` is a Cloudflare Worker (`dj-agent-test-spotify`) that holds the
+Spotify **client secret** (a Cloudflare secret; never in the repo or app) and
+forwards only public catalogue GETs (`/v1/search`, `/v1/artists/{id}`,
+`/v1/artists/{id}/albums`, `/v1/albums/{id}`) with an app-only token. Rate limits:
+60/min per IP, 300/min overall; edge cache 10 min to 1 day; pauses on
+QUOTA_EXCEEDED. Requests need `X-DJ-Agent-Client` and a non-default User-Agent
+(Cloudflare blocks Python's). Tests: `npm --prefix worker test`. Deploy:
+`npx --prefix worker wrangler deploy` (logged in with Workers-only scopes).
+
+In the sidecar, `public_client()` uses the user's own sign-in if connected, else
+the proxy (`spotify.PROXY_URL`, override with `DJ_AGENT_SPOTIFY_PROXY`). Only
+catalogue routes use it; playlists and the metadata scan need a connection.
+`dj_agent/spotify_cache.py` keeps catalogue answers on disk (search 1h, artist
+releases 6h, artists/releases 1 day). Every Spotify request spends the developer
+account's shared quota: artist pages load one page of releases ("Show all" for
+the rest), and new features should cache before they call.
