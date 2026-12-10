@@ -28,7 +28,7 @@ def _client(tmp_path, http, now=lambda: T0):
 
 
 def test_catalogue_lookups_have_cache_lifetimes_and_personal_ones_none():
-    assert ttl_for("/search?q=x") == 3600
+    assert ttl_for("/search?q=x") == 86_400
     assert ttl_for("/artists/abc/albums?limit=10") == 6 * 3600
     assert ttl_for("/artists/abc") == 86_400
     assert ttl_for("/albums/abc") == 86_400
@@ -63,7 +63,7 @@ def test_entries_expire(tmp_path):
     client = _client(tmp_path, http, now=lambda: clock["t"])
     client.search_tracks("bicep")
 
-    clock["t"] = T0 + 3601
+    clock["t"] = T0 + 86_401
     client.search_tracks("bicep")
 
     assert len(http.calls) == 2

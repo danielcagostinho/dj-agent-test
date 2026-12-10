@@ -24,7 +24,7 @@ DEFAULT_CACHE_PATH = Path(DEFAULT_CONFIG_PATH).parent / "spotify_cache.sqlite"
 _ID = r"[A-Za-z0-9]+"
 # (path pattern, seconds to keep). Anything else isn't cached.
 _TTLS = [
-    (re.compile(r"^/search(\?|$)"), 3600),
+    (re.compile(r"^/search(\?|$)"), 86_400),  # tracklist lookups repeat it a lot
     (re.compile(rf"^/artists/{_ID}/albums(\?|$)"), 6 * 3600),
     (re.compile(rf"^/artists/{_ID}(\?|$)"), 86_400),
     (re.compile(rf"^/albums/{_ID}(/tracks)?(\?|$)"), 86_400),

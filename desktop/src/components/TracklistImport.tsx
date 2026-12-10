@@ -32,7 +32,7 @@ type Row = {
   picked: boolean;
 };
 
-const AT_ONCE = 2; // lines looked up together: gentle on the shared Spotify quota
+const AT_ONCE = 4; // lines looked up together (answers are cached a day)
 const BUSY_WAIT_MS = 10_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -421,16 +421,19 @@ export function TracklistImport({
               </Button>
               <Button
                 onClick={() => void add()}
-                disabled={!picks.length || adding}
+                // Only once every line has been looked up.
+                disabled={!count || adding || pending > 0}
               >
-                {adding ? (
+                {adding || pending > 0 ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Check className="h-4 w-4" />
                 )}
-                {forPlaylist
-                  ? `Create playlist with ${count || ""} tracks`
-                  : `Add ${count || ""} to wishlist`}
+                {pending > 0
+                  ? `Looking up ${looked - pending} of ${looked}…`
+                  : forPlaylist
+                    ? `Create playlist with ${count || ""} tracks`
+                    : `Add ${count || ""} to wishlist`}
               </Button>
             </div>
           </>
