@@ -41,7 +41,7 @@ export function useWishlist() {
 
   const byIdentity = useMemo(() => {
     const m = new Map<string, WishItem>();
-    for (const i of items ?? []) m.set(identity(i), i);
+    for (const i of items ?? []) if (i.kind !== "id") m.set(identity(i), i);
     return m;
   }, [items]);
 

@@ -13,6 +13,7 @@ import argparse
 import hmac
 import html
 import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -38,7 +39,7 @@ from dj_agent.library import (
     folder_fingerprint,
 )
 from dj_agent.match import LibraryIndex
-from dj_agent.metadata import MetadataScanner, MetadataStore
+from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.spotify import (
     PROXY_URL,
@@ -50,6 +51,7 @@ from dj_agent.spotify import (
     SpotifyError,
 )
 from dj_agent.spotify_cache import SpotifyCache
+from dj_agent.tracklist import find_url, parse_tracklist, tracklist_title
 from dj_agent.wishlist import WishlistStore
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
@@ -724,11 +726,96 @@ class WishIn(BaseModel):
 
 @api.post("/api/wishlist")
 def wishlist_add(req: WishIn) -> JSONResponse:
-    uri, title = req.track.get("uri"), req.track.get("title")
-    if not (isinstance(uri, str) and uri.startswith("spotify:track:") and title):
+    if not _is_spotify_track(req.track):
         raise HTTPException(status_code=400, detail="a wish needs a Spotify track")
     item, added = wishlist.add(req.track, source=req.source)
     return JSONResponse({"item": item, "added": added}, status_code=201 if added else 200)
+
+
+def _is_spotify_track(t: dict) -> bool:
+    uri = t.get("uri")
+    return isinstance(uri, str) and uri.startswith("spotify:track:") and bool(t.get("title"))
+
+
+class BulkWishIn(BaseModel):
+    tracks: list[dict] = []
+    ids: list[dict] = []  # unidentified tracks: kept only with the tracklist's link
+    source: dict | None = None
+
+
+@api.post("/api/wishlist/bulk")
+def wishlist_add_many(req: BulkWishIn) -> dict:
+    """Add several tracks at once (the picks from a pasted tracklist), and any
+    unidentified ones to keep an eye on."""
+    source = req.source or {}
+    if not (req.tracks or req.ids) or not all(_is_spotify_track(t) for t in req.tracks):
+        raise HTTPException(status_code=400, detail="every wish needs a Spotify track")
+    url = source.get("tracklist_url")
+    if req.ids and not (isinstance(url, str) and re.match(r"^https?://\S+$", url)):
+        raise HTTPException(status_code=400, detail="IDs need the tracklist's web link")
+    added = wishlist.add_many(req.tracks, source=source) if req.tracks else 0
+    if req.ids:
+        added += wishlist.add_ids(req.ids, source=source)
+    return {"added": added}
+
+
+class TracklistIn(BaseModel):
+    text: str
+
+
+@api.post("/api/wishlist/tracklist/parse")
+def wishlist_tracklist_parse(req: TracklistIn) -> dict:
+    """The tracks in a pasted tracklist, the first web link in it (often the
+    tracklist's own page) and the set's name if the paste starts with one.
+    Reads the text only; no Spotify calls."""
+    text = req.text[:100_000]
+    return {
+        "tracks": parse_tracklist(text),
+        "url": find_url(text),
+        "title": tracklist_title(text),
+    }
+
+
+class TracklistLineIn(BaseModel):
+    artist: str
+    title: str
+    version: str = ""
+
+
+class _LongWait(Exception):
+    def __init__(self, err: RateLimited):
+        self.err = err
+
+
+@api.post("/api/wishlist/tracklist/match")
+def wishlist_tracklist_match(req: TracklistLineIn) -> dict:
+    """One tracklist line looked up on Spotify (the exact cut, else the
+    original), and whether it's already owned or wished for. The window calls
+    this line by line, so a long Spotify wait goes back to it as a 429 rather
+    than holding the request."""
+    client = public_client()
+
+    def search(q: str) -> list[dict]:
+        try:
+            return client.search_tracks(q)
+        except RateLimited as err:
+            if err.retry_after > 5:
+                raise _LongWait(err) from err
+            raise
+
+    row = {"artist": req.artist, "title": req.title, "version": req.version}
+    try:
+        entry = lookup(row, search)
+    except _LongWait as wait:
+        raise wait.err from None
+    match = entry["spotify"]
+    owned = bool(match) and bool((idx := _library_index()) and idx.owns(match))
+    return {
+        "match": match,
+        "kind": entry["match"],
+        "owned": owned,
+        "wished": bool(match) and wishlist.wished(match),
+    }
 
 
 @api.post("/api/wishlist/remove")

@@ -456,13 +456,41 @@ export interface WishItem {
   arrival?: WishArrival;
   /** When the user confirmed the arrival: they have it now. */
   got_at?: number;
+  /** "id": an unidentified track from a tracklist (no Spotify track; `uri` is
+   *  the app's own key), kept with the tracklist's link to check back on. */
+  kind?: "id";
+  /** An ID's place in the set, and its line as pasted. */
+  position?: number;
+  line?: string;
   /** Where it was added from, e.g. a Spotify playlist. */
   source: {
     playlist_id?: string;
     playlist_name?: string | null;
     search?: string;
     release_name?: string;
+    /** The name given to a pasted tracklist, and its web page. */
+    tracklist?: string;
+    tracklist_url?: string;
   };
+}
+
+/** One track read from a pasted tracklist. `id`: an unidentified track. */
+export interface TracklistLine {
+  /** Its place in the set, from 1. */
+  n: number;
+  line: string;
+  artist: string;
+  title: string;
+  version: string;
+  id: boolean;
+}
+
+/** A tracklist line looked up on Spotify: the exact cut, else the original. */
+export interface TracklistMatch {
+  match: SpotifyTrack | null;
+  kind: "exact" | "original" | null;
+  owned: boolean;
+  wished: boolean;
 }
 
 export const wishlistApi = {
@@ -478,6 +506,31 @@ export const wishlistApi = {
     }),
   remove: (uri: string) =>
     spotifyJSON<{ removed: string }>("POST", "/api/wishlist/remove", { uri }),
+  /** The tracks in a pasted tracklist, the first web link in it, and the
+   *  set's name if the paste starts with one (as 1001Tracklists copies do). */
+  parseTracklist: (text: string) =>
+    sendJSON<{
+      tracks: TracklistLine[];
+      url: string | null;
+      title: string | null;
+    }>("POST", "/api/wishlist/tracklist/parse", { text }),
+  matchLine: (t: TracklistLine) =>
+    spotifyJSON<TracklistMatch>("POST", "/api/wishlist/tracklist/match", {
+      artist: t.artist,
+      title: t.title,
+      version: t.version,
+    }),
+  /** Spotify tracks, plus IDs to keep (these need `source.tracklist_url`). */
+  addMany: (
+    tracks: SpotifyTrack[],
+    source: WishItem["source"],
+    ids: TracklistLine[] = [],
+  ) =>
+    spotifyJSON<{ added: number }>("POST", "/api/wishlist/bulk", {
+      tracks,
+      ids,
+      source,
+    }),
   /** The arrived file is the right track. */
   confirm: (uri: string) =>
     spotifyJSON<{ item: WishItem }>("POST", "/api/wishlist/confirm", { uri }),

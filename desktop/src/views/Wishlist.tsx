@@ -1,6 +1,17 @@
-import { Check, ChevronRight, Heart, Pause, Play, X } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  ExternalLink,
+  Heart,
+  HelpCircle,
+  ListPlus,
+  Pause,
+  Play,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { usePlayer } from "@/components/PlayerProvider";
+import { TracklistImport } from "@/components/TracklistImport";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -137,12 +148,24 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
   const w = useWishlist();
   const [busy, setBusy] = useState<string | null>(null);
   const [showGot, setShowGot] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [added, setAdded] = useState<number | null>(null);
   // New files may be wished-for tracks: re-check while this view is open.
   useFolderChanges("staging", () => void w.reload());
   useFolderChanges("library", () => void w.reload());
 
   const review = w.items?.filter(awaitingReview) ?? [];
-  const wanted = w.items?.filter((i) => !i.arrival && !i.got_at) ?? [];
+  const wanted =
+    w.items?.filter((i) => !i.arrival && !i.got_at && i.kind !== "id") ?? [];
+  // Unidentified tracks, grouped by the tracklist they came from.
+  const idGroups = new Map<string, WishItem[]>();
+  for (const i of w.items ?? []) {
+    if (i.kind !== "id") continue;
+    const key = i.source.tracklist_url ?? "";
+    idGroups.set(key, [...(idGroups.get(key) ?? []), i]);
+  }
+  for (const g of idGroups.values())
+    g.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const got = w.items?.filter((i) => i.got_at) ?? [];
 
   async function decide(i: WishItem, ok: boolean) {
@@ -182,6 +205,11 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
                 from {i.source.release_name}
               </div>
             )}
+            {i.source.tracklist && (
+              <div className="max-w-[14rem] truncate">
+                from tracklist “{i.source.tracklist}”
+              </div>
+            )}
             {i.source.search && (
               <div className="max-w-[14rem] truncate">
                 from search: “{i.source.search}”
@@ -210,13 +238,32 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="px-8 pb-4 pt-8">
-        <h1 className="text-2xl font-semibold tracking-tight">Wishlist</h1>
-        <p className="text-sm text-muted-foreground">
-          Tracks you want and don’t have yet.
-          {w.items && wanted.length > 0 && ` ${wanted.length} so far.`}
-        </p>
+      <header className="flex items-start justify-between gap-4 px-8 pb-4 pt-8">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Wishlist</h1>
+          <p className="text-sm text-muted-foreground">
+            Tracks you want and don’t have yet.
+            {w.items && wanted.length > 0 && ` ${wanted.length} so far.`}
+            {added !== null && (
+              <span className="ml-2 text-sky-300">
+                Added {added} from the tracklist.
+              </span>
+            )}
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setImporting(true)}>
+          <ListPlus className="h-4 w-4" /> Paste tracklist
+        </Button>
       </header>
+      {importing && (
+        <TracklistImport
+          onClose={() => setImporting(false)}
+          onAdded={(n) => {
+            setAdded(n);
+            void w.reload();
+          }}
+        />
+      )}
       <div className="min-h-0 flex-1 overflow-auto px-8 pb-8">
         {w.error && <p className="mb-3 text-sm text-red-300">{w.error}</p>}
         {w.items === null && !w.error && <ListSkeleton rows={6} />}
@@ -252,7 +299,7 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
             <div>Nothing here yet.</div>
             <div className="text-sm">
               In the Spotify tab, use <b>+ Wishlist</b> on tracks you don’t
-              have, in a playlist or in Search.
+              have, in a playlist or in Search. Or paste a set’s tracklist.
             </div>
           </div>
         )}
@@ -260,6 +307,76 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
           <h2 className="mb-1 text-sm font-semibold">Still looking</h2>
         )}
         <ul className="space-y-1">{wanted.map((i) => row(i))}</ul>
+
+        {idGroups.size > 0 && (
+          <section className="mt-6">
+            <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold">
+              <HelpCircle className="h-4 w-4 text-sky-400" />
+              IDs to check back on
+            </h2>
+            <p className="mb-3 text-xs text-muted-foreground">
+              Unidentified tracks from sets you pasted. Check the tracklist to
+              see if they’ve been named yet.
+            </p>
+            <div className="space-y-3">
+              {[...idGroups.entries()].map(([url, ids]) => (
+                <div
+                  key={url}
+                  className="rounded-lg border border-border/60 bg-card/40 p-3"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <div className="min-w-0 truncate text-sm font-medium">
+                      {ids[0].source.tracklist || "Pasted tracklist"}
+                    </div>
+                    {url && (
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={url}
+                        className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-sky-300 hover:bg-accent"
+                      >
+                        Check the tracklist{" "}
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                  <ul className="space-y-0.5">
+                    {ids.map((i) => (
+                      <li
+                        key={i.uri}
+                        className="group flex items-center gap-3 rounded-md px-2 py-1 hover:bg-accent/50"
+                      >
+                        <span className="w-14 shrink-0 text-xs tabular-nums text-muted-foreground">
+                          Track {i.position}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-sm">
+                          {i.artist || "ID"} - {i.title || "ID"}
+                          {i.version && (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              ({i.version})
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {addedOn(i.added_at)}
+                        </span>
+                        <button
+                          onClick={() => void w.remove(i.uri)}
+                          title="Stop tracking this ID"
+                          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {got.length > 0 && (
           <section className="mt-6 border-t border-border/60 pt-3">

@@ -264,3 +264,171 @@ def test_the_api_checks_the_folders_and_reviews_arrivals(monkeypatch, tmp_path):
     got = client.post("/api/wishlist/confirm", json={"uri": "spotify:track:1"}).json()
     assert got["item"]["got_at"]
     assert client.post("/api/wishlist/confirm", json={"uri": "nope"}).status_code == 404
+
+
+# --- pasted tracklists ------------------------------------------------------
+
+
+def test_adding_many_at_once_skips_ones_already_wished(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+
+    added = store.add_many(
+        [_track(), _track(uri="spotify:track:2", title="Apricots")],
+        source={"tracklist": "Boiler Room"},
+        now=T0 + 1,
+    )
+
+    assert added == 1
+    assert store.all()[0]["source"] == {"tracklist": "Boiler Room"}
+    assert store.wished(_track(uri="spotify:track:9")) is True  # same cut, other ID
+    assert store.wished(_track(uri="spotify:track:9", title="Other")) is False
+
+
+class FakeSearch:
+    def __init__(self, results):
+        self.results = results
+        self.queries = []
+
+    def search_tracks(self, q, offset=0):
+        self.queries.append(q)
+        return self.results
+
+
+def test_the_api_reads_a_pasted_tracklist(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    res = client.post(
+        "/api/wishlist/tracklist/parse", json={"text": "01. Bicep - Glue\nID - ID"}
+    ).json()
+    assert [(t["artist"], t["title"], t["id"]) for t in res["tracks"]] == [
+        ("Bicep", "Glue", False),
+        ("ID", "ID", True),
+    ]
+
+
+def test_the_api_matches_one_tracklist_line_on_spotify(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    fake = FakeSearch([_track(), _track(uri="spotify:track:2", version="Extended Mix")])
+    monkeypatch.setattr(server, "public_client", lambda: fake)
+    monkeypatch.setattr(server, "load_config", lambda: Config())
+
+    res = client.post(
+        "/api/wishlist/tracklist/match",
+        json={"artist": "Bicep", "title": "Glue", "version": "Extended Mix"},
+    ).json()
+
+    assert res["match"]["uri"] == "spotify:track:2"
+    assert res["kind"] == "exact"
+    assert (res["owned"], res["wished"]) == (False, False)
+
+
+def test_a_tracklist_line_already_owned_or_wished_says_so(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "Bicep - Glue.mp3").write_bytes(b"x")
+    monkeypatch.setattr(server, "public_client", lambda: FakeSearch([_track()]))
+    monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
+    client.post("/api/wishlist", json={"track": _track()})
+
+    res = client.post(
+        "/api/wishlist/tracklist/match", json={"artist": "Bicep", "title": "Glue"}
+    ).json()
+
+    assert (res["owned"], res["wished"]) == (True, True)
+
+
+def test_a_long_spotify_wait_is_passed_to_the_window_not_slept(monkeypatch, tmp_path):
+    from dj_agent.spotify import RateLimited
+
+    class Busy:
+        def search_tracks(self, q, offset=0):
+            raise RateLimited(30)
+
+    client = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(server, "public_client", lambda: Busy())
+    res = client.post("/api/wishlist/tracklist/match", json={"artist": "Bicep", "title": "Glue"})
+    assert res.status_code == 429
+    assert res.headers["Retry-After"] == "30"
+
+
+def test_the_api_adds_a_tracklists_picks_in_one_go(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    res = client.post(
+        "/api/wishlist/bulk",
+        json={
+            "tracks": [_track(), _track(uri="spotify:track:2", title="Apricots")],
+            "source": {"tracklist": "Boiler Room"},
+        },
+    )
+    assert res.json() == {"added": 2}
+    assert len(client.get("/api/wishlist").json()["items"]) == 2
+    bad = client.post("/api/wishlist/bulk", json={"tracks": [{"title": "x"}]})
+    assert bad.status_code == 400
+
+
+# --- unidentified tracks (IDs) from a tracklist -----------------------------
+
+URL = "https://www.1001tracklists.com/tracklist/abc/set.html"
+
+
+def _id_line(n, artist="ID"):
+    return {"artist": artist, "title": "ID", "version": "", "line": f"{n}. {artist} - ID", "n": n}
+
+
+def test_ids_from_a_tracklist_are_kept_with_where_they_came_from(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    source = {"tracklist": "Boiler Room", "tracklist_url": URL}
+
+    added = store.add_ids([_id_line(4, "Bicep"), _id_line(9)], source=source, now=T0)
+
+    assert added == 2
+    first = store.all()[0]
+    assert first["kind"] == "id"
+    assert (first["artist"], first["title"], first["position"]) == ("Bicep", "ID", 4)
+    assert first["source"] == source
+    assert first["uri"].startswith("id:")
+
+
+def test_the_same_id_from_the_same_tracklist_is_only_added_once(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    source = {"tracklist": "Boiler Room", "tracklist_url": URL}
+    store.add_ids([_id_line(4)], source=source)
+    assert store.add_ids([_id_line(4)], source=source) == 0
+    other = {"tracklist": "Another set", "tracklist_url": URL + "?2"}
+    assert store.add_ids([_id_line(4)], source=other) == 1
+
+
+def test_ids_never_match_files_or_count_as_wished(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add_ids([_id_line(1, "Bicep")], source={"tracklist_url": URL})
+
+    assert store.check([_file("staging", "Bicep", "ID")]) == []
+    assert store.wished(_track(title="ID")) is False
+
+
+def test_the_api_adds_ids_only_with_a_link_to_the_tracklist(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    ok = client.post(
+        "/api/wishlist/bulk",
+        json={"ids": [_id_line(3)], "source": {"tracklist": "Set", "tracklist_url": URL}},
+    )
+    assert ok.json() == {"added": 1}
+
+    for bad_url in (None, "javascript:alert(1)", "file:///etc/passwd"):
+        res = client.post(
+            "/api/wishlist/bulk",
+            json={"ids": [_id_line(5)], "source": {"tracklist_url": bad_url}},
+        )
+        assert res.status_code == 400
+
+
+def test_the_api_returns_the_link_found_in_a_paste(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    res = client.post("/api/wishlist/tracklist/parse", json={"text": f"{URL}\n01. ID - ID"}).json()
+    assert res["url"] == URL
+    assert res["title"] is None
+    named = client.post(
+        "/api/wishlist/tracklist/parse", json={"text": f"Bicep @ Boiler Room\n{URL}\n01. A - B"}
+    ).json()
+    assert named["title"] == "Bicep @ Boiler Room"

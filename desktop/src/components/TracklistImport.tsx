@@ -1,0 +1,415 @@
+import { Check, ListPlus, Loader2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  SpotifyApiError,
+  type TracklistLine,
+  type TracklistMatch,
+  spotifyLimitText,
+  wishlistApi,
+} from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+type Row = {
+  line: TracklistLine;
+  state: "waiting" | "searching" | "done" | "failed";
+  result?: TracklistMatch;
+  picked: boolean;
+};
+
+const AT_ONCE = 2; // lines looked up together: gentle on the shared Spotify quota
+const BUSY_WAIT_MS = 10_000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Paste a DJ set's tracklist, see each track matched on Spotify, and add the
+ *  ones you want to the wishlist in one go. */
+export function TracklistImport({
+  onClose,
+  onAdded,
+}: {
+  onClose: () => void;
+  onAdded: (count: number) => void;
+}) {
+  const [text, setText] = useState("");
+  const [name, setName] = useState("");
+  // The tracklist's web page: needed to keep IDs, so you can check back later.
+  const [url, setUrl] = useState("");
+  const link = /^https?:\/\/\S+$/.test(url.trim()) ? url.trim() : null;
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const stopped = useRef(false);
+  useEffect(
+    () => () => {
+      stopped.current = true; // closing stops the lookups
+    },
+    [],
+  );
+
+  const update = (i: number, patch: Partial<Row>) =>
+    setRows(
+      (cur) => cur && cur.map((r, n) => (n === i ? { ...r, ...patch } : r)),
+    );
+
+  async function find() {
+    setError(null);
+    let lines: TracklistLine[];
+    try {
+      const parsed = await wishlistApi.parseTracklist(text);
+      lines = parsed.tracks;
+      if (parsed.url && !url.trim()) setUrl(parsed.url);
+      if (parsed.title && !name.trim()) setName(parsed.title);
+    } catch (e) {
+      setError(String(e));
+      return;
+    }
+    if (!lines.length) {
+      setError(
+        "No tracks found. Put one per line, as “Artist - Title”, e.g. “Bicep - Glue (Extended Mix)”.",
+      );
+      return;
+    }
+    const start: Row[] = lines.map((line) => ({
+      line,
+      state: line.id ? "done" : "waiting",
+      // IDs start ticked too; they only count once there's a tracklist link.
+      picked: line.id,
+    }));
+    setRows(start);
+    stopped.current = false;
+
+    const queue = start.flatMap((r, i) => (r.line.id ? [] : [i]));
+    const worker = async () => {
+      for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+        if (stopped.current) return;
+        update(i, { state: "searching" });
+        for (;;) {
+          try {
+            const result = await wishlistApi.matchLine(lines[i]);
+            // Everything found starts ticked, unless it's already wished for.
+            const picked = !!result.match && !result.wished;
+            update(i, { state: "done", result, picked });
+            break;
+          } catch (e) {
+            if (e instanceof SpotifyApiError && e.code === "rate_limited") {
+              setNote("Spotify is busy: carrying on in a few seconds…");
+              await sleep(BUSY_WAIT_MS);
+              setNote(null);
+              if (stopped.current) return;
+              continue;
+            }
+            if (e instanceof SpotifyApiError && e.code === "quota_exceeded") {
+              stopped.current = true;
+              setNote(spotifyLimitText(e));
+            }
+            update(i, { state: "failed" });
+            break;
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  }
+
+  const picks = rows?.filter((r) => r.picked && r.result?.match) ?? [];
+  const idPicks = link
+    ? (rows?.filter((r) => r.picked && r.line.id) ?? [])
+    : [];
+  const count = picks.length + idPicks.length;
+  const hasIds = rows?.some((r) => r.line.id) ?? false;
+  const pending =
+    rows?.filter((r) => r.state === "waiting" || r.state === "searching")
+      .length ?? 0;
+  const looked = rows?.filter((r) => !r.line.id).length ?? 0;
+
+  async function add() {
+    setAdding(true);
+    setError(null);
+    try {
+      const { added } = await wishlistApi.addMany(
+        picks.map((r) => r.result!.match!),
+        {
+          tracklist: name.trim() || "Pasted tracklist",
+          ...(link ? { tracklist_url: link } : {}),
+        },
+        idPicks.map((r) => r.line),
+      );
+      onAdded(added);
+      onClose();
+    } catch (e) {
+      setError(spotifyLimitText(e) ?? String(e));
+      setAdding(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Add a tracklist to your wishlist"
+        className="flex max-h-full w-full max-w-3xl flex-col rounded-xl border border-border bg-background p-6 shadow-2xl"
+      >
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold">Add from a tracklist</h2>
+            <p className="text-sm text-muted-foreground">
+              Paste a set’s tracklist, one track per line. Each one is looked up
+              on Spotify; pick the ones you want.
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-muted-foreground hover:text-foreground"
+            title="Close"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {rows === null ? (
+          <>
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Name (optional; taken from a 1001Tracklists paste)"
+              className="mb-2"
+            />
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="Link to the tracklist (optional), e.g. its 1001Tracklists page"
+              className="mb-2"
+            />
+            <details className="mb-3 rounded-md border border-border/60 bg-card/40 px-3 py-2 text-sm">
+              <summary className="cursor-pointer select-none text-muted-foreground hover:text-foreground">
+                How to get a tracklist from 1001Tracklists
+              </summary>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
+                <li>
+                  Sign in to{" "}
+                  <a
+                    href="https://www.1001tracklists.com"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sky-300 hover:underline"
+                  >
+                    1001tracklists.com
+                  </a>{" "}
+                  (a free account): copying a tracklist needs one.
+                </li>
+                <li>Open the set’s tracklist page.</li>
+                <li>
+                  In the <b className="text-foreground">Tracklist Actions</b>{" "}
+                  box on the left, click the{" "}
+                  <b className="text-foreground">export tracklist</b> icon (the
+                  last one, a floppy disk).
+                </li>
+                <li>
+                  In{" "}
+                  <b className="text-foreground">
+                    Copy &amp; paste the tracklist text
+                  </b>
+                  , click <b className="text-foreground">Copy &amp; Close</b>.
+                </li>
+                <li>Paste it all below. No need to tidy it up.</li>
+              </ol>
+              <p className="mt-2 text-xs text-muted-foreground">
+                The set’s name and link fill in by themselves. The link lets you
+                keep the IDs and check back later when they’re identified. Lists
+                from anywhere else work too: one “Artist - Title” per line.
+              </p>
+            </details>
+            <textarea
+              autoFocus
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={
+                "01. Bicep - Glue\n02. Overmono - So U Kno (Extended Mix)\n[12:34] Four Tet - Baby [TEXT]\nID - ID"
+              }
+              className="min-h-[16rem] w-full flex-1 resize-none rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button onClick={() => void find()} disabled={!text.trim()}>
+                <ListPlus className="h-4 w-4" /> Find tracks
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+              <span>
+                {pending
+                  ? `Looking up ${looked - pending} of ${looked}…`
+                  : `${rows.length} tracks · ${count} picked`}
+              </span>
+              {note && <span className="text-amber-300">{note}</span>}
+            </div>
+            {hasIds && !link && (
+              <div className="mb-2 rounded-md border border-border bg-card/60 p-2 text-xs text-muted-foreground">
+                To keep the unidentified tracks (IDs) and check back when
+                they’re named, add the tracklist’s link:
+                <Input
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://www.1001tracklists.com/tracklist/…"
+                  className="mt-1.5 h-8 text-xs"
+                />
+              </div>
+            )}
+            <ul className="min-h-0 flex-1 space-y-1 overflow-auto pr-1">
+              {rows.map((r, i) => (
+                <TracklistRow
+                  key={i}
+                  row={r}
+                  canKeepIds={!!link}
+                  onToggle={() => update(i, { picked: !r.picked })}
+                />
+              ))}
+            </ul>
+            {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  stopped.current = true;
+                  setRows(null);
+                  setNote(null);
+                }}
+              >
+                Back
+              </Button>
+              <Button
+                onClick={() => void add()}
+                disabled={!picks.length || adding}
+              >
+                {adding ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+                Add {count || ""} to wishlist
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TracklistRow({
+  row,
+  canKeepIds,
+  onToggle,
+}: {
+  row: Row;
+  canKeepIds: boolean;
+  onToggle: () => void;
+}) {
+  const { line, state, result } = row;
+  const m = result?.match;
+  const pickable = line.id ? canKeepIds : !!m && !result?.wished;
+  const status = line.id
+    ? canKeepIds
+      ? "ID: keep it to check back later"
+      : "Unidentified (ID)"
+    : state === "waiting"
+      ? ""
+      : state === "searching"
+        ? "Looking up…"
+        : state === "failed"
+          ? "Couldn’t look this up"
+          : !m
+            ? "Not found on Spotify"
+            : result?.wished
+              ? "Already on your wishlist"
+              : result?.owned
+                ? "Already in your library"
+                : result?.kind === "original"
+                  ? "Only the original found, not this version"
+                  : "";
+
+  return (
+    <li
+      className={cn(
+        "flex items-center gap-3 rounded-md px-2 py-1.5",
+        pickable ? "hover:bg-accent/50" : "opacity-60",
+      )}
+    >
+      <span className="w-6 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+        {line.n}
+      </span>
+      <input
+        type="checkbox"
+        checked={row.picked && pickable}
+        disabled={!pickable}
+        onChange={onToggle}
+        className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+        aria-label={`Add ${line.artist} - ${line.title}`}
+      />
+      <div className="w-56 min-w-0 shrink-0">
+        <div className="truncate text-sm">
+          {line.title}
+          {line.version && (
+            <span className="text-muted-foreground"> ({line.version})</span>
+          )}
+        </div>
+        <div className="truncate text-xs text-muted-foreground">
+          {line.artist}
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        {state === "searching" && (
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+        )}
+        {m && (
+          <>
+            {m.image ? (
+              <img
+                src={m.image}
+                alt=""
+                className="h-8 w-8 shrink-0 rounded object-cover"
+              />
+            ) : (
+              <div className="h-8 w-8 shrink-0 rounded bg-muted" />
+            )}
+            <div className="min-w-0">
+              <div className="truncate text-sm">
+                {m.title}
+                {m.version && (
+                  <span className="text-muted-foreground"> ({m.version})</span>
+                )}
+              </div>
+              <div className="truncate text-xs text-muted-foreground">
+                {m.artist}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+      {status && (
+        <div
+          className={cn(
+            "max-w-[11rem] shrink-0 text-right text-xs",
+            result?.kind === "original" && !result.owned && !result.wished
+              ? "text-amber-300"
+              : "text-muted-foreground",
+          )}
+        >
+          {status}
+        </div>
+      )}
+    </li>
+  );
+}

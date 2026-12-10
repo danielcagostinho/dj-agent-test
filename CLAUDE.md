@@ -31,6 +31,13 @@ See README.md for the layout and commands.
   each once per launch (notification + Wishlist badge) and the user reviews it:
   confirm sets `got_at`, reject adds the path to `rejected` so it never matches
   that wish again. A file moving staging → library is followed, not re-announced.
+- **Pasted tracklists** (`dj_agent/tracklist.py`): one track per line; numbering,
+  timestamps, `w/`, `[LABEL]` dropped; a 1001Tracklists copy's first line is the
+  set's name and its short link is found. `n` is the set's own number (a `w/`
+  track shares it); IDs (`ID - ID`, `(ID Remix)`) are never de-duplicated. The
+  window matches lines one by one (`/api/wishlist/tracklist/match`, `lookup()`),
+  two at a time; long Spotify waits come back as 429s. IDs are kept as
+  `kind: "id"` wishes only with an http(s) tracklist link to check back on.
 - **Filename convention:** `Artist - Title (Version).ext`. A trailing parenthetical
   is a version only if it reads like one (mix/remix/edit/extended/vip/dub/…);
   other parens stay in the title. `feat.` credits are stripped.

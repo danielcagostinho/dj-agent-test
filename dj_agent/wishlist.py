@@ -9,10 +9,15 @@ Arrivals: `check` looks for each wish in the staging and library folders (by
 filename, strict versions, as `dj_agent.match`). A match becomes the wish's
 `arrival`, for the user to review: `confirm` marks the wish got (`got_at`),
 `reject` stops that file matching it again.
+
+IDs: unidentified tracks from a pasted tracklist (`kind: "id"`) are kept with
+the tracklist's link and their place in the set, so the user can go back and
+see if they've been identified. They have no Spotify track and never match.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -30,6 +35,16 @@ _FIELDS = ("uri", "id", "artist", "artists", "title", "version", "album", "image
 def _identity(item: dict) -> tuple[str, str, str]:
     artists = item.get("artists") or [item.get("artist") or ""]
     return (normalize(artists[0]), normalize(item.get("title")), _version(item.get("version")))
+
+
+def _is_id(item: dict) -> bool:
+    return item.get("kind") == "id"
+
+
+def _id_uri(source: dict, line: dict) -> str:
+    """A stable key for an ID: its tracklist and place in the set."""
+    key = f"{source.get('tracklist_url')}|{line.get('n')}|{line.get('line')}"
+    return "id:" + hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 class WishlistStore:
@@ -60,7 +75,9 @@ class WishlistStore:
         with self._lock:
             ident = _identity(track)
             for item in self._items:
-                if item["uri"] == track.get("uri") or _identity(item) == ident:
+                if item["uri"] == track.get("uri") or (
+                    not _is_id(item) and _identity(item) == ident
+                ):
                     return item, False
             item = {k: track.get(k) for k in _FIELDS}
             item["added_at"] = time.time() if now is None else now
@@ -68,6 +85,71 @@ class WishlistStore:
             self._items.append(item)
             self._save()
             return item, True
+
+    def wished(self, track: dict) -> bool:
+        """Is this track (same ID or same cut) already on the wishlist?"""
+        ident = _identity(track)
+        with self._lock:
+            return any(
+                i["uri"] == track.get("uri") or (not _is_id(i) and _identity(i) == ident)
+                for i in self._items
+            )
+
+    def add_many(
+        self, tracks: list[dict], *, source: dict | None = None, now: float | None = None
+    ) -> int:
+        """Add several Spotify tracks (e.g. picks from a pasted tracklist) in one
+        save. Returns how many were new."""
+        stamp = time.time() if now is None else now
+        with self._lock:
+            known = {i["uri"] for i in self._items} | {
+                _identity(i) for i in self._items if not _is_id(i)
+            }
+            added = 0
+            for n, track in enumerate(tracks):
+                if track.get("uri") in known or _identity(track) in known:
+                    continue
+                item = {k: track.get(k) for k in _FIELDS}
+                # Newest first, but the tracklist's own order within the batch.
+                item["added_at"] = stamp - n * 1e-3
+                item["source"] = source or {}
+                self._items.append(item)
+                known |= {item["uri"], _identity(item)}
+                added += 1
+            if added:
+                self._save()
+            return added
+
+    def add_ids(self, lines: list[dict], *, source: dict, now: float | None = None) -> int:
+        """Keep unidentified tracks from a tracklist (`source` has its name and
+        link). `lines` are parsed tracklist lines. Returns how many were new."""
+        stamp = time.time() if now is None else now
+        with self._lock:
+            known = {i["uri"] for i in self._items}
+            added = 0
+            for n, line in enumerate(lines):
+                uri = _id_uri(source, line)
+                if uri in known:
+                    continue
+                self._items.append(
+                    {
+                        "kind": "id",
+                        "uri": uri,
+                        "artist": line.get("artist") or "ID",
+                        "artists": [line.get("artist") or "ID"],
+                        "title": line.get("title") or "ID",
+                        "version": line.get("version") or "",
+                        "line": line.get("line"),
+                        "position": line.get("n"),
+                        "added_at": stamp - n * 1e-3,
+                        "source": source,
+                    }
+                )
+                known.add(uri)
+                added += 1
+            if added:
+                self._save()
+            return added
 
     def remove(self, uri: str) -> bool:
         with self._lock:
@@ -90,8 +172,8 @@ class WishlistStore:
         arrived, changed = [], False
         with self._lock:
             for item in self._items:
-                if item.get("got_at"):
-                    continue  # reviewed and confirmed: settled
+                if item.get("got_at") or _is_id(item):
+                    continue  # settled, or an ID: nothing to match yet
                 rejected = set(item.get("rejected") or [])
                 found = [f for f in index.find(item) if f["path"] not in rejected]
                 # Prefer the library copy: that's where the track ends up.
