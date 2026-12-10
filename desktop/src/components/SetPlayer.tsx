@@ -1,5 +1,6 @@
 import {
   Maximize2,
+  Plus,
   Pause,
   Play,
   SkipBack,
@@ -62,6 +63,13 @@ export function useSetPlayer(): SetPlayer {
   if (!ctx) throw new Error("useSetPlayer outside SetPlayerProvider");
   return ctx;
 }
+
+/** A set played without saving it (from search or a pasted link). */
+export const isPreview = (id: string | undefined) =>
+  !!id?.startsWith("preview:");
+
+/** Tell the Sets page its list changed (a previewed set was saved). */
+export const SETS_CHANGED = "dj-sets-changed";
 
 /** 754 → "12:34", 3723 → "1:02:03". */
 export function clock(seconds: number): string {
@@ -284,7 +292,7 @@ export function SetPlayerProvider({
   // starts over next time.
   const latest = useRef({ id: "", time: 0, duration: 0 });
   const save = useCallback((id: string, time: number, duration: number) => {
-    if (!id || time < 1) return;
+    if (!id || time < 1 || isPreview(id)) return; // previews aren't saved
     const at = duration && time > duration - 30 ? 0 : Math.floor(time);
     positions.current.set(id, at);
     void setsApi.savePosition(id, at).catch(() => {});
@@ -305,6 +313,23 @@ export function SetPlayerProvider({
       save(latest.current.id, latest.current.time, latest.current.duration);
     };
   }, [status.playing, current, save]);
+
+  const [saving, setSaving] = useState(false);
+  async function saveCurrent() {
+    if (!current) return;
+    setSaving(true);
+    try {
+      const { set } = await setsApi.add(current.url);
+      setCurrent((cur) =>
+        cur?.embed === current.embed ? { ...set, embed: cur.embed } : cur,
+      );
+      window.dispatchEvent(new Event(SETS_CHANGED));
+    } catch {
+      // Leave it playing as a preview; the user can save from the Sets page.
+    } finally {
+      setSaving(false);
+    }
+  }
 
   function changeVolume(v: number) {
     setVolume(v);
@@ -477,7 +502,17 @@ export function SetPlayerProvider({
               />
             </div>
 
-            {!docked && (
+            {isPreview(current.id) && (
+              <button
+                onClick={() => void saveCurrent()}
+                disabled={saving}
+                title="Save this set to come back to it"
+                className="flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Save
+              </button>
+            )}
+            {!docked && !isPreview(current.id) && (
               <button
                 onClick={() => {
                   setMinimized(false);
@@ -514,7 +549,7 @@ export function SetPlayerProvider({
             docked ? "rounded-lg border border-border" : "rounded",
           )}
         >
-          {!docked && (
+          {!docked && !isPreview(current.id) && (
             // In the bar, the video is a way back to the set (the bar's
             // buttons play and pause), so clicks don't reach the player.
             <button
@@ -529,7 +564,8 @@ export function SetPlayerProvider({
           )}
           <iframe
             ref={frame}
-            key={current.id}
+            // By player URL, not id: saving a previewed set keeps it playing.
+            key={current.embed}
             src={
               current.platform === "youtube"
                 ? `${current.embed}${startAt.current > 5 ? `&start=${startAt.current}` : ""}${autoplay.current ? "&autoplay=1" : ""}`

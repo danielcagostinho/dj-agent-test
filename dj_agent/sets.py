@@ -140,14 +140,36 @@ def search_youtube(query: str, *, http: Callable[[str], dict] = _proxy_search) -
     return http(f"{base}/yt/search?{q}").get("items") or []
 
 
-def fetch_chapters(video_id: str, *, http: Callable[[str], dict] = _proxy_json) -> str:
-    """The track lines of a YouTube video's chapters: the timestamped "Artist -
-    Title" lines of its description (YouTube builds chapters from those), as
-    text ready to store as the set's tracklist. "" if it has none."""
+MIN_COMMENT_TRACKS = 5  # fewer timestamped tracks than this isn't a tracklist
+
+
+def _timed_lines(text: str) -> list[str]:
+    return [t["line"] for t in parse_tracklist(text) if t["at"] is not None]
+
+
+def fetch_chapters(
+    video_id: str, *, http: Callable[[str], dict] = _proxy_json, with_source: bool = False
+):
+    """The track lines of a YouTube set, as text ready to store as its
+    tracklist: its chapters (the timestamped "Artist - Title" lines of the
+    description, which YouTube builds chapters from), or else the top comment
+    with the most timestamped tracks (tracklists are often posted or pinned
+    there). "" if neither has one. `with_source` also says where it came from
+    ("description" or "comment")."""
     base = PROXY_URL.rstrip("/").removesuffix("/v1")
     description = http(f"{base}/yt/video/{video_id}").get("description") or ""
-    tracks = [t for t in parse_tracklist(description) if t["at"] is not None]
-    return "\n".join(t["line"] for t in tracks)
+    lines, where = _timed_lines(description), "description"
+    if not lines:
+        best: list[str] = []
+        best_likes = -1
+        for c in http(f"{base}/yt/comments/{video_id}").get("items") or []:
+            found = _timed_lines(c.get("text") or "")
+            likes = c.get("likes") or 0
+            if len(found) >= MIN_COMMENT_TRACKS and (len(found), likes) > (len(best), best_likes):
+                best, best_likes = found, likes
+        lines, where = best, "comment"
+    text = "\n".join(lines)
+    return (text, where) if with_source else text
 
 
 class SetsStore:
@@ -180,6 +202,7 @@ class SetsStore:
                     s["tracklist"] = parse_tracklist(s["tracklist_text"]) or None
                 s["favorite"] = bool(s.get("favorite"))
                 s["position"] = int(s.get("position") or 0)
+                s["tracklist_checked"] = bool(s.get("tracklist_checked") or s.get("tracklist"))
                 out.append(s)
             return sorted(out, key=lambda s: (s["favorite"], s.get("added_at", 0)), reverse=True)
 
@@ -231,6 +254,15 @@ class SetsStore:
             s["tracklist_source"] = source if s["tracklist"] else None
             self._save()
         return next(x for x in self.all() if x["id"] == set_id)
+
+    def mark_checked(self, set_id: str) -> None:
+        """Its page has been looked at for a tracklist (found or not), so the
+        app doesn't look again every time the set is opened."""
+        with self._lock:
+            for s in self._sets:
+                if s["id"] == set_id:
+                    s["tracklist_checked"] = True
+                    self._save()
 
     def set_position(self, set_id: str, at: float) -> bool:
         """Where the user got to in the set (whole seconds), to resume from."""

@@ -4,6 +4,7 @@ import {
   ListPlus,
   Loader2,
   Minimize2,
+  Play,
   Pencil,
   Plus,
   Radio,
@@ -14,7 +15,12 @@ import {
 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
-import { SetPlayerSlot, clock, useSetPlayer } from "@/components/SetPlayer";
+import {
+  SETS_CHANGED,
+  SetPlayerSlot,
+  clock,
+  useSetPlayer,
+} from "@/components/SetPlayer";
 import { TracklistImport } from "@/components/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,7 +63,7 @@ function TracklistEditor({
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={
-          "Paste the set's tracklist: from 1001Tracklists (Tracklist Actions → export tracklist), the video description, or your own notes.\n\n0:00 Bicep - Glue\n4:12 Overmono - So U Kno\n8:30 ID - ID"
+          "Paste the set's tracklist: from 1001Tracklists (Tracklist Actions → export tracklist), the video description, or your own notes.\n\n0:00 Artist - Title\n4:12 Artist - Title (Remix)\n8:30 ID - ID"
         }
         className="min-h-[12rem] w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
@@ -112,7 +118,30 @@ function SetDetail({
       setFetching(false);
     }
   }
+  // A set with no tracklist that hasn't been looked at yet (e.g. saved by an
+  // older version): look on its page now instead of asking for a paste.
+  useEffect(() => {
+    if (!tracks.length && !set.tracklist_checked) void getChapters();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [set.id]);
   const yt = set.platform === "youtube";
+  // 1001Tracklists only searches by form, so a link can't open its results:
+  // a web search within the site finds the set's tracklist page instead.
+  const findQuery = set.title
+    .replace(/\((full set|full mix|live|official)[^)]*\)/gi, "")
+    .replace(/\s*\|.*$/, "")
+    .trim();
+  const find1001 = (
+    <a
+      href={`https://www.google.com/search?q=${encodeURIComponent(`site:1001tracklists.com ${findQuery}`)}`}
+      target="_blank"
+      rel="noreferrer"
+      title="Look for this set's tracklist on 1001Tracklists (opens your browser)"
+      className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-sky-300 hover:bg-accent"
+    >
+      Find on 1001Tracklists <ExternalLink className="h-3.5 w-3.5" />
+    </a>
+  );
   const chaptersButton = (
     <Button
       size="sm"
@@ -216,6 +245,8 @@ function SetDetail({
                   " · from the video's chapters"}
                 {set.tracklist_source === "soundcloud" &&
                   " · from the SoundCloud description"}
+                {set.tracklist_source === "youtube_comment" &&
+                  " · from a YouTube comment"}
               </p>
             )}
           </div>
@@ -231,6 +262,7 @@ function SetDetail({
                   Tracklist page <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
+              {!set.tracklist_url && find1001}
               {chaptersButton}
               <Button
                 size="sm"
@@ -249,8 +281,11 @@ function SetDetail({
             </div>
           )}
         </div>
-        {(tracks.length === 0 || editing) && chaptersButton && (
-          <div className="mb-2">{chaptersButton}</div>
+        {(tracks.length === 0 || editing) && (
+          <div className="mb-2 flex items-center gap-1">
+            {chaptersButton}
+            {find1001}
+          </div>
         )}
         {chapterNote && (
           <p className="mb-2 text-xs text-amber-300">{chapterNote}</p>
@@ -261,7 +296,12 @@ function SetDetail({
           </p>
         )}
 
-        {tracks.length === 0 || editing ? (
+        {tracks.length === 0 && fetching ? (
+          <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Looking for a tracklist
+            on {PLATFORM[set.platform]}…
+          </p>
+        ) : tracks.length === 0 || editing ? (
           <TracklistEditor
             set={set}
             onSaved={(s) => {
@@ -372,6 +412,16 @@ export function SetsView() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const reload = () =>
+      void setsApi
+        .all()
+        .then(setSets)
+        .catch(() => {});
+    window.addEventListener(SETS_CHANGED, reload);
+    return () => window.removeEventListener(SETS_CHANGED, reload);
+  }, []);
+
+  useEffect(() => {
     setsApi
       .all()
       .then((all) => {
@@ -393,6 +443,18 @@ export function SetsView() {
     if (!link.trim()) return;
     if (!isLink(link)) return void search(link);
     await save(link);
+  }
+
+  // Listen first, save later: plays in the player bar without saving.
+  async function listen(url: string) {
+    setError(null);
+    try {
+      const { set, saved } = await setsApi.preview(url);
+      if (saved) setSelected(saved);
+      player.load(set, { play: true });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   async function search(q: string) {
@@ -569,6 +631,16 @@ export function SetsView() {
             )}
             {isLink(link) || !link.trim() ? "Save" : "Search"}
           </Button>
+          {isLink(link) && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void listen(link)}
+              title="Play without saving"
+            >
+              <Play className="h-4 w-4" /> Play
+            </Button>
+          )}
         </form>
       </header>
       {results && (
@@ -597,41 +669,60 @@ export function SetsView() {
                 (s) => s.platform === "youtube" && s.key === r.id,
               );
               return (
-                <li key={r.id}>
+                <li
+                  key={r.id}
+                  className="flex items-center gap-3 rounded-md p-2 hover:bg-accent/50"
+                >
                   <button
-                    onClick={() =>
-                      saved ? setSelected(saved.id) : void save(r.url)
-                    }
-                    disabled={adding}
-                    className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-accent/50"
+                    onClick={() => void listen(r.url)}
+                    title="Play without saving"
+                    className="group relative h-10 w-[4.5rem] shrink-0 overflow-hidden rounded bg-muted"
                   >
-                    {r.image ? (
+                    {r.image && (
                       <img
                         src={r.image}
                         alt=""
-                        className="h-10 w-[4.5rem] shrink-0 rounded object-cover"
+                        className="h-full w-full object-cover"
                       />
-                    ) : (
-                      <span className="h-10 w-[4.5rem] shrink-0 rounded bg-muted" />
                     )}
-                    <span className="min-w-0 flex-1">
-                      <span className="line-clamp-1 text-sm">{r.title}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {r.channel}
-                        {r.published &&
-                          ` · ${new Date(r.published).getFullYear()}`}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {saved ? (
-                        "Saved"
-                      ) : (
-                        <span className="flex items-center gap-1 text-sky-300">
-                          <Plus className="h-3.5 w-3.5" /> Save
-                        </span>
-                      )}
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
+                      <Play className="h-4 w-4 text-white" />
                     </span>
                   </button>
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-1 text-sm">{r.title}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {r.channel}
+                      {r.published &&
+                        ` · ${new Date(r.published).getFullYear()}`}
+                    </span>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void listen(r.url)}
+                    title="Play without saving"
+                  >
+                    <Play className="h-3.5 w-3.5" /> Play
+                  </Button>
+                  {saved ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelected(saved.id)}
+                    >
+                      Saved
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={adding}
+                      onClick={() => void save(r.url)}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Save
+                    </Button>
+                  )}
                 </li>
               );
             })}

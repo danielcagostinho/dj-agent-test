@@ -888,6 +888,42 @@ def sets_search(q: str) -> JSONResponse:
     return JSONResponse({"items": items})
 
 
+@api.get("/api/sets/preview")
+def sets_preview(url: str) -> dict:
+    """A set's details and player without saving it, to listen first. `saved`
+    is the saved set's id if it's already saved."""
+    link = parse_set_url(url)
+    if not link:
+        raise HTTPException(status_code=400, detail="paste a YouTube or SoundCloud link to a set")
+    existing = next(
+        (s for s in sets.all() if (s["platform"], s["key"]) == (link["platform"], link["key"])),
+        None,
+    )
+    if existing:
+        return {"set": existing, "saved": existing["id"]}
+    try:
+        details = fetch_details(link)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="couldn't reach the site; try again") from exc
+    return {
+        "set": {
+            "id": f"preview:{link['platform']}:{link['key']}",
+            **link,
+            "title": details.get("title") or link["url"],
+            "author": details.get("author"),
+            "image": details.get("image"),
+            "embed": details.get("embed"),
+            "added_at": 0,
+            "tracklist": None,
+            "tracklist_text": None,
+            "tracklist_url": None,
+        },
+        "saved": None,
+    }
+
+
 class SetIn(BaseModel):
     url: str
 
@@ -917,6 +953,8 @@ def sets_add(req: SetIn) -> JSONResponse:
             text, source = _description_tracklist(link, details)
             if text:
                 s = sets.set_tracklist(s["id"], text=text, url=None, source=source) or s
+        sets.mark_checked(s["id"])
+        s = next((x for x in sets.all() if x["id"] == s["id"]), s)
     return JSONResponse({"set": s, "added": added}, status_code=201 if added else 200)
 
 
@@ -924,7 +962,8 @@ def _description_tracklist(link: dict, details: dict | None = None) -> tuple[str
     """A set's tracklist from its page: a YouTube video's chapters, or the
     tracklist in a SoundCloud upload's description. ("", source) if none."""
     if link["platform"] == "youtube":
-        return fetch_chapters(link["key"]), "youtube"
+        text, where = fetch_chapters(link["key"], with_source=True)
+        return text, "youtube" if where == "description" else "youtube_comment"
     details = details if details is not None else fetch_details(link)
     return tracklist_from_description(details.get("description") or ""), "soundcloud"
 
@@ -944,9 +983,12 @@ def sets_chapters(set_id: str) -> dict:
         raise HTTPException(
             status_code=502, detail="couldn't reach the site; try again later"
         ) from exc
+    sets.mark_checked(set_id)
     if not text:
         where = (
-            "video has no track chapters" if source == "youtube" else "description has no tracklist"
+            "video has no tracklist in its chapters or top comments"
+            if source.startswith("youtube")
+            else "description has no tracklist"
         )
         raise HTTPException(status_code=404, detail=f"this {where}")
     return {"set": sets.set_tracklist(set_id, text=text, url=s.get("tracklist_url"), source=source)}

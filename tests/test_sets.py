@@ -169,7 +169,11 @@ def test_chapters_are_read_from_the_videos_description():
 def test_the_api_fills_a_youtube_sets_tracklist_from_its_chapters(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid: "02:15 Bicep - Glue\n05:00 ID - ID")
+    monkeypatch.setattr(
+        server,
+        "fetch_chapters",
+        lambda vid, **kw: ("02:15 Bicep - Glue\n05:00 ID - ID", "description"),
+    )
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
@@ -184,7 +188,7 @@ def test_the_api_fills_a_youtube_sets_tracklist_from_its_chapters(monkeypatch, t
 def test_no_chapters_is_not_an_error_when_saving(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid: "")
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})
@@ -221,7 +225,7 @@ def test_saved_tracklists_are_read_again_with_the_current_rules(tmp_path):
 def test_the_api_favourites_a_set(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid: "")
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
     client = TestClient(server.api, base_url="http://127.0.0.1")
     sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
 
@@ -245,7 +249,7 @@ def test_a_set_remembers_where_you_left_off(tmp_path):
 def test_the_api_saves_a_position(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid: "")
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
     client = TestClient(server.api, base_url="http://127.0.0.1")
     sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
 
@@ -364,3 +368,79 @@ def test_search_says_when_its_not_available_rather_than_unreachable(monkeypatch,
     )
     assert res.status_code == 503
     assert "isn't available" in res.json()["detail"]
+
+
+def test_when_the_description_has_no_tracklist_the_best_comment_is_used():
+    from dj_agent.sets import fetch_chapters
+
+    def http(url):
+        if "/yt/video/" in url:
+            return {"description": "Follow me: https://instagram.com/x"}
+        assert url.endswith("/yt/comments/dQw4w9WgXcQ")
+        return {
+            "items": [
+                {"text": "12:34 this drop - insane", "likes": 900},
+                {
+                    "text": "\n".join(f"{m}:00 Artist {m} - Track {m}" for m in range(0, 30, 5)),
+                    "likes": 10,
+                },
+                {"text": "0:00 A - B\n4:00 C - D\n8:00 E - F", "likes": 50},
+            ]
+        }
+
+    text, where = fetch_chapters("dQw4w9WgXcQ", http=http, with_source=True)
+    assert where == "comment"
+    assert text.splitlines()[0] == "0:00 Artist 0 - Track 0"
+
+
+def test_a_comment_needs_a_real_tracklist_to_count():
+    from dj_agent.sets import fetch_chapters
+
+    def http(url):
+        if "/yt/video/" in url:
+            return {"description": ""}
+        return {"items": [{"text": "0:00 A - B\n4:00 C - D", "likes": 5}]}
+
+    assert fetch_chapters("dQw4w9WgXcQ", http=http) == ""
+
+
+def test_a_set_with_no_tracklist_anywhere_is_only_checked_once(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
+    assert made["tracklist_checked"] is True
+    assert client.post(f"/api/sets/{made['id']}/chapters").status_code == 404
+    assert client.get("/api/sets").json()["sets"][0]["tracklist_checked"] is True
+
+
+def test_a_set_can_be_previewed_without_saving_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(
+        server,
+        "fetch_details",
+        lambda link: {"title": "Set", "embed": "https://www.youtube-nocookie.com/embed/x"},
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    res = client.get("/api/sets/preview", params={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()
+
+    assert res["set"]["id"] == "preview:youtube:dQw4w9WgXcQ"
+    assert res["set"]["title"] == "Set"
+    assert res["saved"] is None
+    assert client.get("/api/sets").json()["sets"] == []  # nothing saved
+    bad = client.get("/api/sets/preview", params={"url": "https://evil.example/x"})
+    assert bad.status_code == 400
+
+
+def test_previewing_a_saved_set_points_to_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
+
+    res = client.get("/api/sets/preview", params={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()
+    assert res["saved"] == made["id"]

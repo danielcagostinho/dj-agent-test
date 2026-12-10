@@ -8,6 +8,7 @@
 // Only public, read-only catalogue endpoints are forwarded, plus one composed
 // route (/dj/artist/{id}) that gathers a whole artist page in one request, and
 // /yt/video/{id}: a YouTube video's description (for a saved set's chapters),
+// /yt/comments/{id}: its top comments (where tracklists often are),
 // and /yt/search: finding YouTube videos to save as sets. The YouTube Data API
 // key is also a Cloudflare secret.
 // Rate-limited per IP and overall; answers are cached at the edge so repeats
@@ -30,6 +31,9 @@ const ARTIST_BUNDLE = new RegExp(`^/dj/artist/(${ID})$`);
 // A YouTube video's title and description (where its chapters are), for a
 // saved set's tracklist. Needs YOUTUBE_API_KEY (a Cloudflare secret).
 const YT_VIDEO = /^\/yt\/video\/([A-Za-z0-9_-]{11})$/;
+// Its top comments: a set's tracklist is often posted (or pinned) there.
+const YT_COMMENTS = /^\/yt\/comments\/([A-Za-z0-9_-]{11})$/;
+const YT_COMMENTS_API = "https://www.googleapis.com/youtube/v3/commentThreads";
 const YT_API = "https://www.googleapis.com/youtube/v3/videos";
 // Searching videos (to save a set). Costs YouTube 100 units of a 10,000/day
 // allowance, so answers are cached for a day under the normalised query and
@@ -189,6 +193,31 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     return out;
   }
 
+  async function youtubeComments(id, env) {
+    if (!env.YOUTUBE_API_KEY) return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
+    const key = `${YT_COMMENTS_API}?maxResults=20&order=relevance&part=snippet&textFormat=plainText&videoId=${id}`;
+    const hit = await cacheGet(key);
+    if (hit) return hit;
+    const res = await fetch(`${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`);
+    let items = [];
+    if (res.ok) {
+      items = ((await res.json())?.items ?? [])
+        .map((t) => t?.snippet?.topLevelComment?.snippet)
+        .filter(Boolean)
+        .map((c) => ({ text: c.textOriginal ?? "", likes: c.likeCount ?? 0 }));
+    } else {
+      const body = await res.json().catch(() => ({}));
+      const reasons = (body?.error?.errors ?? []).map((e) => e.reason);
+      // Comments turned off: simply none. Anything else is an error.
+      if (!reasons.includes("commentsDisabled")) {
+        return refuse(502, "YOUTUBE", `YouTube answered ${res.status}`);
+      }
+    }
+    const out = json({ items }, 200, { "Cache-Control": `public, max-age=${BUNDLE_TTL}` });
+    await cachePut(key, out.clone());
+    return out;
+  }
+
   let ytPausedUntil = 0;
 
   async function youtubeSearch(query, env, ip) {
@@ -252,8 +281,9 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     const bundle = url.pathname.match(ARTIST_BUNDLE);
     const video = url.pathname.match(YT_VIDEO);
     const ytSearch = url.pathname === "/yt/search";
+    const comments = url.pathname.match(YT_COMMENTS);
     const route = ROUTES.find(([re]) => re.test(url.pathname));
-    if (!route && !bundle && !video && !ytSearch) {
+    if (!route && !bundle && !video && !ytSearch && !comments) {
       return refuse(404, "NOT_ALLOWED", "not a public catalogue endpoint");
     }
     // Not a secret (the app is open source): it only keeps out casual scripts.
@@ -274,6 +304,7 @@ export function createProxy({ fetch, cache, now = Date.now }) {
 
     if (bundle) return artistBundle(bundle[1], env);
     if (video) return youtubeVideo(video[1], env);
+    if (comments) return youtubeComments(comments[1], env);
     if (ytSearch) return youtubeSearch(url.searchParams.get("q"), env, ip);
     const params = Object.fromEntries(url.searchParams);
     return upstream(spotifyUrl(url.pathname, params), route[1], env);

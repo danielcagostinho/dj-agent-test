@@ -78,7 +78,7 @@ export function TracklistImport({
     }
     if (!lines.length) {
       setError(
-        "No tracks found. Put one per line, as “Artist - Title”, e.g. “Bicep - Glue (Extended Mix)”.",
+        "No tracks found. Put one per line, as “Artist - Title”, e.g. “Artist - Title (Extended Mix)”.",
       );
       return;
     }
@@ -283,7 +283,7 @@ export function TracklistImport({
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={
-                  "01. Bicep - Glue\n02. Overmono - So U Kno (Extended Mix)\n[12:34] Four Tet - Baby [TEXT]\nID - ID"
+                  "01. Artist - Title\n02. Artist - Title (Extended Mix)\n[12:34] Artist - Title [LABEL]\nID - ID"
                 }
                 className="min-h-[16rem] w-full flex-1 shrink-0 resize-none rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />

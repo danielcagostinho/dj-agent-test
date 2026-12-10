@@ -362,3 +362,41 @@ test("an empty search is refused without reaching YouTube", async () => {
   assert.equal((await createProxy(deps)(req("/yt/search?q=%20"), env)).status, 400);
   assert.equal(ytCalls.length, 0);
 });
+
+// --- YouTube comments (a set's tracklist is often in one) ---------------------
+
+test("a video's top comments come from the YouTube Data API, cached for a day", async () => {
+  const { deps, env, ytCalls } = ytFakes(() =>
+    Response.json({
+      items: [
+        {
+          snippet: {
+            topLevelComment: {
+              snippet: { textOriginal: "0:00 A - B\n3:00 C - D", likeCount: 40 },
+            },
+          },
+        },
+      ],
+    }),
+  );
+  const proxy = createProxy(deps);
+  const res = await proxy(req(`/yt/comments/${VIDEO}`), env);
+  await proxy(req(`/yt/comments/${VIDEO}`), env);
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    items: [{ text: "0:00 A - B\n3:00 C - D", likes: 40 }],
+  });
+  assert.equal(ytCalls.length, 1);
+  assert.match(ytCalls[0], /commentThreads\?/);
+  assert.match(ytCalls[0], /order=relevance/);
+});
+
+test("a video with comments turned off has none, not an error", async () => {
+  const { deps, env } = ytFakes(() =>
+    Response.json({ error: { errors: [{ reason: "commentsDisabled" }] } }, { status: 403 }),
+  );
+  const res = await createProxy(deps)(req(`/yt/comments/${VIDEO}`), env);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { items: [] });
+});

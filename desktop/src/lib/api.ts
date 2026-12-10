@@ -558,7 +558,10 @@ export interface SavedSet {
   tracklist_text: string | null;
   tracklist_url: string | null;
   /** Where the tracklist came from: pasted, or the YouTube video's chapters. */
-  tracklist_source?: "pasted" | "youtube" | "soundcloud" | null;
+  tracklist_source?:
+    "pasted" | "youtube" | "youtube_comment" | "soundcloud" | null;
+  /** Its page has been looked at for a tracklist (so don't look every time). */
+  tracklist_checked?: boolean;
   favorite?: boolean;
   /** Where the user got to (seconds), to resume from. */
   position?: number;
@@ -575,6 +578,17 @@ export interface YouTubeResult {
 }
 
 export const setsApi = {
+  /** A set's details and player without saving it (to listen first). */
+  preview: async (url: string) => {
+    const res = await fetch(
+      `${API_BASE}/api/sets/preview?url=${encodeURIComponent(url)}`,
+      { headers: AUTH },
+    );
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok)
+      throw new Error(body.detail ?? `couldn't open (${res.status})`);
+    return body as { set: SavedSet; saved: string | null };
+  },
   /** YouTube videos for a search; throws with the reason (busy, offline…). */
   search: async (q: string) => {
     const res = await fetch(
