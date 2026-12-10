@@ -127,6 +127,8 @@ def _proxy_search(url: str) -> dict:
     except urllib.error.HTTPError as err:
         if err.code == 429:
             raise SearchBusy(int(err.headers.get("Retry-After") or 60)) from err
+        if err.code == 503:  # the proxy has no YouTube key
+            raise LookupError("YouTube search isn't set up") from err
         raise
 
 

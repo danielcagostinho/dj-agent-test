@@ -875,6 +875,11 @@ def sets_search(q: str) -> JSONResponse:
                 status_code=429,
                 headers={"Retry-After": str(busy.retry_after)},
             )
+        except LookupError as exc:  # the proxy has no search (not set up there)
+            raise HTTPException(
+                status_code=503,
+                detail="YouTube search isn't available right now; paste a link instead",
+            ) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail="couldn't reach YouTube") from exc
         spotify_cache.put(key, {"items": items}, YT_SEARCH_TTL)

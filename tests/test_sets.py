@@ -349,3 +349,18 @@ def test_a_busy_youtube_search_says_so(monkeypatch, tmp_path):
     )
     assert res.status_code == 429
     assert res.headers["Retry-After"] == "3600"
+
+
+def test_search_says_when_its_not_available_rather_than_unreachable(monkeypatch, tmp_path):
+    from dj_agent.spotify_cache import SpotifyCache
+
+    def not_there(q):
+        raise LookupError("not found")
+
+    monkeypatch.setattr(server, "search_youtube", not_there)
+    monkeypatch.setattr(server, "spotify_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    res = TestClient(server.api, base_url="http://127.0.0.1").get(
+        "/api/sets/search", params={"q": "john summit"}
+    )
+    assert res.status_code == 503
+    assert "isn't available" in res.json()["detail"]
