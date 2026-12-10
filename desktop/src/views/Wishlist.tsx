@@ -10,7 +10,7 @@ import {
   Play,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePlayer } from "@/components/PlayerProvider";
 import { TracklistImport } from "@/components/TracklistImport";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
@@ -155,12 +155,33 @@ function ArrivalCard({
 }
 
 /** Tracks the user wants and doesn't have yet, and the ones that turned up. */
-export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
+export function WishlistView({
+  onReviewed,
+  pendingImport,
+  onImportOpened,
+}: {
+  onReviewed?: () => void;
+  /** A tracklist imported from the 1001Tracklists panel, to open the paste
+   *  panel with (read and looked up straight away). */
+  pendingImport?: { text: string; url: string } | null;
+  onImportOpened?: () => void;
+}) {
   const w = useWishlist();
   const [busy, setBusy] = useState<string | null>(null);
   const [showGot, setShowGot] = useState(false);
   const [page, setPage] = useState(0);
   const [importing, setImporting] = useState(false);
+  const [initial, setInitial] = useState<{ text: string; url: string } | null>(
+    null,
+  );
+  const [importKey, setImportKey] = useState(0);
+  useEffect(() => {
+    if (!pendingImport) return;
+    setInitial(pendingImport);
+    setImportKey((k) => k + 1); // a fresh panel, even if one was open
+    setImporting(true);
+    onImportOpened?.();
+  }, [pendingImport, onImportOpened]);
   const [added, setAdded] = useState<number | null>(null);
   // New files may be wished-for tracks: re-check while this view is open.
   useFolderChanges("staging", () => void w.reload());
@@ -266,13 +287,36 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
             )}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setImporting(true)}>
-          <ListPlus className="h-4 w-4" /> Paste tracklist
-        </Button>
+        <div className="flex shrink-0 gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => open1001({ target: { kind: "wishlist" } })}
+            title="Find a set on 1001Tracklists and import its tracklist here"
+            className="text-sky-300 hover:text-sky-200"
+          >
+            Find on 1001Tracklists <ExternalLink className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setInitial(null);
+              setImporting(true);
+            }}
+          >
+            <ListPlus className="h-4 w-4" /> Paste tracklist
+          </Button>
+        </div>
       </header>
       {importing && (
         <TracklistImport
-          onClose={() => setImporting(false)}
+          key={importKey}
+          initial={initial ?? undefined}
+          onClose={() => {
+            setImporting(false);
+            setInitial(null);
+          }}
           onAdded={(n) => {
             setAdded(n);
             void w.reload();

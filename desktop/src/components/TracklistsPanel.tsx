@@ -10,13 +10,22 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { TracklistsState } from "@/lib/api";
+import type { TracklistsState, TracklistsTarget } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** 1001Tracklists inside the app: a toolbar, and a space the page (a view the
  *  main process lays over the window) is drawn into. Covers the main area; the
  *  sidebar and player bars stay. Closing it returns to where you were. */
-export function TracklistsPanel({ onClose }: { onClose: () => void }) {
+export function TracklistsPanel({
+  target,
+  onImport,
+  onClose,
+}: {
+  /** Opened from a set or the wishlist: offer to import straight there. */
+  target: TracklistsTarget | null;
+  onImport: (text: string, url: string) => void;
+  onClose: () => void;
+}) {
   const area = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<TracklistsState | null>(null);
   const bridge = window.djAgent;
@@ -60,6 +69,7 @@ export function TracklistsPanel({ onClose }: { onClose: () => void }) {
     setCopying(true);
     const r = (await bridge?.copyTracklist?.()) ?? { error: "failed" };
     setCopying(false);
+    if (target && r.text) return onImport(r.text, r.url ?? state?.url ?? "");
     setNote(
       r.lines !== undefined
         ? {
@@ -143,7 +153,7 @@ export function TracklistsPanel({ onClose }: { onClose: () => void }) {
         )}
         <Button
           size="sm"
-          variant="outline"
+          variant={target ? "default" : "outline"}
           disabled={!onTracklist || copying || state?.signedIn === false}
           onClick={() => void copy()}
           title={
@@ -160,7 +170,11 @@ export function TracklistsPanel({ onClose }: { onClose: () => void }) {
           ) : (
             <ClipboardCopy className="h-3.5 w-3.5" />
           )}
-          Copy tracklist
+          {target?.kind === "set"
+            ? "Import to this set"
+            : target?.kind === "wishlist"
+              ? "Import to wishlist"
+              : "Copy tracklist"}
         </Button>
         <button
           onClick={onClose}

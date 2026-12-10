@@ -4,7 +4,8 @@ import { PlayerProvider } from "@/components/PlayerProvider";
 import { SetPlayerProvider } from "@/components/SetPlayer";
 import { Sidebar, type ViewId } from "@/components/Sidebar";
 import { TracklistsPanel } from "@/components/TracklistsPanel";
-import { OPEN_1001, api } from "@/lib/api";
+import { SETS_CHANGED } from "@/components/SetPlayer";
+import { OPEN_1001, type TracklistsTarget, api, setsApi } from "@/lib/api";
 import { useWishlistArrivals } from "@/lib/useWishlistArrivals";
 import { LibraryView } from "@/views/Library";
 import {
@@ -37,11 +38,34 @@ export default function App() {
   const arrivals = useWishlistArrivals();
   // 1001Tracklists, shown over the main area when opened from anywhere.
   const [tracklistsOpen, setTracklistsOpen] = useState(false);
+  // Where it was opened from: a set or the wishlist can import a tracklist.
+  const [tracklistsTarget, setTracklistsTarget] =
+    useState<TracklistsTarget | null>(null);
   useEffect(() => {
-    const open = () => setTracklistsOpen(true);
+    const open = (e: Event) => {
+      setTracklistsTarget((e as CustomEvent<TracklistsTarget | null>).detail);
+      setTracklistsOpen(true);
+    };
     window.addEventListener(OPEN_1001, open);
     return () => window.removeEventListener(OPEN_1001, open);
   }, []);
+  // A tracklist imported for the wishlist: its paste panel opens with it.
+  const [wishlistImport, setWishlistImport] = useState<{
+    text: string;
+    url: string;
+  } | null>(null);
+
+  async function importTracklist(text: string, url: string) {
+    const target = tracklistsTarget;
+    setTracklistsOpen(false);
+    if (target?.kind === "set") {
+      await setsApi.setTracklist(target.setId, text, url);
+      window.dispatchEvent(new Event(SETS_CHANGED));
+    } else if (target?.kind === "wishlist") {
+      setWishlistImport({ text, url });
+      pushView("wishlist");
+    }
+  }
 
   // Browser-style view history for the back/forward buttons. Refs (not state) so
   // the closures always see the latest; `bump` re-renders for the enabled state.
@@ -139,7 +163,11 @@ export default function App() {
           />
           <main className="relative min-w-0 flex-1">
             {tracklistsOpen && (
-              <TracklistsPanel onClose={() => setTracklistsOpen(false)} />
+              <TracklistsPanel
+                target={tracklistsTarget}
+                onImport={(text, url) => void importTracklist(text, url)}
+                onClose={() => setTracklistsOpen(false)}
+              />
             )}
             {view === "settings" && (
               <SettingsView onDone={() => pushView("library")} />
@@ -157,7 +185,11 @@ export default function App() {
             {view === "spotify" && <SpotifyView />}
             {view === "sets" && <SetsView />}
             {view === "wishlist" && (
-              <WishlistView onReviewed={() => void arrivals.check()} />
+              <WishlistView
+                onReviewed={() => void arrivals.check()}
+                pendingImport={wishlistImport}
+                onImportOpened={() => setWishlistImport(null)}
+              />
             )}
           </main>
           <ArrivalToast

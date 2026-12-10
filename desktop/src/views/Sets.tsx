@@ -152,7 +152,12 @@ function SetDetail({
     <Button
       size="sm"
       variant="ghost"
-      onClick={() => open1001({ query: findQuery })}
+      onClick={() =>
+        open1001({
+          query: findQuery,
+          target: { kind: "set", setId: set.id, title: set.title },
+        })
+      }
       title="Search 1001Tracklists for this set (in its own window; sign in once)"
       className="shrink-0 text-sky-300 hover:text-sky-200"
     >
@@ -274,7 +279,16 @@ function SetDetail({
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => open1001({ url: set.tracklist_url! })}
+                    onClick={() =>
+                      open1001({
+                        url: set.tracklist_url!,
+                        target: {
+                          kind: "set",
+                          setId: set.id,
+                          title: set.title,
+                        },
+                      })
+                    }
                     className="text-sky-300 hover:text-sky-200"
                   >
                     Tracklist page <ExternalLink className="h-3.5 w-3.5" />

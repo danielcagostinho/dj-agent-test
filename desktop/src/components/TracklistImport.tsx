@@ -249,7 +249,7 @@ export function TracklistImport({
                   <li>
                     <button
                       type="button"
-                      onClick={() => open1001()}
+                      onClick={() => open1001({ target: { kind: "wishlist" } })}
                       className="text-sky-300 hover:underline"
                     >
                       Open 1001Tracklists

@@ -20,7 +20,12 @@ declare global {
         b: { x: number; y: number; width: number; height: number } | null,
       ) => void;
       tracklistsNav?: (action: "back" | "forward" | "reload") => void;
-      copyTracklist?: () => Promise<{ lines?: number; error?: string }>;
+      copyTracklist?: () => Promise<{
+        text?: string;
+        url?: string;
+        lines?: number;
+        error?: string;
+      }>;
       onTracklistsState?: (cb: (s: TracklistsState) => void) => () => void;
       readClipboard?: () => Promise<string>;
     };
@@ -460,12 +465,24 @@ export const OPEN_1001 = "dj-open-1001";
 /** Open 1001Tracklists in the app's panel (signed in once, kept): search
  *  results for `query`, a page of the site (`url`), or where it was left.
  *  Outside the app, a web search within the site / the page in a new tab. */
+/** Where the panel was opened from, so it can import a tracklist there. */
+export type TracklistsTarget =
+  { kind: "wishlist" } | { kind: "set"; setId: string; title: string };
+
 export function open1001(
-  opts: { query?: string; url?: string; signin?: boolean } = {},
+  opts: {
+    query?: string;
+    url?: string;
+    signin?: boolean;
+    target?: TracklistsTarget;
+  } = {},
 ) {
   if (window.djAgent?.open1001) {
-    void window.djAgent.open1001(opts);
-    window.dispatchEvent(new Event(OPEN_1001));
+    const { target, ...where } = opts;
+    void window.djAgent.open1001(where);
+    window.dispatchEvent(
+      new CustomEvent(OPEN_1001, { detail: target ?? null }),
+    );
   } else if (opts.url) window.open(opts.url, "_blank");
   else
     window.open(

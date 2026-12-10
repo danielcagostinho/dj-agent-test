@@ -375,7 +375,8 @@ ipcMain.handle("tl-copy", async (event) => {
     if (!result?.text) return { error: result?.error ?? "no-text" };
     const text = String(result.text).slice(0, 100_000);
     clipboard.writeText(text);
-    return { lines: text.split("\n").filter((l) => / - /.test(l)).length };
+    // The text too, for importing straight into a set or the wishlist.
+    return { text, url: wc.getURL(), lines: text.split("\n").filter((l) => / - /.test(l)).length };
   } catch {
     return { error: "failed" }; // e.g. the site sent the user to sign in
   }
