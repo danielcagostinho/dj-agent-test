@@ -1,5 +1,19 @@
-import { Pause, Play, SkipBack, SkipForward, Volume2, VolumeX, X } from "lucide-react";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import type { LibraryRow } from "@/lib/api";
 import { api } from "@/lib/api";
 import { withVersion } from "@/lib/utils";
@@ -41,7 +55,18 @@ interface Props {
  */
 export const AudioPlayer = forwardRef<PlayerHandle, Props>(
   (
-    { track, autoplay, volume, onVolumeChange, onClose, onPlayingChange, onPrev, onNext, hasPrev, hasNext },
+    {
+      track,
+      autoplay,
+      volume,
+      onVolumeChange,
+      onClose,
+      onPlayingChange,
+      onPrev,
+      onNext,
+      hasPrev,
+      hasNext,
+    },
     ref,
   ) => {
     const audio = useRef<HTMLAudioElement>(null);
@@ -60,7 +85,7 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
       () => ({
         toggle: () => {
           const a = audio.current;
-          if (a) (a.paused ? a.play() : a.pause());
+          if (a) a.paused ? a.play() : a.pause();
         },
       }),
       [],
@@ -140,7 +165,8 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
       const a = audio.current;
       if (!box || !a || !dur) return;
       const rect = box.getBoundingClientRect();
-      a.currentTime = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * dur;
+      a.currentTime =
+        Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * dur;
     }
 
     function toggleMute() {
@@ -187,12 +213,16 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
         <button
           onClick={() => {
             const a = audio.current;
-            if (a) (a.paused ? a.play() : a.pause());
+            if (a) a.paused ? a.play() : a.pause();
           }}
           disabled={error}
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
         >
-          {playing ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
+          {playing ? (
+            <Pause className="h-4 w-4" />
+          ) : (
+            <Play className="ml-0.5 h-4 w-4" />
+          )}
         </button>
         <button
           onClick={onNext}
@@ -204,11 +234,15 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
         </button>
 
         <div className="w-44 shrink-0 truncate">
-          <div className="truncate text-sm font-medium">{withVersion(track.title, track.version)}</div>
+          <div className="truncate text-sm font-medium">
+            {withVersion(track.title, track.version)}
+          </div>
           {/* Skip a meaningless artist — loose/staging files parse a leading track
               number ("06") as the artist. */}
           {track.artist && !/^\d{1,3}$/.test(track.artist.trim()) && (
-            <div className="truncate text-xs text-muted-foreground">{track.artist}</div>
+            <div className="truncate text-xs text-muted-foreground">
+              {track.artist}
+            </div>
           )}
         </div>
 
@@ -243,11 +277,20 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
           </div>
         )}
 
-        <span className="w-10 shrink-0 text-xs tabular-nums text-muted-foreground">{fmt(dur)}</span>
+        <span className="w-10 shrink-0 text-xs tabular-nums text-muted-foreground">
+          {fmt(dur)}
+        </span>
 
         <div className="flex w-28 shrink-0 items-center gap-1.5">
-          <button onClick={toggleMute} className="text-muted-foreground hover:text-foreground">
-            {volume > 0 ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          <button
+            onClick={toggleMute}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            {volume > 0 ? (
+              <Volume2 className="h-4 w-4" />
+            ) : (
+              <VolumeX className="h-4 w-4" />
+            )}
           </button>
           <input
             type="range"
