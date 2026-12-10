@@ -156,3 +156,75 @@ test("a rejected app token is refreshed once", async () => {
   assert.equal(res.status, 200);
   assert.equal(calls.token, 2);
 });
+
+test("an artist bundle is one request that gathers the artist page", async () => {
+  const { deps, env, calls } = fakes({
+    spotify: (url) => {
+      if (url.includes("/v1/artists/") && url.includes("/albums")) return Response.json({ items: ["r"], total: 1 });
+      if (url.includes("/v1/artists/")) return Response.json({ id: ID, name: "BICEP" });
+      return Response.json({ tracks: { items: [url] } });
+    },
+  });
+  const proxy = createProxy(deps);
+
+  const res = await proxy(req(`/dj/artist/${ID}`), env);
+  const body = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(body.artist.name, "BICEP");
+  assert.deepEqual(body.releases.items, ["r"]);
+  assert.equal(body.searches.length, 3);
+  const searches = calls.spotify.filter((c) => c.url.includes("/v1/search"));
+  assert.equal(searches.length, 3);
+  assert.ok(searches.every((c) => decodeURIComponent(c.url).includes('artist:"BICEP"')));
+  assert.equal(calls.limits.length, 1); // one request against the rate limit
+});
+
+test("an artist bundle is cached as a whole", async () => {
+  const { deps, env, calls } = fakes({
+    spotify: (url) =>
+      url.includes("/albums")
+        ? Response.json({ items: [], total: 0 })
+        : url.includes("/v1/artists/")
+          ? Response.json({ id: ID, name: "X" })
+          : Response.json({ tracks: { items: [] } }),
+  });
+  const proxy = createProxy(deps);
+
+  await proxy(req(`/dj/artist/${ID}`), env);
+  const before = calls.spotify.length;
+  await proxy(req(`/dj/artist/${ID}`), env);
+
+  assert.equal(calls.spotify.length, before);
+});
+
+test("an artist bundle with a bad id is refused", async () => {
+  const { deps, env } = fakes();
+  const proxy = createProxy(deps);
+
+  assert.equal((await proxy(req("/dj/artist/../me"), env)).status, 404);
+});
+
+test("an artist bundle still answers if only the releases are rate-limited, uncached", async () => {
+  const { deps, env, calls } = fakes({
+    spotify: (url) =>
+      url.includes("/albums")
+        ? Response.json({ error: { status: 429 } }, { status: 429, headers: { "Retry-After": "30" } })
+        : url.includes("/v1/artists/")
+          ? Response.json({ id: ID, name: "X" })
+          : Response.json({ tracks: { items: [] } }),
+  });
+  const proxy = createProxy(deps);
+
+  const res = await proxy(req(`/dj/artist/${ID}`), env);
+  const body = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(body.releases, null);
+  assert.equal(body.searches.length, 3);
+  assert.equal(res.headers.get("Cache-Control"), "no-store");
+
+  const before = calls.spotify.length;
+  await proxy(req(`/dj/artist/${ID}`), env);
+  assert.ok(calls.spotify.length > before); // not served from cache: tried again
+});

@@ -276,6 +276,8 @@ export const spotify = {
       releases: SpotifyRelease[];
       total_releases: number;
       more: boolean;
+      /** Spotify limited release lists just now; the rest of the page is fine. */
+      releases_unavailable?: boolean;
     }>("GET", `/api/spotify/artists/${enc(id)}?groups=${enc(groups)}`),
   /** The artist's popular songs (ranked by Spotify search; real top tracks are blocked). */
   artistTracks: (id: string, name: string) =>

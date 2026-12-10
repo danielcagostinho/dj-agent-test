@@ -393,7 +393,13 @@ export function ArtistPage({
             {releases === null && !(filter === "appears_on" && appearsErr) && (
               <CardSkeletons />
             )}
-            {releases?.length === 0 && (
+            {filter !== "appears_on" && data?.releases_unavailable && (
+              <p className="mb-3 text-sm text-amber-300">
+                Spotify is limiting release lists right now. They’ll show up
+                again later; the rest of the page works.
+              </p>
+            )}
+            {releases?.length === 0 && !data?.releases_unavailable && (
               <p className="text-sm text-muted-foreground">Nothing here.</p>
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">

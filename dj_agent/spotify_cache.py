@@ -28,6 +28,7 @@ _TTLS = [
     (re.compile(rf"^/artists/{_ID}/albums(\?|$)"), 6 * 3600),
     (re.compile(rf"^/artists/{_ID}(\?|$)"), 86_400),
     (re.compile(rf"^/albums/{_ID}(/tracks)?(\?|$)"), 86_400),
+    (re.compile(rf"^/dj/artist/{_ID}$"), 86_400),  # the proxy's whole-artist-page bundle
 ]
 MAX_ROWS = 5000  # keep the file small: oldest entries go first
 

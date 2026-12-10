@@ -84,4 +84,7 @@ catalogue routes use it; playlists and the metadata scan need a connection.
 `dj_agent/spotify_cache.py` keeps catalogue answers on disk (search 1h, artist
 releases 6h, artists/releases 1 day). Every Spotify request spends the developer
 account's shared quota: artist pages load one page of releases ("Show all" for
-the rest), and new features should cache before they call.
+the rest), and new features should cache before they call. Through the proxy an
+artist page is one request: `/dj/artist/{id}` bundles the artist, first releases
+and the Popular searches, cached at the edge for a day (partial answers, e.g.
+releases rate-limited, are `no-store`, which the app's disk cache honours).

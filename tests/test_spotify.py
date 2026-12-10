@@ -730,3 +730,37 @@ def test_an_artist_page_loads_only_the_first_page_of_releases(tmp_path):
     album_calls = [c for c in http.calls if c["path"].endswith("/albums")]
     assert len(album_calls) == 1
     assert (len(page["releases"]), page["total_releases"], page["more"]) == (10, 93, True)
+
+
+def test_through_the_proxy_an_artist_page_is_one_bundled_request(tmp_path):
+    seen = []
+    bicep = [{"name": "BICEP", "id": "a1"}]
+
+    def track(i, name):
+        t = _track(i, name=name)
+        t["artists"] = bicep
+        return t
+
+    bundle = {
+        "artist": {"id": "a1", "name": "BICEP", "images": []},
+        "releases": {"items": [_release("r1", "Isles")], "total": 1},
+        "searches": [
+            {"tracks": {"items": [track(1, "Glue"), track(2, "Apricots")]}},
+            {"tracks": {"items": [track(3, "Glue")]}},  # the same cut again
+            {"tracks": {"items": []}},
+        ],
+    }
+
+    def http(method, url, headers, body):
+        seen.append(url)
+        return 200, {}, bundle
+
+    client = SpotifyClient(None, http=http, api_base="https://proxy.example/v1")
+
+    page = client.artist_page("a1", groups="album,single")
+    popular = client.artist_tracks("a1", "BICEP", 20)
+
+    assert seen == ["https://proxy.example/dj/artist/a1"]
+    assert page["artist"]["name"] == "BICEP"
+    assert [r["name"] for r in page["releases"]] == ["Isles"]
+    assert [t["title"] for t in popular] == ["Glue", "Apricots"]

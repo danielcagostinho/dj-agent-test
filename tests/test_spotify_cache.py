@@ -32,6 +32,7 @@ def test_catalogue_lookups_have_cache_lifetimes_and_personal_ones_none():
     assert ttl_for("/artists/abc/albums?limit=10") == 6 * 3600
     assert ttl_for("/artists/abc") == 86_400
     assert ttl_for("/albums/abc") == 86_400
+    assert ttl_for("/dj/artist/abc") == 86_400
     assert ttl_for("/me") is None
     assert ttl_for("/me/playlists") is None
     assert ttl_for("/playlists/p1/items") is None
@@ -85,3 +86,40 @@ def test_a_corrupt_cache_file_is_replaced_not_fatal(tmp_path):
     _client(tmp_path, http).search_tracks("bicep")
 
     assert len(http.calls) == 1
+
+
+def test_answers_marked_no_store_are_not_cached(tmp_path):
+    calls = []
+
+    def http(method, url, headers, body):
+        calls.append(url)
+        return 200, {"Cache-Control": "no-store"}, {"artist": {}, "releases": None, "searches": []}
+
+    cache = SpotifyCache(tmp_path / "c.sqlite", clock=lambda: T0)
+    client = SpotifyClient(None, http=http, api_base="https://proxy.example/v1", cache=cache)
+    client._bundles.clear()
+    client.artist_page("abcdefghijk1", groups="album,single")
+    client._bundles.clear()
+    client.artist_page("abcdefghijk1", groups="album,single")
+
+    assert len(calls) == 2
+
+
+def test_an_artist_page_says_when_its_releases_are_unavailable(tmp_path):
+    def http(method, url, headers, body):
+        return (
+            200,
+            {"Cache-Control": "no-store"},
+            {
+                "artist": {"id": "a1", "name": "X", "images": []},
+                "releases": None,
+                "searches": [],
+            },
+        )
+
+    client = SpotifyClient(None, http=http, api_base="https://proxy.example/v1")
+    page = client.artist_page("a1", groups="album,single")
+
+    assert page["releases"] == []
+    assert page["releases_unavailable"] is True
+    assert page["more"] is False

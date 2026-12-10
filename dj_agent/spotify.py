@@ -326,6 +326,45 @@ def _track(t: dict, album: dict | None = None) -> dict:
     }
 
 
+def _releases_from(raw: list[dict]) -> list[dict]:
+    """Releases for the app, newest first, minus repeats for other markets."""
+    seen: set[tuple[str, str]] = set()
+    releases = []
+    for r in raw:
+        group = r.get("album_group") or r.get("album_type") or "album"
+        key = ((r.get("name") or "").lower(), group)
+        if key in seen:  # the same release listed again for another market
+            continue
+        seen.add(key)
+        releases.append(_release(r))
+    releases.sort(key=lambda r: (r["release_date"] or "", r["name"] or ""), reverse=True)
+    return releases
+
+
+def _popular_from(artist_id: str, tracks: list[dict], count: int) -> list[dict]:
+    """Search results narrowed to the artist's own songs, one copy of each cut."""
+    seen: set[tuple[str, str]] = set()
+    out = []
+    for t in tracks:
+        if artist_id not in {a["id"] for a in t["artist_refs"]}:
+            continue  # search matched loosely; not this artist's song
+        key = (t["title"].lower(), (t["version"] or "").lower())
+        if key in seen:  # the same cut on another release
+            continue
+        seen.add(key)
+        out.append(t)
+    return out[:count]
+
+
+def _bundle_tracks(bundle: dict) -> list[dict]:
+    return [
+        _track(t)
+        for page in bundle.get("searches") or []
+        for t in ((page or {}).get("tracks") or {}).get("items") or []
+        if t
+    ]
+
+
 MAX_RELEASES = 200  # enough for any DJ's purposes; prolific artists have thousands
 ALL_GROUPS = "album,single,appears_on"
 PAGE = 10  # the most Spotify returns per page on the Personal tier
@@ -378,6 +417,8 @@ class SpotifyClient:
         self._sleep = sleep
         self._api = api_base.rstrip("/")
         self._cache = cache  # catalogue answers kept on disk (dj_agent.spotify_cache)
+        # The page and its Popular list come from one bundle: fetch it once.
+        self._bundles: dict[str, tuple[float, dict]] = {}
         self._me: dict | None = None
 
     def _call(self, method: str, path: str, *, params=None, body=None) -> dict | None:
@@ -388,7 +429,10 @@ class SpotifyClient:
             url = f"{url}?{urllib.parse.urlencode(params)}"
         data = json.dumps(body).encode() if body is not None else None
         # Public catalogue answers (search, artists, releases) are reused from disk.
-        ttl = ttl_for(url[len(self._api) :]) if method == "GET" and self._cache else None
+        rel = (
+            url[len(self._api) :] if url.startswith(self._api) else urllib.parse.urlparse(url).path
+        )
+        ttl = ttl_for(rel) if method == "GET" and self._cache else None
         if ttl:
             hit = self._cache.get(url)
             if hit is not None:
@@ -425,7 +469,10 @@ class SpotifyClient:
                     else None
                 )
                 raise SpotifyError(message or f"Spotify returned {status}", status)
-            if ttl and isinstance(payload, dict):
+            no_store = "no-store" in str(
+                resp_headers.get("Cache-Control") or resp_headers.get("cache-control") or ""
+            )
+            if ttl and isinstance(payload, dict) and not no_store:
                 self._cache.put(url, payload, ttl)
             return payload
 
@@ -526,17 +573,21 @@ class SpotifyClient:
                 for p in pool.map(page, offsets):
                     raw.extend(p.get("items") or [])
 
-        seen: set[tuple[str, str]] = set()
-        releases = []
-        for r in raw[:MAX_RELEASES]:
-            group = r.get("album_group") or r.get("album_type") or "album"
-            key = ((r.get("name") or "").lower(), group)
-            if key in seen:  # the same release listed again for another market
-                continue
-            seen.add(key)
-            releases.append(_release(r))
-        releases.sort(key=lambda r: (r["release_date"] or "", r["name"] or ""), reverse=True)
-        return releases, total
+        return _releases_from(raw[:MAX_RELEASES]), total
+
+    @property
+    def _via_proxy(self) -> bool:
+        return self._auth is None and self._api != API
+
+    def _artist_bundle(self, artist_id: str) -> dict:
+        """The proxy's whole-artist-page answer (/dj/artist/{id}, outside /v1)."""
+        held = self._bundles.get(artist_id)
+        if held and time.monotonic() - held[0] < 600:
+            return held[1]
+        root = self._api[: -len("/v1")] if self._api.endswith("/v1") else self._api
+        bundle = self._call("GET", f"{root}/dj/artist/{artist_id}") or {}
+        self._bundles[artist_id] = (time.monotonic(), bundle)
+        return bundle
 
     def artist_tracks(self, artist_id: str, name: str, count: int = 20) -> list[dict]:
         """The artist's songs, most popular first, as a stand-in for Spotify's
@@ -554,30 +605,33 @@ class SpotifyClient:
 
         # Search repeats a cut across its releases, so look further than `count`.
         offsets = list(range(0, max(count, PAGE) + PAGE, PAGE))
+        if self._via_proxy:  # the bundle already holds these searches
+            bundle = self._artist_bundle(artist_id)
+            return _popular_from(artist_id, _bundle_tracks(bundle), count)
         with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
             pages = list(pool.map(page, offsets))
-
-        seen: set[tuple[str, str]] = set()
-        out = []
-        for t in (t for p in pages for t in p):
-            if artist_id not in {a["id"] for a in t["artist_refs"]}:
-                continue  # search matched loosely; not this artist's song
-            key = (t["title"].lower(), (t["version"] or "").lower())
-            if key in seen:  # the same cut on another release
-                continue
-            seen.add(key)
-            out.append(t)
-        return out[:count]
+        return _popular_from(artist_id, [t for p in pages for t in p], count)
 
     def artist_page(self, artist_id: str, groups: str = ALL_GROUPS) -> dict:
         """An artist and their first page of releases (the rest on request, via
         artist_releases: every page costs Spotify quota). Spotify no longer gives
         Personal-tier apps top tracks or related artists. The artist and the
         releases are fetched at the same time."""
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            artist = pool.submit(self._call, "GET", f"/artists/{artist_id}")
-            releases, total = self._releases(artist_id, groups, all_pages=False)
-            a = artist.result() or {}
+        if self._via_proxy and groups == "album,single":
+            # One request to the proxy, which gathers (and caches, for every
+            # tester) the artist, their first releases and their Popular songs.
+            bundle = self._artist_bundle(artist_id)
+            a = bundle.get("artist") or {}
+            rel = bundle.get("releases")  # None: Spotify limited them just now
+            unavailable = rel is None
+            total = min(int((rel or {}).get("total") or 0), MAX_RELEASES)
+            releases = _releases_from((rel or {}).get("items") or [])
+        else:
+            unavailable = False
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                artist = pool.submit(self._call, "GET", f"/artists/{artist_id}")
+                releases, total = self._releases(artist_id, groups, all_pages=False)
+                a = artist.result() or {}
         return {
             "artist": {
                 "id": a.get("id"),
@@ -589,6 +643,7 @@ class SpotifyClient:
             "releases": releases,
             "total_releases": total,
             "more": total > PAGE,
+            "releases_unavailable": unavailable,
         }
 
     def album_page(self, album_id: str) -> dict:
