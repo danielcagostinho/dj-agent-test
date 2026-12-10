@@ -1,5 +1,6 @@
 import {
   ClipboardPaste,
+  Crosshair,
   ExternalLink,
   ListMusic,
   ListPlus,
@@ -13,7 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import {
   SETS_CHANGED,
@@ -190,6 +191,20 @@ function SetDetail({
     </Button>
   );
   const canSeek = !!set.embed;
+  // The tracklist scrolls in its own box; "Now playing" brings the track
+  // playing now (by its timestamp) into view.
+  const listRef = useRef<HTMLOListElement>(null);
+  const nowPlaying = player.current?.id === set.id ? player.trackIndex : -1;
+  function scrollToNow() {
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>(`[data-row="${nowPlaying}"]`);
+    if (!list || !row) return;
+    // Within the box only (scrollIntoView would move the whole page too).
+    list.scrollTo({
+      top: row.offsetTop - list.clientHeight / 2 + row.clientHeight / 2,
+      behavior: "smooth",
+    });
+  }
 
   return (
     <div className="min-h-0 flex-1 overflow-auto pb-8">
@@ -302,6 +317,16 @@ function SetDetail({
                     Tracklist page <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 ))}
+              {nowPlaying >= 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={scrollToNow}
+                  title="Scroll the tracklist to the track playing now"
+                >
+                  <Crosshair className="h-3.5 w-3.5" /> Now playing
+                </Button>
+              )}
               {!set.tracklist_url && find1001}
               {chaptersButton}
               <Button
@@ -344,7 +369,10 @@ function SetDetail({
             onCancel={editing ? () => setEditing(false) : undefined}
           />
         ) : (
-          <ol className="space-y-0.5">
+          <ol
+            ref={listRef}
+            className="relative max-h-[28rem] space-y-0.5 overflow-auto rounded-md border border-border/60 p-1"
+          >
             {tracks.map((t, i) => {
               // Played together with the track before it (a mashup, a "w/"):
               // one number and one timestamp for the moment, shown once.
@@ -359,6 +387,7 @@ function SetDetail({
               return (
                 <li
                   key={`${t.n}-${i}`}
+                  data-row={i}
                   className={cn(
                     "flex items-center gap-3 rounded-md px-2 text-sm",
                     together ? "pb-1.5 pt-0" : "py-1.5",
