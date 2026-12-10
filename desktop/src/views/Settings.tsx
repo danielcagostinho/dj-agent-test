@@ -50,7 +50,11 @@ function SpotifySettings() {
               : "Not connected. Connect to see and edit your playlists."}
         </span>
         {sp.connected ? (
-          <Button variant="outline" size="sm" onClick={() => void sp.disconnect()}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void sp.disconnect()}
+          >
             Disconnect
           </Button>
         ) : sp.waiting ? (
@@ -64,7 +68,9 @@ function SpotifySettings() {
         )}
       </div>
       {sp.error && <p className="text-sm text-red-300">{sp.error}</p>}
-      {sp.problem && !sp.waiting && !sp.connected && <ReportProblem problem={sp.problem} />}
+      {sp.problem && !sp.waiting && !sp.connected && (
+        <ReportProblem problem={sp.problem} />
+      )}
     </div>
   );
 }
@@ -122,7 +128,9 @@ export function SettingsView({ onDone }: { onDone?: () => void }) {
     <div className="mx-auto flex h-full max-w-2xl flex-col px-8 py-8">
       <header className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight">Setup</h1>
-        <p className="text-sm text-muted-foreground">Choose your folders to get started.</p>
+        <p className="text-sm text-muted-foreground">
+          Choose your folders to get started.
+        </p>
       </header>
 
       <div className="min-h-0 flex-1 overflow-auto">
@@ -160,8 +168,8 @@ export function SettingsView({ onDone }: { onDone?: () => void }) {
                 Keep a history of tracks I add and play
               </span>
               <span className="mt-1 block text-sm text-muted-foreground">
-                Stored only on this computer and never sent anywhere. Turning it off
-                stops recording; what’s already recorded stays in
+                Stored only on this computer and never sent anywhere. Turning it
+                off stops recording; what’s already recorded stays in
                 ~/.dj-agent-test-app/history.jsonl.
               </span>
             </span>

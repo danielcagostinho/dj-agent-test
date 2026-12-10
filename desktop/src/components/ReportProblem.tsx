@@ -15,9 +15,9 @@ export function ReportProblem({ problem }: { problem: string }) {
   const [open, setOpen] = useState(false);
   const [contact, setContact] = useState("");
   const [note, setNote] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "throttled" | "fallback">(
-    "idle",
-  );
+  const [state, setState] = useState<
+    "idle" | "sending" | "sent" | "throttled" | "fallback"
+  >("idle");
   const [wait, setWait] = useState(0);
 
   if (!canReport) return null;
@@ -58,8 +58,8 @@ export function ReportProblem({ problem }: { problem: string }) {
   return (
     <form onSubmit={submit} className="w-full max-w-md space-y-2 text-left">
       <p className="text-sm text-muted-foreground">
-        This test build only works for Spotify accounts the developer has added. Send your
-        Spotify account’s email and you’ll be added.
+        This test build only works for Spotify accounts the developer has added.
+        Send your Spotify account’s email and you’ll be added.
       </p>
       <Input
         type="email"
@@ -78,7 +78,8 @@ export function ReportProblem({ problem }: { problem: string }) {
       />
       {state === "throttled" && (
         <p className="text-sm text-amber-300">
-          You’ve sent a report recently. You can send another in {minutes(wait)}.
+          You’ve sent a report recently. You can send another in {minutes(wait)}
+          .
         </p>
       )}
       {state === "fallback" && (
@@ -87,7 +88,12 @@ export function ReportProblem({ problem }: { problem: string }) {
           {mailto && (
             <>
               {" "}
-              <a href={mailto} target="_blank" rel="noreferrer" className="underline">
+              <a
+                href={mailto}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
                 Send it by email instead
               </a>
               .
@@ -96,10 +102,19 @@ export function ReportProblem({ problem }: { problem: string }) {
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => setOpen(false)}
+        >
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={state === "sending" || state === "throttled"}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={state === "sending" || state === "throttled"}
+        >
           {state === "sending" ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (

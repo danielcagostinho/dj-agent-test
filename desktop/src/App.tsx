@@ -3,12 +3,23 @@ import { PlayerProvider } from "@/components/PlayerProvider";
 import { Sidebar, type ViewId } from "@/components/Sidebar";
 import { api } from "@/lib/api";
 import { LibraryView } from "@/views/Library";
-import { ONBOARDING_STEPS, OnboardingView, type StepId } from "@/views/Onboarding";
+import {
+  ONBOARDING_STEPS,
+  OnboardingView,
+  type StepId,
+} from "@/views/Onboarding";
 import { SettingsView } from "@/views/Settings";
 import { SpotifyView } from "@/views/Spotify";
+import { WishlistView } from "@/views/Wishlist";
 import { StagingView } from "@/views/Staging";
 
-const VIEWS: ViewId[] = ["spotify", "library", "staging", "settings"];
+const VIEWS: ViewId[] = [
+  "spotify",
+  "wishlist",
+  "library",
+  "staging",
+  "settings",
+];
 
 export default function App() {
   const [view, setView] = useState<ViewId | null>(null);
@@ -104,7 +115,9 @@ export default function App() {
           canForward={hiRef.current < histRef.current.length - 1}
         />
         <main className="min-w-0 flex-1">
-          {view === "settings" && <SettingsView onDone={() => pushView("library")} />}
+          {view === "settings" && (
+            <SettingsView onDone={() => pushView("library")} />
+          )}
           {view === "library" && (
             <LibraryView
               query={libraryQuery}
@@ -112,8 +125,11 @@ export default function App() {
               onOpenSettings={() => pushView("settings")}
             />
           )}
-          {view === "staging" && <StagingView onOpenSettings={() => pushView("settings")} />}
+          {view === "staging" && (
+            <StagingView onOpenSettings={() => pushView("settings")} />
+          )}
           {view === "spotify" && <SpotifyView />}
+          {view === "wishlist" && <WishlistView />}
         </main>
       </div>
     </PlayerProvider>

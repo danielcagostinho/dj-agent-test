@@ -2,6 +2,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Disc3,
+  Heart,
   Inbox,
   Library,
   Settings,
@@ -9,7 +10,8 @@ import {
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { cn } from "@/lib/utils";
 
-export type ViewId = "spotify" | "library" | "staging" | "settings";
+export type ViewId =
+  "spotify" | "wishlist" | "library" | "staging" | "settings";
 
 type NavItem = {
   id: ViewId;
@@ -20,9 +22,21 @@ type NavItem = {
 // The nav follows the music's path: tracks are found (Spotify playlists), new
 // downloads land in Staging, then move into the Library.
 const GROUPS: { label: string; items: NavItem[] }[] = [
-  { label: "Discover", items: [{ id: "spotify", label: "Spotify", icon: SpotifyIcon }] },
-  { label: "Staging", items: [{ id: "staging", label: "Staging", icon: Inbox }] },
-  { label: "Library", items: [{ id: "library", label: "Library", icon: Library }] },
+  {
+    label: "Discover",
+    items: [
+      { id: "spotify", label: "Spotify", icon: SpotifyIcon },
+      { id: "wishlist", label: "Wishlist", icon: Heart },
+    ],
+  },
+  {
+    label: "Staging",
+    items: [{ id: "staging", label: "Staging", icon: Inbox }],
+  },
+  {
+    label: "Library",
+    items: [{ id: "library", label: "Library", icon: Library }],
+  },
 ];
 
 export function Sidebar({
@@ -63,7 +77,9 @@ export function Sidebar({
           so the logo sits below them. Interactive controls sit further down. */}
       <div className="flex items-center gap-2 px-5 pb-4 pt-9 [-webkit-app-region:drag]">
         <Disc3 className="h-6 w-6 text-primary" />
-        <span className="text-lg font-semibold tracking-tight">dj-agent-test</span>
+        <span className="text-lg font-semibold tracking-tight">
+          dj-agent-test
+        </span>
       </div>
       <div className="flex items-center gap-1 px-3 pb-2">
         <button
@@ -96,7 +112,10 @@ export function Sidebar({
       <div className="flex flex-col gap-0.5 border-t border-border/60 px-3 py-2">
         {item("settings", "Settings", Settings)}
       </div>
-      <div className="px-5 py-3 text-xs text-muted-foreground" title="Include this in bug reports">
+      <div
+        className="px-5 py-3 text-xs text-muted-foreground"
+        title="Include this in bug reports"
+      >
         v{__APP_VERSION__}
       </div>
     </aside>

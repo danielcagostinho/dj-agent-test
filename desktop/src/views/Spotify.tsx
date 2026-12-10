@@ -1,27 +1,24 @@
-import {
-  Check,
-  ListMusic,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Search,
-  Trash2,
-  X,
-} from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ReportProblem } from "@/components/ReportProblem";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import {
+  type ArtistRef,
+  type SpotifyArtist,
   type SpotifyPlaylist,
   type SpotifyTrack,
   SpotifyApiError,
   openInSpotify,
   spotify,
+  spotifyLimitText,
 } from "@/lib/api";
+import { Cover, TrackRow, WishButton } from "@/components/SpotifyParts";
+import { AlbumPage, ArtistPage, prefetchArtist } from "@/views/SpotifyArtist";
 import { useSpotify } from "@/lib/useSpotify";
+import { useWishlist } from "@/lib/useWishlist";
 import { cn } from "@/lib/utils";
 
 // ---- cache + prefetch --------------------------------------------------------
@@ -59,7 +56,7 @@ async function prefetch(ids: string[]) {
     try {
       await fetchTracks(id);
     } catch (e) {
-      if (e instanceof SpotifyApiError && e.code === "rate_limited") {
+      if (e instanceof SpotifyApiError && e.status === 429) {
         prefetchPausedUntil = Date.now() + 30_000;
         return;
       }
@@ -77,22 +74,13 @@ function clearSpotifyCache() {
 
 function message(e: unknown): string {
   if (e instanceof SpotifyApiError) {
-    if (e.code === "rate_limited") return "Spotify is busy. Wait a moment and try again.";
+    const limit = spotifyLimitText(e);
+    if (limit) return limit;
     if (e.status === 403 || e.status === 404)
       return "Spotify only shares the tracks of playlists you own or collaborate on.";
     return e.message;
   }
   return String(e);
-}
-
-function Cover({ src, className }: { src: string | null; className?: string }) {
-  return src ? (
-    <img src={src} alt="" loading="lazy" className={cn("rounded object-cover", className)} />
-  ) : (
-    <div className={cn("flex items-center justify-center rounded bg-muted", className)}>
-      <ListMusic className="h-4 w-4 text-muted-foreground" />
-    </div>
-  );
 }
 
 /** Spotify allows blank playlist names; show something rather than an empty row. */
@@ -101,37 +89,6 @@ function PlaylistName({ name }: { name: string | null }) {
     <>{name}</>
   ) : (
     <span className="italic text-muted-foreground">Untitled playlist</span>
-  );
-}
-
-function OwnedBadge() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
-      <Check className="h-3 w-3" /> In library
-    </span>
-  );
-}
-
-function TrackRow({
-  t,
-  action,
-}: {
-  t: SpotifyTrack;
-  action?: React.ReactNode;
-}) {
-  return (
-    <li className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent/50">
-      <Cover src={t.image} className="h-10 w-10 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm text-foreground">
-          {t.title}
-          {t.version && <span className="text-muted-foreground"> ({t.version})</span>}
-        </div>
-        <div className="truncate text-xs text-muted-foreground">{t.artist}</div>
-      </div>
-      {t.owned && <OwnedBadge />}
-      {action}
-    </li>
   );
 }
 
@@ -185,18 +142,34 @@ function AddTracks({
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search Spotify to add a track"
         />
-        <Button type="submit" variant="outline" disabled={busy === "search" || !q.trim()}>
-          {busy === "search" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={busy === "search" || !q.trim()}
+        >
+          {busy === "search" ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Search className="h-4 w-4" />
+          )}
           Search
         </Button>
         {hits && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => setHits(null)} title="Close results">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setHits(null)}
+            title="Close results"
+          >
             <X className="h-4 w-4" />
           </Button>
         )}
       </form>
       {err && <p className="text-sm text-red-300">{err}</p>}
-      {hits && hits.length === 0 && <p className="text-sm text-muted-foreground">No matches.</p>}
+      {hits && hits.length === 0 && (
+        <p className="text-sm text-muted-foreground">No matches.</p>
+      )}
       {hits && hits.length > 0 && (
         <ul className="max-h-72 overflow-auto">
           {hits.map((t) => (
@@ -207,7 +180,12 @@ function AddTracks({
                 existing.has(t.uri) ? (
                   <span className="text-xs text-muted-foreground">Added</span>
                 ) : (
-                  <Button size="sm" variant="outline" onClick={() => void add(t)} disabled={busy === t.uri}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void add(t)}
+                    disabled={busy === t.uri}
+                  >
                     <Plus className="h-4 w-4" /> Add
                   </Button>
                 )
@@ -224,10 +202,12 @@ function PlaylistDetail({
   playlist,
   onRemoved,
   onChanged,
+  onArtist,
 }: {
   playlist: SpotifyPlaylist;
   onRemoved: () => void;
   onChanged: () => void;
+  onArtist: (a: ArtistRef) => void;
 }) {
   const [tracks, setTracksState] = useState<SpotifyTrack[] | null>(
     () => trackCache.get(playlist.id) ?? null,
@@ -236,7 +216,9 @@ function PlaylistDetail({
   const [err, setErr] = useState<string | null>(null);
 
   // Keep the cache in step with edits made here.
-  function setTracks(update: (cur: SpotifyTrack[] | null) => SpotifyTrack[] | null) {
+  function setTracks(
+    update: (cur: SpotifyTrack[] | null) => SpotifyTrack[] | null,
+  ) {
     setTracksState((cur) => {
       const next = update(cur);
       if (next) trackCache.set(playlist.id, next);
@@ -246,6 +228,7 @@ function PlaylistDetail({
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const editable = playlist.owned || playlist.collaborative;
+  const wishes = useWishlist();
 
   async function load() {
     setErr(null);
@@ -305,8 +288,10 @@ function PlaylistDetail({
             <PlaylistName name={playlist.name} />
           </h2>
           <p className="text-sm text-muted-foreground">
-            {playlist.owned ? "Your playlist" : `By ${playlist.owner ?? "someone else"}`} ·{" "}
-            {tracks ? tracks.length : playlist.total} tracks
+            {playlist.owned
+              ? "Your playlist"
+              : `By ${playlist.owner ?? "someone else"}`}{" "}
+            · {tracks ? tracks.length : playlist.total} tracks
             {tracks && tracks.length > 0 && ` · ${owned} in your library`}
             {refreshing && tracks && (
               <Loader2 className="ml-2 inline h-3 w-3 animate-spin align-middle" />
@@ -314,12 +299,22 @@ function PlaylistDetail({
           </p>
           <div className="mt-2 flex gap-2">
             {playlist.url && (
-              <Button size="sm" variant="ghost" onClick={() => openInSpotify(`spotify:playlist:${playlist.id}`, playlist.url)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  openInSpotify(`spotify:playlist:${playlist.id}`, playlist.url)
+                }
+              >
                 <SpotifyIcon /> Open in Spotify
               </Button>
             )}
             {!confirming && (
-              <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setConfirming(true)}
+              >
                 <Trash2 className="h-4 w-4" /> Remove playlist
               </Button>
             )}
@@ -330,13 +325,19 @@ function PlaylistDetail({
       {confirming && (
         <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm">
           <p className="text-red-200">
-            Remove “{playlist.name || "Untitled playlist"}” from your Spotify library?
+            Remove “{playlist.name || "Untitled playlist"}” from your Spotify
+            library?
             {playlist.owned
               ? " Spotify doesn’t truly delete playlists: it disappears from your account, and Spotify support can restore it for a while."
               : " You’ll stop following it; the owner keeps it."}
           </p>
           <div className="mt-2 flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)} disabled={busy === "playlist"}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setConfirming(false)}
+              disabled={busy === "playlist"}
+            >
               Cancel
             </Button>
             <Button
@@ -351,13 +352,27 @@ function PlaylistDetail({
         </div>
       )}
 
-      {editable && <AddTracks playlist={playlist} existing={uris} onAdded={() => { void load(); onChanged(); }} />}
+      {editable && (
+        <AddTracks
+          playlist={playlist}
+          existing={uris}
+          onAdded={() => {
+            void load();
+            onChanged();
+          }}
+        />
+      )}
       {err && <p className="mt-3 text-sm text-red-300">{err}</p>}
+      {wishes.error && (
+        <p className="mt-3 text-sm text-red-300">{wishes.error}</p>
+      )}
 
       <div className="mt-3 min-h-0 flex-1 overflow-auto">
         {tracks === null && <ListSkeleton rows={8} />}
         {tracks && tracks.length === 0 && !err && (
-          <p className="py-8 text-center text-sm text-muted-foreground">This playlist is empty.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            This playlist is empty.
+          </p>
         )}
         {tracks && tracks.length > 0 && (
           <ul>
@@ -365,18 +380,36 @@ function PlaylistDetail({
               <TrackRow
                 key={`${t.uri}-${i}`}
                 t={t}
+                onArtist={onArtist}
                 action={
-                  editable && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title="Remove from playlist"
-                      onClick={() => void removeTrack(t)}
-                      disabled={busy === t.uri}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  )
+                  <>
+                    {!t.owned && (
+                      <WishButton
+                        on={!!wishes.wishFor(t)}
+                        onAdd={() =>
+                          void wishes.add(t, {
+                            playlist_id: playlist.id,
+                            playlist_name: playlist.name,
+                          })
+                        }
+                        onRemove={() => {
+                          const w = wishes.wishFor(t);
+                          if (w) void wishes.remove(w.uri);
+                        }}
+                      />
+                    )}
+                    {editable && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        title="Remove from playlist"
+                        onClick={() => void removeTrack(t)}
+                        disabled={busy === t.uri}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </>
                 }
               />
             ))}
@@ -391,12 +424,15 @@ function Connect({
   waiting,
   error,
   problem,
+  canSearch,
   onConnect,
   onCancel,
 }: {
   waiting: boolean;
   error: string | null;
   problem: string | null;
+  /** Search already works without connecting: say so. */
+  canSearch?: boolean;
   onConnect: () => void;
   onCancel: () => void;
 }) {
@@ -406,14 +442,21 @@ function Connect({
       <div>
         <h2 className="text-xl font-semibold">Connect Spotify</h2>
         <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          See your playlists, which tracks you already have, and add or remove tracks. You sign
-          in on Spotify’s site; the app never sees your password.
+          See your playlists, which tracks you already have, and add or remove
+          tracks. You sign in on Spotify’s site; the app never sees your
+          password.
         </p>
+        {canSearch && (
+          <p className="mt-2 max-w-md text-sm text-muted-foreground">
+            Searching and browsing artists works without connecting: use the
+            search bar above.
+          </p>
+        )}
       </div>
       {waiting ? (
         <div className="flex items-center gap-3 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Waiting for you to approve in your
-          browser…
+          <Loader2 className="h-4 w-4 animate-spin" /> Waiting for you to
+          approve in your browser…
           <Button size="sm" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
@@ -429,11 +472,294 @@ function Connect({
   );
 }
 
+// The last search survives switching sections and views.
+let lastSearch: { q: string; results: SpotifyTrack[]; more: boolean } | null =
+  null;
+
+/** Spotify track search: query, paged results (10 per call, up to 100). */
+function useTrackSearch() {
+  const [q, setQ] = useState(lastSearch?.q ?? "");
+  const [results, setResults] = useState<SpotifyTrack[] | null>(
+    lastSearch?.results ?? null,
+  );
+  const [more, setMore] = useState(lastSearch?.more ?? false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const searched = useRef(lastSearch?.q ?? "");
+
+  async function run(offset = 0, override?: string) {
+    const query = override ?? (offset ? searched.current : q.trim());
+    if (!query) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const page = await spotify.search(query, offset);
+      const next = offset ? [...(results ?? []), ...page] : page;
+      const hasMore = page.length === 10 && next.length < 100;
+      searched.current = query;
+      setResults(next);
+      setMore(hasMore);
+      lastSearch = { q: query, results: next, more: hasMore };
+    } catch (e) {
+      setErr(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { q, setQ, results, more, busy, err, run, searched: searched.current };
+}
+
+// ---- as-you-type preview ---------------------------------------------------------
+
+// Prefetch an artist's page only when the pointer rests on them, not when it
+// just passes over: every prefetch spends Spotify requests.
+let hoverTimer: number | undefined;
+function hoverArtist(id: string) {
+  window.clearTimeout(hoverTimer);
+  hoverTimer = window.setTimeout(() => prefetchArtist(id), 300);
+}
+function cancelHover() {
+  window.clearTimeout(hoverTimer);
+}
+
+const PREVIEW_DEBOUNCE_MS = 250;
+const previewCache = new Map<
+  string,
+  { artists: SpotifyArtist[]; tracks: SpotifyTrack[] }
+>();
+
+/** Top artists + tracks for what's typed, fetched after a short pause. Cached
+    per query; answers to older keystrokes are dropped. */
+function usePreview(q: string, enabled: boolean) {
+  const [preview, setPreview] = useState<{
+    artists: SpotifyArtist[];
+    tracks: SpotifyTrack[];
+  } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const latest = useRef("");
+
+  useEffect(() => {
+    const query = q.trim();
+    latest.current = query;
+    if (!enabled || query.length < 2) {
+      setPreview(null);
+      setLoading(false);
+      return;
+    }
+    const cached = previewCache.get(query.toLowerCase());
+    if (cached) {
+      setPreview(cached);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const p = await spotify.preview(query);
+        previewCache.set(query.toLowerCase(), p);
+        if (latest.current === query) setPreview(p);
+      } catch {
+        /* the full search will report errors */
+      } finally {
+        if (latest.current === query) setLoading(false);
+      }
+    }, PREVIEW_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [q, enabled]);
+
+  return { preview, loading };
+}
+
+function SearchPreview({
+  preview,
+  loading,
+  onArtist,
+  onShowAll,
+}: {
+  preview: { artists: SpotifyArtist[]; tracks: SpotifyTrack[] } | null;
+  loading: boolean;
+  onArtist: (a: SpotifyArtist | ArtistRef) => void;
+  onShowAll: () => void;
+}) {
+  const wishes = useWishlist();
+  const empty =
+    preview && preview.artists.length === 0 && preview.tracks.length === 0;
+  return (
+    <div
+      // Keep focus in the search box while clicking inside the preview.
+      onMouseDown={(e) => e.preventDefault()}
+      className="absolute left-0 right-0 top-full z-30 mt-2 max-h-[70vh] overflow-auto rounded-lg border border-border bg-card p-2 shadow-2xl"
+    >
+      {!preview && loading && (
+        <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Searching…
+        </div>
+      )}
+      {empty && (
+        <p className="p-3 text-sm text-muted-foreground">No matches yet.</p>
+      )}
+      {preview && preview.artists.length > 0 && (
+        <>
+          <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Artists
+          </div>
+          {preview.artists.map((a) => (
+            <button
+              key={a.id}
+              onClick={() => onArtist(a)}
+              onMouseEnter={() => hoverArtist(a.id)}
+              onMouseLeave={cancelHover}
+              className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-accent/60"
+            >
+              {a.image ? (
+                <img
+                  src={a.image}
+                  alt=""
+                  className="h-9 w-9 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <div className="h-9 w-9 shrink-0 rounded-full bg-muted" />
+              )}
+              <span className="truncate text-sm">{a.name}</span>
+              <span className="ml-auto text-xs text-muted-foreground">
+                Artist
+              </span>
+            </button>
+          ))}
+        </>
+      )}
+      {preview && preview.tracks.length > 0 && (
+        <>
+          <div className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Tracks
+          </div>
+          <ul>
+            {preview.tracks.map((t) => (
+              <TrackRow
+                key={t.uri}
+                t={t}
+                onArtist={onArtist}
+                action={
+                  !t.owned && (
+                    <WishButton
+                      on={!!wishes.wishFor(t)}
+                      onAdd={() => void wishes.add(t, { search: t.name })}
+                      onRemove={() => {
+                        const w = wishes.wishFor(t);
+                        if (w) void wishes.remove(w.uri);
+                      }}
+                    />
+                  )
+                }
+              />
+            ))}
+          </ul>
+        </>
+      )}
+      {preview && !empty && (
+        <button
+          onClick={onShowAll}
+          className="mt-1 w-full rounded-md px-2 py-2 text-left text-sm text-primary hover:bg-accent/60"
+        >
+          Show all results ↵
+        </button>
+      )}
+    </div>
+  );
+}
+
+type TrackSearch = ReturnType<typeof useTrackSearch>;
+
+/** Results of the header search, with In library / + Wishlist on each track. */
+function SearchResults({
+  search,
+  onArtist,
+}: {
+  search: TrackSearch;
+  onArtist: (a: ArtistRef) => void;
+}) {
+  const wishes = useWishlist();
+  const { results, more, busy, err } = search;
+  return (
+    <div className="min-h-0 flex-1 overflow-auto px-8 pb-6">
+      {err && <p className="mb-3 text-sm text-red-300">{err}</p>}
+      {wishes.error && (
+        <p className="mb-3 text-sm text-red-300">{wishes.error}</p>
+      )}
+      {results === null && (
+        <p className="pt-10 text-center text-sm text-muted-foreground">
+          Search for a track above. Ones you don’t have yet can go straight on
+          your wishlist.
+        </p>
+      )}
+      {results?.length === 0 && (
+        <p className="pt-10 text-center text-sm text-muted-foreground">
+          No matches for “{search.searched}”.
+        </p>
+      )}
+      {results && results.length > 0 && (
+        <ul className="max-w-3xl">
+          {results.map((t) => (
+            <TrackRow
+              key={t.uri}
+              t={t}
+              onArtist={onArtist}
+              action={
+                !t.owned && (
+                  <WishButton
+                    on={!!wishes.wishFor(t)}
+                    onAdd={() =>
+                      void wishes.add(t, { search: search.searched })
+                    }
+                    onRemove={() => {
+                      const w = wishes.wishFor(t);
+                      if (w) void wishes.remove(w.uri);
+                    }}
+                  />
+                )
+              }
+            />
+          ))}
+        </ul>
+      )}
+      {more && (
+        <div className="max-w-3xl pt-3 text-center">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => void search.run(results?.length ?? 0)}
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} More
+            results
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+let lastTab: "playlists" | "search" = "search";
+
+type Page = {
+  kind: "artist" | "album";
+  id: string;
+  /** Shown while the page loads (e.g. the artist's name and photo from search). */
+  initial?: { name?: string; image?: string | null };
+};
+let lastPages: Page[] = [];
+
 export function SpotifyView() {
   const sp = useSpotify();
-  const [playlists, setPlaylistsState] = useState<SpotifyPlaylist[] | null>(playlistCache);
+  const [playlists, setPlaylistsState] = useState<SpotifyPlaylist[] | null>(
+    playlistCache,
+  );
   const setPlaylists = (
-    update: SpotifyPlaylist[] | null | ((cur: SpotifyPlaylist[] | null) => SpotifyPlaylist[] | null),
+    update:
+      | SpotifyPlaylist[]
+      | null
+      | ((cur: SpotifyPlaylist[] | null) => SpotifyPlaylist[] | null),
   ) =>
     setPlaylistsState((cur) => {
       const next = typeof update === "function" ? update(cur) : update;
@@ -450,10 +776,13 @@ export function SpotifyView() {
     try {
       const lists = await spotify.playlists();
       setPlaylists(lists);
-      setSelected((cur) => (cur && lists.some((p) => p.id === cur) ? cur : (lists[0]?.id ?? null)));
+      setSelected((cur) =>
+        cur && lists.some((p) => p.id === cur) ? cur : (lists[0]?.id ?? null),
+      );
       void prefetch(lists.slice(0, PREFETCH_FIRST).map((p) => p.id));
     } catch (e) {
-      if (e instanceof SpotifyApiError && e.code === "not_connected") void sp.refresh();
+      if (e instanceof SpotifyApiError && e.code === "not_connected")
+        void sp.refresh();
       setErr(message(e));
     }
   }
@@ -486,6 +815,66 @@ export function SpotifyView() {
   }
 
   const current = playlists?.find((p) => p.id === selected) ?? null;
+  const [tab, setTabState] = useState(lastTab);
+  const setTab = (t: typeof tab) => {
+    lastTab = t;
+    setTabState(t);
+  };
+  const search = useTrackSearch();
+  const searchBox = useRef<HTMLInputElement>(null);
+  // Search, artists and releases work without connecting (via the search
+  // proxy); playlists need the user's own Spotify sign-in.
+  const canSearch = sp.connected || !!sp.status?.public_search;
+  // Artist / release pages, as a stack so Back returns to wherever you came from.
+  const [pages, setPages] = useState<Page[]>(lastPages);
+  const go = (next: Page[]) => {
+    lastPages = next;
+    setPages(next);
+  };
+  const openArtist = (a: {
+    id: string;
+    name?: string;
+    image?: string | null;
+  }) =>
+    go([
+      ...pages,
+      { kind: "artist", id: a.id, initial: { name: a.name, image: a.image } },
+    ]);
+  const openRelease = (r: { id: string }) =>
+    go([...pages, { kind: "album", id: r.id }]);
+  const back = () => go(pages.slice(0, -1));
+  const page = pages[pages.length - 1];
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const { preview, loading: previewLoading } = usePreview(
+    search.q,
+    previewOpen,
+  );
+
+  function showAll(query?: string) {
+    setPreviewOpen(false);
+    go([]);
+    setTab("search");
+    void search.run(0, query);
+  }
+
+  // ⌘K / Ctrl+K, or "/" when not typing, jumps to the search bar.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.closest(
+        "input, textarea, select",
+      );
+      if (
+        (e.key === "k" && (e.metaKey || e.ctrlKey)) ||
+        (e.key === "/" && !typing)
+      ) {
+        e.preventDefault();
+        searchBox.current?.focus();
+        searchBox.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="flex h-full flex-col">
@@ -493,28 +882,136 @@ export function SpotifyView() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Spotify</h1>
           {sp.user && (
-            <p className="text-sm text-muted-foreground">Signed in as {sp.user.display_name}</p>
+            <p className="text-sm text-muted-foreground">
+              Signed in as {sp.user.display_name}
+            </p>
           )}
         </div>
-        {sp.connected && (
-          <Button variant="outline" size="sm" onClick={() => void loadPlaylists()}>
+        {sp.connected && tab === "playlists" && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadPlaylists()}
+          >
             <RefreshCw className="h-4 w-4" /> Refresh
           </Button>
         )}
       </header>
+      {canSearch && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            showAll();
+          }}
+          className="flex max-w-3xl gap-2 px-8 pb-4"
+        >
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              ref={searchBox}
+              autoFocus={tab === "search"}
+              value={search.q}
+              onChange={(e) => {
+                search.setQ(e.target.value);
+                setPreviewOpen(true);
+              }}
+              onFocus={() =>
+                search.q.trim().length >= 2 && setPreviewOpen(true)
+              }
+              onBlur={() => setPreviewOpen(false)}
+              onKeyDown={(e) => e.key === "Escape" && setPreviewOpen(false)}
+              placeholder="Search Spotify for a track, artist or remix"
+              className="h-12 w-full rounded-lg border border-input bg-card pl-11 pr-16 text-base shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              ⌘K
+            </kbd>
+            {previewOpen && search.q.trim().length >= 2 && (
+              <SearchPreview
+                preview={preview}
+                loading={previewLoading}
+                onArtist={(a) => {
+                  setPreviewOpen(false);
+                  openArtist(a);
+                }}
+                onShowAll={() => showAll()}
+              />
+            )}
+          </div>
+          <Button
+            type="submit"
+            className="h-12 px-5"
+            disabled={search.busy || !search.q.trim()}
+          >
+            {search.busy ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Search className="h-4 w-4" />
+            )}
+            Search
+          </Button>
+        </form>
+      )}
+      {canSearch && (
+        <div className="px-8 pb-4">
+          <div className="inline-flex rounded-md border border-border p-0.5">
+            {(
+              [
+                ["search", "Search results"],
+                ["playlists", "Your playlists"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => {
+                  go([]);
+                  setTab(id);
+                }}
+                className={cn(
+                  "rounded px-3 py-1 text-sm",
+                  tab === id
+                    ? "bg-accent text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {sp.status === null ? (
         <div className="px-8">
           <ListSkeleton rows={6} />
         </div>
-      ) : !sp.connected ? (
+      ) : !canSearch || (!sp.connected && !page && tab === "playlists") ? (
         <Connect
           waiting={sp.waiting}
           error={sp.error}
           problem={sp.problem}
+          canSearch={canSearch}
           onConnect={() => void sp.connect()}
           onCancel={sp.cancel}
         />
+      ) : page?.kind === "artist" ? (
+        <ArtistPage
+          key={page.id}
+          id={page.id}
+          initial={page.initial}
+          onArtist={openArtist}
+          onBack={back}
+          onRelease={openRelease}
+        />
+      ) : page?.kind === "album" ? (
+        <AlbumPage
+          key={page.id}
+          id={page.id}
+          onBack={back}
+          onArtist={openArtist}
+        />
+      ) : tab === "search" ? (
+        <SearchResults search={search} onArtist={openArtist} />
       ) : (
         <div className="flex min-h-0 flex-1 gap-6 px-8 pb-6">
           <aside className="flex w-72 shrink-0 flex-col">
@@ -524,15 +1021,26 @@ export function SpotifyView() {
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="New playlist name"
               />
-              <Button type="submit" size="sm" disabled={creating || !newName.trim()} title="Create playlist">
-                {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              <Button
+                type="submit"
+                size="sm"
+                disabled={creating || !newName.trim()}
+                title="Create playlist"
+              >
+                {creating ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
               </Button>
             </form>
             {err && <p className="mb-2 text-sm text-red-300">{err}</p>}
             <div className="min-h-0 flex-1 overflow-auto">
               {playlists === null && !err && <ListSkeleton rows={8} />}
               {playlists && playlists.length === 0 && (
-                <p className="text-sm text-muted-foreground">No playlists yet. Create one above.</p>
+                <p className="text-sm text-muted-foreground">
+                  No playlists yet. Create one above.
+                </p>
               )}
               <ul className="space-y-0.5">
                 {playlists?.map((p) => (
@@ -551,7 +1059,8 @@ export function SpotifyView() {
                           <PlaylistName name={p.name} />
                         </div>
                         <div className="truncate text-xs text-muted-foreground">
-                          {p.total} tracks{!p.owned && p.owner ? ` · ${p.owner}` : ""}
+                          {p.total} tracks
+                          {!p.owned && p.owner ? ` · ${p.owner}` : ""}
                         </div>
                       </div>
                     </button>
@@ -566,10 +1075,13 @@ export function SpotifyView() {
                 key={current.id}
                 playlist={current}
                 onRemoved={() => {
-                  setPlaylists((cur) => cur?.filter((p) => p.id !== current.id) ?? null);
+                  setPlaylists(
+                    (cur) => cur?.filter((p) => p.id !== current.id) ?? null,
+                  );
                   setSelected(null);
                 }}
                 onChanged={() => void loadPlaylists()}
+                onArtist={openArtist}
               />
             ) : (
               <p className="pt-10 text-center text-sm text-muted-foreground">

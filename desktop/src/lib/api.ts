@@ -7,7 +7,10 @@ declare global {
       apiBase: string;
       apiToken: string;
       pickFolder?: () => Promise<string | null>;
-      openSpotify?: (uri: string | null, url: string | null) => Promise<"app" | "web" | false>;
+      openSpotify?: (
+        uri: string | null,
+        url: string | null,
+      ) => Promise<"app" | "web" | false>;
     };
   }
 }
@@ -26,7 +29,8 @@ const API_BASE = window.djAgent?.apiBase ?? "http://127.0.0.1:8766";
 const API_TOKEN = window.djAgent?.apiToken ?? "";
 const AUTH = { "X-DJ-Agent-Token": API_TOKEN };
 // For <audio>/<img> src URLs, which can't carry headers.
-const withToken = (url: string) => `${url}&token=${encodeURIComponent(API_TOKEN)}`;
+const withToken = (url: string) =>
+  `${url}&token=${encodeURIComponent(API_TOKEN)}`;
 
 export interface LibraryRow {
   artist: string;
@@ -64,7 +68,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // fetches get a connection error (fetch rejects with a TypeError). Retry those for
 // up to ~60s — a packaged sidecar's FIRST launch can take ~20s while macOS
 // Gatekeeper / Windows Defender scan it — but never retry a real HTTP error.
-async function getJSON<T>(path: string, retries = 150, delay = 400): Promise<T> {
+async function getJSON<T>(
+  path: string,
+  retries = 150,
+  delay = 400,
+): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(`${API_BASE}${path}`, { headers: AUTH });
@@ -80,7 +88,11 @@ async function getJSON<T>(path: string, retries = 150, delay = 400): Promise<T> 
   }
 }
 
-async function sendJSON<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function sendJSON<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers: { "Content-Type": "application/json", ...AUTH },
@@ -102,6 +114,8 @@ export interface SpotifyUser {
 export interface SpotifyStatus {
   connected: boolean;
   user: SpotifyUser | null;
+  /** Search, artists and releases work without connecting (the search proxy). */
+  public_search?: boolean;
   /** Why the last sign-in didn't work: Spotify refused the account (not on the
       test allowlist), or the sign-in itself failed (detail = Spotify's reason). */
   problem?: "not_allowed" | "sign_in_failed";
@@ -120,12 +134,36 @@ export interface SpotifyPlaylist {
   url: string | null;
 }
 
+export interface ArtistRef {
+  id: string;
+  name: string;
+}
+
+export interface SpotifyRelease {
+  id: string;
+  uri: string;
+  name: string;
+  /** How it relates to the artist: their album, single, or a release they appear on. */
+  group: "album" | "single" | "appears_on" | "compilation";
+  type: "album" | "single" | "compilation";
+  release_date: string;
+  year: string;
+  total_tracks: number | null;
+  image: string | null;
+  artists: string[];
+  artist_refs?: ArtistRef[];
+  url: string | null;
+  label?: string | null;
+}
+
 export interface SpotifyTrack {
   id: string;
   uri: string;
   name: string;
   artist: string;
   artists: string[];
+  artist_refs?: ArtistRef[];
+  track_number?: number | null;
   title: string;
   version: string;
   album: string | null;
@@ -142,6 +180,14 @@ export interface SpotifyTrack {
   added_at?: string | null;
 }
 
+export interface SpotifyArtist {
+  id: string;
+  uri: string;
+  name: string;
+  image: string | null;
+  url: string | null;
+}
+
 /** A Spotify call that failed; `code` is "not_connected", "rate_limited" or "spotify_error". */
 export class SpotifyApiError extends Error {
   constructor(
@@ -153,10 +199,27 @@ export class SpotifyApiError extends Error {
   }
 }
 
-async function spotifyJSON<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Friendly wording for Spotify's two "too many requests" cases, or null. */
+export function spotifyLimitText(e: unknown): string | null {
+  if (!(e instanceof SpotifyApiError)) return null;
+  if (e.code === "quota_exceeded")
+    return "This app has used up its Spotify allowance for now (Spotify limits test apps). It resets on its own; try again later.";
+  if (e.code === "rate_limited")
+    return "Spotify is busy. Try again in a moment.";
+  return null;
+}
+
+async function spotifyJSON<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
-    headers: body === undefined ? AUTH : { "Content-Type": "application/json", ...AUTH },
+    headers:
+      body === undefined
+        ? AUTH
+        : { "Content-Type": "application/json", ...AUTH },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
@@ -179,38 +242,83 @@ const enc = encodeURIComponent;
 export const spotify = {
   status: () => getJSON<SpotifyStatus>("/api/spotify/status"),
   /** Returns the URL to open in the browser to sign in. */
-  connect: () => spotifyJSON<{ auth_url: string }>("POST", "/api/spotify/connect"),
-  disconnect: () => spotifyJSON<SpotifyStatus>("POST", "/api/spotify/disconnect"),
+  connect: () =>
+    spotifyJSON<{ auth_url: string }>("POST", "/api/spotify/connect"),
+  disconnect: () =>
+    spotifyJSON<SpotifyStatus>("POST", "/api/spotify/disconnect"),
   playlists: () =>
-    spotifyJSON<{ playlists: SpotifyPlaylist[] }>("GET", "/api/spotify/playlists").then(
-      (r) => r.playlists,
-    ),
+    spotifyJSON<{ playlists: SpotifyPlaylist[] }>(
+      "GET",
+      "/api/spotify/playlists",
+    ).then((r) => r.playlists),
   createPlaylist: (name: string) =>
     spotifyJSON<SpotifyPlaylist>("POST", "/api/spotify/playlists", { name }),
   removePlaylist: (id: string) =>
     spotifyJSON<void>("DELETE", `/api/spotify/playlists/${enc(id)}`),
   tracks: (id: string) =>
-    spotifyJSON<{ tracks: SpotifyTrack[] }>("GET", `/api/spotify/playlists/${enc(id)}/items`).then(
-      (r) => r.tracks,
-    ),
+    spotifyJSON<{ tracks: SpotifyTrack[] }>(
+      "GET",
+      `/api/spotify/playlists/${enc(id)}/items`,
+    ).then((r) => r.tracks),
   addTracks: (id: string, uris: string[]) =>
-    spotifyJSON<void>("POST", `/api/spotify/playlists/${enc(id)}/items`, { uris }),
+    spotifyJSON<void>("POST", `/api/spotify/playlists/${enc(id)}/items`, {
+      uris,
+    }),
   removeTracks: (id: string, uris: string[]) =>
-    spotifyJSON<void>("DELETE", `/api/spotify/playlists/${enc(id)}/items`, { uris }),
-  search: (q: string) =>
-    spotifyJSON<{ tracks: SpotifyTrack[] }>("GET", `/api/spotify/search?q=${enc(q)}`).then(
-      (r) => r.tracks,
+    spotifyJSON<void>("DELETE", `/api/spotify/playlists/${enc(id)}/items`, {
+      uris,
+    }),
+  /** An artist and their releases in `groups` (default: albums and singles). */
+  artist: (id: string, groups = "album,single") =>
+    spotifyJSON<{
+      artist: SpotifyArtist;
+      /** The first page only: `more` says there are others (artistReleases). */
+      releases: SpotifyRelease[];
+      total_releases: number;
+      more: boolean;
+    }>("GET", `/api/spotify/artists/${enc(id)}?groups=${enc(groups)}`),
+  /** The artist's popular songs (ranked by Spotify search; real top tracks are blocked). */
+  artistTracks: (id: string, name: string) =>
+    spotifyJSON<{ tracks: SpotifyTrack[] }>(
+      "GET",
+      `/api/spotify/artists/${enc(id)}/tracks?name=${enc(name)}`,
+    ).then((r) => r.tracks),
+  artistReleases: (id: string, groups: string) =>
+    spotifyJSON<{ releases: SpotifyRelease[] }>(
+      "GET",
+      `/api/spotify/artists/${enc(id)}/releases?groups=${enc(groups)}`,
+    ).then((r) => r.releases),
+  album: (id: string) =>
+    spotifyJSON<{ album: SpotifyRelease; tracks: SpotifyTrack[] }>(
+      "GET",
+      `/api/spotify/albums/${enc(id)}`,
     ),
+  /** Top artists and tracks for a partial query: the as-you-type preview. */
+  preview: (q: string) =>
+    spotifyJSON<{ artists: SpotifyArtist[]; tracks: SpotifyTrack[] }>(
+      "GET",
+      `/api/spotify/search/preview?q=${enc(q)}`,
+    ),
+  /** Up to 10 tracks per call (Spotify's limit); `offset` pages through more. */
+  search: (q: string, offset = 0) =>
+    spotifyJSON<{ tracks: SpotifyTrack[] }>(
+      "GET",
+      `/api/spotify/search?q=${enc(q)}${offset ? `&offset=${offset}` : ""}`,
+    ).then((r) => r.tracks),
 };
 
 export const api = {
   health: () => getJSON<{ status: string }>("/api/health"),
   library: () => getJSON<LibraryResponse>("/api/library"),
   staging: () =>
-    getJSON<{ configured: boolean; count: number; rows: StagingRow[]; error?: string }>(
-      "/api/staging",
-    ),
-  audioUrl: (path: string) => withToken(`${API_BASE}/api/audio?path=${encodeURIComponent(path)}`),
+    getJSON<{
+      configured: boolean;
+      count: number;
+      rows: StagingRow[];
+      error?: string;
+    }>("/api/staging"),
+  audioUrl: (path: string) =>
+    withToken(`${API_BASE}/api/audio?path=${encodeURIComponent(path)}`),
   libraryArtUrl: (path: string) =>
     withToken(`${API_BASE}/api/library/art?path=${encodeURIComponent(path)}`),
   waveform: (path: string) =>
@@ -226,15 +334,19 @@ export const api = {
   setHistory: (enabled: boolean) =>
     sendJSON<SettingsStatus>("PUT", "/api/settings/history", { enabled }),
   folderPreview: (path: string) =>
-    getJSON<{ tracks: number }>(`/api/folder-preview?path=${encodeURIComponent(path)}`),
+    getJSON<{ tracks: number }>(
+      `/api/folder-preview?path=${encodeURIComponent(path)}`,
+    ),
   /** Note a play in the local history (stays on this machine). */
-  recordPlay: (path: string) => sendJSON<void>("POST", "/api/history/played", { path }),
+  recordPlay: (path: string) =>
+    sendJSON<void>("POST", "/api/history/played", { path }),
   pickFolder: () => window.djAgent?.pickFolder?.() ?? Promise.resolve(null),
 };
 
 // ---- Library metadata -------------------------------------------------------------
 
-export type MetadataStatus = "suggested" | "confirmed" | "rejected" | "not_found";
+export type MetadataStatus =
+  "suggested" | "confirmed" | "rejected" | "not_found";
 
 export interface MetadataEntry {
   artist: string;
@@ -271,21 +383,72 @@ export interface ScanState {
 
 export const metadata = {
   all: () =>
-    getJSON<{ entries: Record<string, MetadataEntry>; scan: ScanState }>("/api/metadata"),
+    getJSON<{ entries: Record<string, MetadataEntry>; scan: ScanState }>(
+      "/api/metadata",
+    ),
   scan: (mode: "missing" | "all") =>
     spotifyJSON<ScanState>("POST", "/api/metadata/scan", { mode }),
   stop: () => spotifyJSON<ScanState>("POST", "/api/metadata/scan/stop"),
-  confirm: (path: string, choice: { uri?: string; track?: Omit<SpotifyTrack, "owned"> } = {}) =>
-    spotifyJSON<MetadataEntry>("POST", "/api/metadata/confirm", { path, ...choice }),
-  reject: (path: string) => spotifyJSON<MetadataEntry>("POST", "/api/metadata/reject", { path }),
+  confirm: (
+    path: string,
+    choice: { uri?: string; track?: Omit<SpotifyTrack, "owned"> } = {},
+  ) =>
+    spotifyJSON<MetadataEntry>("POST", "/api/metadata/confirm", {
+      path,
+      ...choice,
+    }),
+  reject: (path: string) =>
+    spotifyJSON<MetadataEntry>("POST", "/api/metadata/reject", { path }),
   edit: (path: string, fields: MetadataEdits) =>
     spotifyJSON<MetadataEntry>("POST", "/api/metadata/edit", { path, fields }),
   /** Accept every suggestion that's the same cut (not "original version only"). */
-  confirmExact: () => spotifyJSON<{ confirmed: number }>("POST", "/api/metadata/confirm-exact"),
+  confirmExact: () =>
+    spotifyJSON<{ confirmed: number }>("POST", "/api/metadata/confirm-exact"),
 };
 
 /** Open a Spotify item in the Spotify app if it's installed, else the web player. */
-export function openInSpotify(uri: string | null | undefined, url: string | null | undefined) {
-  if (window.djAgent?.openSpotify) void window.djAgent.openSpotify(uri ?? null, url ?? null);
+export function openInSpotify(
+  uri: string | null | undefined,
+  url: string | null | undefined,
+) {
+  if (window.djAgent?.openSpotify)
+    void window.djAgent.openSpotify(uri ?? null, url ?? null);
   else if (url) window.open(url, "_blank");
 }
+
+// ---- Wishlist ----------------------------------------------------------------------
+
+export interface WishItem {
+  uri: string;
+  id: string;
+  artist: string;
+  artists: string[];
+  title: string;
+  version: string;
+  album: string | null;
+  image: string | null;
+  url: string | null;
+  added_at: number;
+  /** Where it was added from, e.g. a Spotify playlist. */
+  source: {
+    playlist_id?: string;
+    playlist_name?: string | null;
+    search?: string;
+    release_name?: string;
+  };
+}
+
+export const wishlistApi = {
+  all: () =>
+    getJSON<{ items: WishItem[] }>("/api/wishlist").then((r) => r.items),
+  add: (
+    track: Omit<SpotifyTrack, "owned"> & { owned?: boolean },
+    source: WishItem["source"],
+  ) =>
+    spotifyJSON<{ item: WishItem; added: boolean }>("POST", "/api/wishlist", {
+      track,
+      source,
+    }),
+  remove: (uri: string) =>
+    spotifyJSON<{ removed: string }>("POST", "/api/wishlist/remove", { uri }),
+};

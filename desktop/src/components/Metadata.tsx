@@ -14,6 +14,7 @@ import {
   metadata,
   openInSpotify,
   spotify,
+  spotifyLimitText,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -30,8 +31,8 @@ function errorText(e: unknown): string {
   if (e instanceof SpotifyApiError) {
     if (e.code === "not_connected")
       return "Connect Spotify first (Settings or the Spotify tab).";
-    if (e.code === "rate_limited")
-      return "Spotify is busy. Try again in a moment.";
+    const limit = spotifyLimitText(e);
+    if (limit) return limit;
     return e.message;
   }
   return String(e);

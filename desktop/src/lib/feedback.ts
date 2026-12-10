@@ -11,8 +11,10 @@
 //   VITE_WEB3FORMS_KEY     the Web3Forms access key (public by design: it only
 //                          lets people send *to* the developer)
 
-const FEEDBACK_EMAIL = (import.meta.env.VITE_FEEDBACK_EMAIL as string | undefined) ?? "";
-const WEB3FORMS_KEY = (import.meta.env.VITE_WEB3FORMS_KEY as string | undefined) ?? "";
+const FEEDBACK_EMAIL =
+  (import.meta.env.VITE_FEEDBACK_EMAIL as string | undefined) ?? "";
+const WEB3FORMS_KEY =
+  (import.meta.env.VITE_WEB3FORMS_KEY as string | undefined) ?? "";
 const WEB3FORMS_URL = "https://api.web3forms.com/submit";
 
 const API_BASE = window.djAgent?.apiBase ?? "http://127.0.0.1:8766";
@@ -65,13 +67,20 @@ export async function sendReport(r: Report): Promise<SendResult> {
     });
     if (slot.status === 429) {
       const j = await slot.json().catch(() => ({}));
-      return { ok: false, reason: "throttled", retryAfter: Number(j.retry_after) || 120 };
+      return {
+        ok: false,
+        reason: "throttled",
+        retryAfter: Number(j.retry_after) || 120,
+      };
     }
     if (!slot.ok) return { ok: false, reason: "unavailable" };
 
     const res = await fetch(WEB3FORMS_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
       body: JSON.stringify({
         access_key: WEB3FORMS_KEY,
         subject: SUBJECT,
@@ -81,7 +90,9 @@ export async function sendReport(r: Report): Promise<SendResult> {
       }),
     });
     const j = await res.json().catch(() => ({}));
-    return res.ok && j.success ? { ok: true } : { ok: false, reason: "unavailable" };
+    return res.ok && j.success
+      ? { ok: true }
+      : { ok: false, reason: "unavailable" };
   } catch {
     return { ok: false, reason: "unavailable" };
   }

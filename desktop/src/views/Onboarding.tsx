@@ -163,18 +163,29 @@ function FolderPicker({
 }
 
 /** Optional: connect Spotify. Signing in happens in the browser. */
-function SpotifyStep({ onBack, onNext, canGoBack }: { onBack: () => void; onNext: () => void; canGoBack: boolean }) {
+function SpotifyStep({
+  onBack,
+  onNext,
+  canGoBack,
+}: {
+  onBack: () => void;
+  onNext: () => void;
+  canGoBack: boolean;
+}) {
   const sp = useSpotify();
   return (
     <section className="space-y-6">
       <div className="flex items-center gap-3">
         <SpotifyIcon className="h-7 w-7" />
-        <h1 className="text-2xl font-semibold tracking-tight">Connect Spotify?</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Connect Spotify?
+        </h1>
       </div>
       <p className="text-sm text-muted-foreground">
-        Optional. See your Spotify playlists in the app, which tracks you already have, and add
-        or remove tracks. You sign in on Spotify’s site in your browser; the app never sees your
-        password. You can connect or disconnect any time in Settings.
+        Optional. See your Spotify playlists in the app, which tracks you
+        already have, and add or remove tracks. You sign in on Spotify’s site in
+        your browser; the app never sees your password. You can connect or
+        disconnect any time in Settings.
       </p>
       <div className="rounded-lg border border-border bg-card p-4 text-sm">
         {sp.connected ? (
@@ -183,7 +194,8 @@ function SpotifyStep({ onBack, onNext, canGoBack }: { onBack: () => void; onNext
           </p>
         ) : sp.waiting ? (
           <p className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Waiting for you to approve in your browser…
+            <Loader2 className="h-4 w-4 animate-spin" /> Waiting for you to
+            approve in your browser…
           </p>
         ) : (
           <Button variant="outline" onClick={() => void sp.connect()}>
@@ -198,8 +210,9 @@ function SpotifyStep({ onBack, onNext, canGoBack }: { onBack: () => void; onNext
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        This test build can connect a limited number of Spotify accounts. If yours isn’t on the
-        list, Spotify will refuse the sign-in; just skip this step.
+        This test build can connect a limited number of Spotify accounts. If
+        yours isn’t on the list, Spotify will refuse the sign-in; just skip this
+        step.
       </p>
       <div className="flex justify-between">
         <Button variant="ghost" onClick={onBack} disabled={!canGoBack}>
@@ -385,7 +398,10 @@ export function OnboardingView({
                 <Button variant="ghost" onClick={back} disabled={step === 0}>
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
-                <Button onClick={() => void saveLibrary()} disabled={!library || saving}>
+                <Button
+                  onClick={() => void saveLibrary()}
+                  disabled={!library || saving}
+                >
                   Next <ArrowRight className="h-4 w-4" />
                 </Button>
               </div>
@@ -411,19 +427,11 @@ export function OnboardingView({
               />
               {err && <p className="text-sm text-red-300">{err}</p>}
               <div className="flex justify-between">
-                <Button
-                  variant="ghost"
-                  onClick={back}
-                  disabled={saving}
-                >
+                <Button variant="ghost" onClick={back} disabled={saving}>
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
                 <div className="flex gap-2">
-                  <Button
-                    variant="ghost"
-                    onClick={next}
-                    disabled={saving}
-                  >
+                  <Button variant="ghost" onClick={next} disabled={saving}>
                     Skip
                   </Button>
                   <Button
@@ -470,11 +478,7 @@ export function OnboardingView({
               </label>
               {err && <p className="text-sm text-red-300">{err}</p>}
               <div className="flex justify-between">
-                <Button
-                  variant="ghost"
-                  onClick={back}
-                  disabled={saving}
-                >
+                <Button variant="ghost" onClick={back} disabled={saving}>
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
                 <Button onClick={() => void saveHistory()} disabled={saving}>

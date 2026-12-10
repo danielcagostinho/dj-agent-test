@@ -1,4 +1,10 @@
-import { type ReactNode, createContext, useContext, useRef, useState } from "react";
+import {
+  type ReactNode,
+  createContext,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 import { AudioPlayer, type PlayerHandle } from "@/components/AudioPlayer";
 import { api, type LibraryRow } from "@/lib/api";
 
@@ -59,7 +65,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   return (
     <PlayerContext.Provider
-      value={{ current, isPlaying, play, toggle: () => playerRef.current?.toggle() }}
+      value={{
+        current,
+        isPlaying,
+        play,
+        toggle: () => playerRef.current?.toggle(),
+      }}
     >
       <div className="flex h-full flex-col">
         <div className="min-h-0 flex-1">{children}</div>
