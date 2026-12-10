@@ -5,3 +5,4 @@ numpy                    # waveform
 soundfile                # waveform + AIFF → WAV for playback
 fastapi>=0.110
 uvicorn[standard]>=0.29
+certifi                  # CA bundle for HTTPS to Spotify (a frozen app can't rely on the OS store)

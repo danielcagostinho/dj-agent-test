@@ -16,8 +16,12 @@ def _client() -> TestClient:
     return TestClient(server.api, base_url="http://127.0.0.1")
 
 
-def _folders(monkeypatch, library):
-    monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(library)))
+def _folders(monkeypatch, library, history=False):
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(library_path=str(library), history_enabled=history),
+    )
 
 
 def test_health_is_ok():
@@ -106,15 +110,24 @@ def test_art_is_404_when_the_file_has_none(tmp_path, monkeypatch):
 
 
 def test_there_is_no_way_to_write_to_the_users_files():
-    # The app is read-only over the user's music: the only non-GET route is the
-    # folder setting, which writes the app's own config.
+    # The app is read-only over the user's music: the only non-GET routes write the
+    # app's own files (the folder setting, and the local play history).
+    # Spotify routes write to the user's Spotify account and metadata routes to the
+    # app's own metadata.json; neither touches the user's files.
     writes = {
         (method, route.path)
         for route in server.api.routes
         for method in getattr(route, "methods", set())
         if method not in {"GET", "HEAD"}
+        and not route.path.startswith(("/api/spotify/", "/api/metadata"))
     }
-    assert writes == {("PUT", "/api/settings/folders")}
+    assert writes == {
+        ("PUT", "/api/settings/folders"),
+        ("PUT", "/api/settings/history"),
+        ("POST", "/api/settings/onboarding"),
+        ("POST", "/api/history/played"),
+        ("POST", "/api/feedback/reserve"),
+    }
 
 
 def test_folder_preview_counts_tracks_before_saving(tmp_path):
@@ -132,3 +145,67 @@ def test_folder_preview_rejects_a_missing_folder(tmp_path):
     res = _client().get("/api/folder-preview", params={"path": str(tmp_path / "nope")})
 
     assert res.status_code == 400
+
+
+def test_a_play_in_the_library_is_recorded_in_history(tmp_path, monkeypatch):
+    song = tmp_path / "Artist - Title (Dub Mix).mp3"
+    song.write_bytes(b"")
+    _folders(monkeypatch, tmp_path, history=True)
+    plays = []
+    monkeypatch.setattr(server, "record_play", lambda track: plays.append(track))
+
+    res = _client().post("/api/history/played", json={"path": str(song)})
+
+    assert res.status_code == 204
+    assert [(t["artist"], t["title"], t["version"]) for t in plays] == [
+        ("Artist", "Title", "Dub Mix")
+    ]
+
+
+def test_a_play_outside_the_configured_folders_is_refused(tmp_path, monkeypatch):
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    outside = tmp_path / "elsewhere.mp3"
+    outside.write_bytes(b"")
+    _folders(monkeypatch, lib)
+    monkeypatch.setattr(server, "record_play", lambda track: None)
+
+    res = _client().post("/api/history/played", json={"path": str(outside)})
+
+    assert res.status_code == 403
+
+
+def test_a_play_is_not_recorded_unless_history_is_on(tmp_path, monkeypatch):
+    song = tmp_path / "Artist - Title.mp3"
+    song.write_bytes(b"")
+    _folders(monkeypatch, tmp_path, history=False)
+    plays = []
+    monkeypatch.setattr(server, "record_play", lambda track: plays.append(track))
+
+    res = _client().post("/api/history/played", json={"path": str(song)})
+
+    assert res.status_code == 204
+    assert plays == []
+
+
+def test_the_history_choice_can_be_set(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "set_history", lambda on: calls.append(on))
+    monkeypatch.setattr(server.dj, "settings_status", lambda: {"history_enabled": True})
+
+    res = _client().put("/api/settings/history", json={"enabled": True})
+
+    assert res.status_code == 200
+    assert calls == [True]
+    assert res.json() == {"history_enabled": True}
+
+
+def test_completed_onboarding_steps_are_saved(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "complete_onboarding_steps", lambda steps: calls.append(steps))
+    monkeypatch.setattr(server.dj, "settings_status", lambda: {"onboarding_completed": ["x"]})
+
+    res = _client().post("/api/settings/onboarding", json={"completed": ["privacy"]})
+
+    assert res.status_code == 200
+    assert calls == [["privacy"]]

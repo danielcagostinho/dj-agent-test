@@ -1,0 +1,50 @@
+"""Tests for matching streaming tracks against the local library (dj_agent.match)."""
+
+from __future__ import annotations
+
+from dj_agent.match import LibraryIndex
+
+
+def _lib(*rows):
+    return LibraryIndex([{"artist": a, "title": t, "version": v} for a, t, v in rows])
+
+
+def _sp(artists, title, version=""):
+    return {"artists": list(artists), "title": title, "version": version}
+
+
+def test_the_same_track_and_version_is_owned():
+    idx = _lib(("Bicep", "Glue", "Extended Mix"))
+    assert idx.owns(_sp(["Bicep"], "Glue", "Extended Mix"))
+
+
+def test_a_different_version_is_not_owned():
+    # A remix or extended cut is a different track: never a match for another cut.
+    idx = _lib(("Bicep", "Glue", ""))
+    assert not idx.owns(_sp(["Bicep"], "Glue", "Extended Mix"))
+    assert not idx.owns(_sp(["Bicep"], "Glue", "Four Tet Remix"))
+
+
+def test_original_mix_counts_as_no_version():
+    idx = _lib(("Demo Unit", "Pulse", ""))
+    assert idx.owns(_sp(["Demo Unit"], "Pulse", "Original Mix"))
+    assert _lib(("Demo Unit", "Pulse", "Original Mix")).owns(_sp(["Demo Unit"], "Pulse"))
+
+
+def test_any_credited_artist_can_match_a_combined_library_artist():
+    idx = _lib(("Sample Collective & Demo Unit", "Concrete", "Demo Unit Remix"))
+    assert idx.owns(_sp(["Sample Collective", "Demo Unit"], "Concrete", "Demo Unit Remix"))
+
+
+def test_case_accents_and_punctuation_are_ignored():
+    idx = _lib(("Röyksopp", "What Else Is There?", ""))
+    assert idx.owns(_sp(["ROYKSOPP"], "what else is there", ""))
+
+
+def test_a_different_artist_with_the_same_title_is_not_owned():
+    idx = _lib(("Someone Else", "Glue", ""))
+    assert not idx.owns(_sp(["Bicep"], "Glue"))
+
+
+def test_an_empty_library_owns_nothing():
+    assert not LibraryIndex([]).owns(_sp(["Bicep"], "Glue"))

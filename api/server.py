@@ -11,18 +11,37 @@ from __future__ import annotations
 
 import argparse
 import hmac
+import html
 import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from dj_agent import app as dj
 from dj_agent import tags
-from dj_agent.config import configure, configure_staging, load_config
-from dj_agent.library import count_audio_files
+from dj_agent.config import (
+    complete_onboarding_steps,
+    configure,
+    configure_staging,
+    load_config,
+    set_history,
+)
+from dj_agent.feedback import FeedbackThrottle
+from dj_agent.library import FilesystemLibrary, _parse_filename, count_audio_files
+from dj_agent.match import LibraryIndex
+from dj_agent.metadata import MetadataScanner, MetadataStore
+from dj_agent.musicbrainz import MusicBrainz
+from dj_agent.spotify import (
+    FileStore,
+    NotConnected,
+    RateLimited,
+    SpotifyAuth,
+    SpotifyClient,
+    SpotifyError,
+)
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
 # anything that reaches it.
@@ -36,6 +55,7 @@ TOKEN_ENV = "DJ_AGENT_API_TOKEN"
 TOKEN_HEADER = "X-DJ-Agent-Token"
 # DNS rebinding reaches 127.0.0.1 under an attacker's hostname — only answer to ours.
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+SPOTIFY_CALLBACK = "/callback"
 
 
 # Middleware registered before CORS sits inside it, so CORS stays the outer layer:
@@ -44,7 +64,9 @@ ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 @api.middleware("http")
 async def require_launch_token(request: Request, call_next):
     expected = os.environ.get(TOKEN_ENV)
-    if expected:
+    # Spotify's sign-in sends the browser back here, which can't carry the token;
+    # the sign-in's single-use `state` (checked in the route) protects it instead.
+    if expected and request.url.path != SPOTIFY_CALLBACK:
         supplied = request.headers.get(TOKEN_HEADER) or request.query_params.get("token") or ""
         if not hmac.compare_digest(supplied.encode(), expected.encode()):
             return JSONResponse({"detail": "missing or invalid token"}, status_code=401)
@@ -96,6 +118,28 @@ def settings_folders(folders: FoldersIn) -> dict:
     return dj.settings_status()
 
 
+class HistoryIn(BaseModel):
+    enabled: bool
+
+
+@api.put("/api/settings/history")
+def settings_history(choice: HistoryIn) -> dict:
+    """Opt in to (or out of) the local history."""
+    set_history(choice.enabled)
+    return dj.settings_status()
+
+
+class OnboardingIn(BaseModel):
+    completed: list[str]
+
+
+@api.post("/api/settings/onboarding")
+def settings_onboarding(progress: OnboardingIn) -> dict:
+    """Mark onboarding steps as done, so a later version shows only new ones."""
+    complete_onboarding_steps(progress.completed)
+    return dj.settings_status()
+
+
 @api.get("/api/folder-preview")
 def folder_preview(path: str) -> dict:
     """How many tracks a folder holds, so setup can show it before saving. Reads
@@ -135,6 +179,35 @@ def _within_configured_folders(path: str) -> bool:
         if base and (target == Path(base).resolve() or Path(base).resolve() in target.parents):
             return True
     return False
+
+
+def record_play(track: dict) -> None:
+    dj.history_for().record_play(track)
+
+
+class PlayedIn(BaseModel):
+    path: str
+
+
+@api.post("/api/history/played", status_code=204)
+def history_played(played: PlayedIn) -> Response:
+    """Record a play in the local history (the app's own file; never sent anywhere).
+    A no-op unless the user opted in to history."""
+    if not _within_configured_folders(played.path):
+        raise HTTPException(status_code=403, detail="path is outside the configured folders")
+    if not load_config().history_enabled:
+        return Response(status_code=204)
+    p = Path(played.path)
+    t = _parse_filename(p.stem)
+    record_play(
+        {
+            "artist": t.artist,
+            "title": t.title,
+            "version": t.version or "",
+            "format": p.suffix.lower().lstrip("."),
+        }
+    )
+    return Response(status_code=204)
 
 
 @api.get("/api/library/art")
@@ -207,6 +280,310 @@ def audio(path: str) -> FileResponse:
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"could not decode: {exc}") from exc
     return FileResponse(str(served), media_type=mime)
+
+
+# ---- Spotify -----------------------------------------------------------------
+# Talks to Spotify on the user's behalf: reads and edits their playlists. Never
+# touches the user's files; "owned" flags come from a filename-only library scan.
+
+spotify_auth = SpotifyAuth(FileStore())
+_spotify: SpotifyClient | None = None
+# Why the last sign-in didn't work (shown in the app), until a new one starts.
+_signin_problem: dict | None = None
+
+
+def spotify_client() -> SpotifyClient:
+    global _spotify
+    if _spotify is None:
+        _spotify = SpotifyClient(spotify_auth)
+    return _spotify
+
+
+def _reset_spotify_client() -> None:
+    global _spotify
+    _spotify = None  # forget the cached user after connecting / disconnecting
+
+
+@api.exception_handler(SpotifyError)
+async def spotify_error(_: Request, exc: SpotifyError) -> JSONResponse:
+    if isinstance(exc, NotConnected):
+        return JSONResponse({"detail": str(exc), "code": "not_connected"}, status_code=401)
+    if isinstance(exc, RateLimited):
+        return JSONResponse(
+            {"detail": str(exc), "code": "rate_limited"},
+            status_code=429,
+            headers={"Retry-After": str(exc.retry_after)},
+        )
+    status = exc.status if exc.status in (400, 403, 404) else 502
+    return JSONResponse({"detail": str(exc), "code": "spotify_error"}, status_code=status)
+
+
+def _library_index() -> LibraryIndex | None:
+    cfg = load_config()
+    if not cfg.library_path or not Path(cfg.library_path).is_dir():
+        return None
+    rows = [
+        {"artist": t.track.artist, "title": t.track.title, "version": t.track.version or ""}
+        for t in FilesystemLibrary(cfg.library_path).owned()
+    ]
+    return LibraryIndex(rows)
+
+
+def _with_owned(tracks: list[dict]) -> list[dict]:
+    idx = _library_index()
+    return [{**t, "owned": bool(idx and idx.owns(t))} for t in tracks]
+
+
+def _not_connected(problem: dict | None = None) -> dict:
+    return {"connected": False, "user": None, **(problem or {})}
+
+
+@api.get("/api/spotify/status")
+def spotify_status() -> dict:
+    if not spotify_auth.connected():
+        return _not_connected(_signin_problem)
+    try:
+        return {"connected": True, "user": spotify_client().me()}
+    except NotConnected:
+        return _not_connected()
+    except SpotifyError as err:
+        if err.status == 403:
+            # Signed in, but Spotify refuses this account: on the Personal tier
+            # that means it isn't on the app's allowlist. Sign out so a retry
+            # after being added starts clean.
+            spotify_auth.disconnect()
+            _reset_spotify_client()
+            return _not_connected({"problem": "not_allowed"})
+        raise
+
+
+@api.post("/api/spotify/connect")
+def spotify_connect(request: Request) -> dict:
+    """Start signing in. The app opens `auth_url` in the browser; Spotify sends the
+    user back to this sidecar's /callback on the same loopback port."""
+    global _signin_problem
+    _signin_problem = None
+    redirect_uri = f"http://127.0.0.1:{request.url.port}{SPOTIFY_CALLBACK}"
+    return {"auth_url": spotify_auth.begin(redirect_uri)}
+
+
+def _callback_page(title: str, message: str, status: int) -> HTMLResponse:
+    body = (
+        "<!doctype html><meta charset='utf-8'><title>dj-agent-test</title>"
+        "<body style='font-family:system-ui;background:#0f0f11;color:#eee;"
+        "display:grid;place-items:center;height:100vh;margin:0'>"
+        f"<div style='text-align:center'><h1>{html.escape(title)}</h1>"
+        f"<p>{html.escape(message)}</p></div>"
+    )
+    return HTMLResponse(body, status_code=status)
+
+
+@api.get(SPOTIFY_CALLBACK)
+def spotify_callback(code: str | None = None, state: str | None = None, error: str | None = None):
+    global _signin_problem
+    if error or not code or not state:
+        reason = (error or "no_code")[:64]
+        _signin_problem = {"problem": "sign_in_failed", "detail": reason}
+        return _callback_page(
+            "Spotify was not connected",
+            "Close this tab and go back to the app: it explains what happened.",
+            400,
+        )
+    try:
+        spotify_auth.complete(code, state)
+    except SpotifyError:
+        _signin_problem = {"problem": "sign_in_failed", "detail": "exchange_failed"}
+        return _callback_page(
+            "Spotify was not connected",
+            "Close this tab and go back to the app: it explains what happened.",
+            400,
+        )
+    _reset_spotify_client()
+    return _callback_page(
+        "Spotify connected", "You can close this tab and go back to the app.", 200
+    )
+
+
+@api.post("/api/spotify/disconnect")
+def spotify_disconnect() -> dict:
+    spotify_auth.disconnect()
+    _reset_spotify_client()
+    return {"connected": False, "user": None}
+
+
+@api.get("/api/spotify/playlists")
+def spotify_playlists() -> dict:
+    return {"playlists": spotify_client().playlists()}
+
+
+class NewPlaylistIn(BaseModel):
+    name: str
+    public: bool = False
+
+
+@api.post("/api/spotify/playlists")
+def spotify_create_playlist(new: NewPlaylistIn) -> dict:
+    name = new.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="a playlist needs a name")
+    return spotify_client().create_playlist(name, public=new.public)
+
+
+@api.delete("/api/spotify/playlists/{playlist_id}", status_code=204)
+def spotify_remove_playlist(playlist_id: str) -> Response:
+    spotify_client().remove_playlist(playlist_id)
+    return Response(status_code=204)
+
+
+@api.get("/api/spotify/playlists/{playlist_id}/items")
+def spotify_playlist_items(playlist_id: str) -> dict:
+    return {"tracks": _with_owned(spotify_client().playlist_items(playlist_id))}
+
+
+class UrisIn(BaseModel):
+    uris: list[str]
+
+
+@api.post("/api/spotify/playlists/{playlist_id}/items", status_code=204)
+def spotify_add_items(playlist_id: str, items: UrisIn) -> Response:
+    spotify_client().add_items(playlist_id, items.uris)
+    return Response(status_code=204)
+
+
+@api.delete("/api/spotify/playlists/{playlist_id}/items", status_code=204)
+def spotify_remove_items(playlist_id: str, items: UrisIn) -> Response:
+    spotify_client().remove_items(playlist_id, items.uris)
+    return Response(status_code=204)
+
+
+@api.get("/api/spotify/search")
+def spotify_search(q: str) -> dict:
+    return {"tracks": _with_owned(spotify_client().search_tracks(q))}
+
+
+# ---- Library metadata -----------------------------------------------------------
+# Spotify matches for library files, found by a background scan and confirmed by
+# the user. Stored in the app's own metadata.json; files are never touched.
+
+metadata_store = MetadataStore()
+metadata_scanner = MetadataScanner()
+musicbrainz = MusicBrainz()  # genres, by ISRC (Spotify no longer shares genres)
+
+
+def _library_rows() -> list[dict]:
+    cfg = load_config()
+    if not cfg.library_path or not Path(cfg.library_path).is_dir():
+        raise HTTPException(status_code=400, detail="choose a library folder first")
+    root = Path(cfg.library_path)
+    return [
+        {
+            "path": Path(t.path).relative_to(root).as_posix(),
+            "artist": t.track.artist,
+            "title": t.track.title,
+            "version": t.track.version or "",
+        }
+        for t in FilesystemLibrary(cfg.library_path).owned()
+    ]
+
+
+@api.get("/api/metadata")
+def metadata() -> dict:
+    return {"entries": metadata_store.all(), "scan": metadata_scanner.state}
+
+
+class ScanIn(BaseModel):
+    mode: str = "missing"  # "missing": not looked at yet; "all": everything not confirmed
+
+
+@api.post("/api/metadata/scan", status_code=202)
+def metadata_scan(req: ScanIn) -> dict:
+    if req.mode not in ("missing", "all"):
+        raise HTTPException(status_code=400, detail="mode must be missing or all")
+    rows = _library_rows()
+    if not spotify_auth.connected():
+        raise NotConnected("connect Spotify to look up metadata")
+    client = spotify_client()
+    started = metadata_scanner.start(
+        rows,
+        client.search_tracks,
+        metadata_store,
+        mode=req.mode,
+        album_label=client.album_label,
+        genres=musicbrainz.genres_for_isrc,
+    )
+    if not started:
+        raise HTTPException(status_code=409, detail="a scan is already running")
+    return metadata_scanner.state
+
+
+@api.post("/api/metadata/scan/stop")
+def metadata_scan_stop() -> dict:
+    metadata_scanner.stop()
+    return metadata_scanner.state
+
+
+class ConfirmIn(BaseModel):
+    path: str
+    uri: str | None = None  # one of the stored candidates
+    track: dict | None = None  # or a track the user found by searching
+
+
+@api.post("/api/metadata/confirm")
+def metadata_confirm(req: ConfirmIn) -> dict:
+    if metadata_store.get(req.path) is None:
+        raise HTTPException(status_code=404, detail="that file hasn't been looked up")
+    try:
+        return metadata_store.confirm(req.path, req.uri, track=req.track)
+    except KeyError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+
+
+@api.post("/api/metadata/confirm-exact")
+def metadata_confirm_exact() -> dict:
+    return {"confirmed": metadata_store.confirm_exact()}
+
+
+class EditIn(BaseModel):
+    path: str
+    fields: dict[str, str | None]
+
+
+@api.post("/api/metadata/edit")
+def metadata_edit(req: EditIn) -> dict:
+    """The user's own album / release date / label / genre for a track."""
+    if metadata_store.get(req.path) is None:
+        raise HTTPException(status_code=404, detail="that file hasn't been looked up")
+    return metadata_store.edit(req.path, req.fields)
+
+
+class PathIn(BaseModel):
+    path: str
+
+
+@api.post("/api/metadata/reject")
+def metadata_reject(req: PathIn) -> dict:
+    if metadata_store.get(req.path) is None:
+        raise HTTPException(status_code=404, detail="that file hasn't been looked up")
+    return metadata_store.reject(req.path)
+
+
+# ---- Feedback ------------------------------------------------------------------
+# The window sends tester reports to the form service itself (its free tier only
+# takes browser submissions); it must reserve a slot here first.
+
+feedback_throttle = FeedbackThrottle()
+
+
+@api.post("/api/feedback/reserve")
+def feedback_reserve() -> JSONResponse:
+    allowed, wait = feedback_throttle.reserve()
+    if allowed:
+        return JSONResponse({"allowed": True})
+    return JSONResponse(
+        {"allowed": False, "retry_after": wait},
+        status_code=429,
+        headers={"Retry-After": str(wait)},
+    )
 
 
 def main() -> None:
