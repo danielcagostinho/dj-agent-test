@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   Check,
+  ClipboardPaste,
   ListPlus,
   Loader2,
   Pencil,
@@ -11,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   SpotifyApiError,
+  open1001,
+  readClipboard,
   type TracklistLine,
   type TracklistMatch,
   spotifyLimitText,
@@ -244,16 +247,15 @@ export function TracklistImport({
                 </summary>
                 <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
                   <li>
-                    Sign in to{" "}
-                    <a
-                      href="https://www.1001tracklists.com"
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => open1001()}
                       className="text-sky-300 hover:underline"
                     >
-                      1001tracklists.com
-                    </a>{" "}
-                    (a free account): copying a tracklist needs one.
+                      Open 1001Tracklists
+                    </button>{" "}
+                    (it opens in its own window) and sign in. Copying a
+                    tracklist needs a free account; you stay signed in.
                   </li>
                   <li>Open the set’s tracklist page.</li>
                   <li>
@@ -269,7 +271,11 @@ export function TracklistImport({
                     </b>
                     , click <b className="text-foreground">Copy &amp; Close</b>.
                   </li>
-                  <li>Paste it all below. No need to tidy it up.</li>
+                  <li>
+                    Come back here and click{" "}
+                    <b className="text-foreground">Paste from clipboard</b>. No
+                    need to tidy it up.
+                  </li>
                 </ol>
                 <p className="mt-2 text-xs text-muted-foreground">
                   The set’s name and link fill in by themselves. The link lets
@@ -287,6 +293,19 @@ export function TracklistImport({
                 }
                 className="min-h-[16rem] w-full flex-1 shrink-0 resize-none rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
+              <div className="mt-2 flex justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => {
+                    const clip = await readClipboard();
+                    if (clip?.trim()) setText(clip);
+                  }}
+                >
+                  <ClipboardPaste className="h-4 w-4" /> Paste from clipboard
+                </Button>
+              </div>
               {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
             </div>
             <div className="mt-4 flex shrink-0 justify-end gap-2">

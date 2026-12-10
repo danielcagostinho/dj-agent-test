@@ -1,7 +1,15 @@
 // Electron main process. Spawns the Python sidecar (the FastAPI core) on a
 // loopback port and loads the React app — Vite dev server in dev, the built
 // files in production. CommonJS (.cjs) so it stays simple despite "type":"module".
-const { app, BrowserWindow, ipcMain, dialog, session, shell } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  dialog,
+  session,
+  shell,
+} = require("electron");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -171,27 +179,88 @@ ipcMain.on("api-token", (event) => {
 // spotify: links), else the web player. Only well-formed Spotify links pass.
 const SPOTIFY_URI = /^spotify:(track|album|playlist|artist):[A-Za-z0-9]{10,40}$/;
 const SPOTIFY_WEB = /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\/[A-Za-z0-9]{10,40}(\?.*)?$/;
-// 1001Tracklists only searches by form (a POST from its search box), so a link
-// can't open its results. Instead: a tiny local page that submits that form,
-// opened in the user's browser, which lands on the site's own results.
-const esc = (s) =>
-  s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-ipcMain.handle("search-1001", async (event, query) => {
-  if (!fromApp(event) || typeof query !== "string") return false;
-  const q = query.trim().slice(0, 200);
-  if (q.length < 2) return false;
-  const page = `<!doctype html><meta charset="utf-8"><title>Searching 1001Tracklists…</title>
-<body onload="document.forms[0].submit()" style="font:14px system-ui;padding:2em">
-<form method="post" action="https://www.1001tracklists.com/search/result.php">
-<input type="hidden" name="main_search" value="${esc(q)}">
-<input type="hidden" name="search_selection" value="9">
-<noscript><button>Search 1001Tracklists</button></noscript>
-</form>Searching 1001Tracklists for “${esc(q)}”…</body>`;
-  const file = path.join(os.tmpdir(), "dj-agent-test-1001-search.html");
-  fs.writeFileSync(file, page, "utf8");
-  await shell.openExternal(pathToFileURL(file).href);
+// ---- 1001Tracklists, in the app --------------------------------------------
+// A window just for 1001tracklists.com with its own persistent session, so the
+// user signs in once and stays signed in (the app never sees the password: it's
+// typed into the site's own page; only the site's cookie is kept, on disk).
+// Sandboxed, no preload, no permissions; only 1001Tracklists pages open in it,
+// anything else goes to the browser. The site only searches by form (a POST),
+// so a search is sent as one.
+const TL_SESSION = "persist:1001tracklists";
+const TL_HOSTS = /(^|\.)(1001tracklists\.com|1001\.tl)$/i;
+let tlWin = null;
+
+const isTracklistsUrl = (url) => {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && TL_HOSTS.test(u.hostname);
+  } catch {
+    return false;
+  }
+};
+
+function tracklistsWindow() {
+  if (tlWin && !tlWin.isDestroyed()) return tlWin;
+  const tlSession = session.fromPartition(TL_SESSION);
+  // Nothing but writing to the clipboard (its export's "Copy & Close").
+  const allowed = (perm) => perm === "clipboard-sanitized-write";
+  tlSession.setPermissionRequestHandler((_wc, perm, done) => done(allowed(perm)));
+  tlSession.setPermissionCheckHandler((_wc, perm) => allowed(perm));
+  tlWin = new BrowserWindow({
+    width: 1200,
+    height: 860,
+    title: "1001Tracklists",
+    backgroundColor: "#111111",
+    webPreferences: {
+      partition: TL_SESSION,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  const guard = (event, url) => {
+    if (isTracklistsUrl(url)) return;
+    event.preventDefault();
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+  };
+  tlWin.webContents.on("will-navigate", guard);
+  tlWin.webContents.on("will-redirect", guard);
+  tlWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (isTracklistsUrl(url)) tlWin.loadURL(url);
+    else if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  tlWin.on("closed", () => (tlWin = null));
+  return tlWin;
+}
+
+// Open 1001Tracklists in the app: its search results for `query`, or a page of
+// the site (`url`, e.g. a set's tracklist), or its home page.
+ipcMain.handle("open-1001", async (event, { query, url } = {}) => {
+  if (!fromApp(event)) return false;
+  const w = tracklistsWindow();
+  const q = typeof query === "string" ? query.trim().slice(0, 200) : "";
+  if (q.length >= 2) {
+    const body = new URLSearchParams({ main_search: q, search_selection: "9" });
+    await w.loadURL("https://www.1001tracklists.com/search/result.php", {
+      postData: [{ type: "rawData", bytes: Buffer.from(body.toString()) }],
+      extraHeaders: "Content-Type: application/x-www-form-urlencoded",
+    });
+  } else if (typeof url === "string" && isTracklistsUrl(url)) {
+    await w.loadURL(url);
+  } else if (!w.webContents.getURL()) {
+    await w.loadURL("https://www.1001tracklists.com/");
+  }
+  w.show();
+  w.focus();
   return true;
 });
+
+// What's on the clipboard, for "Paste from clipboard" after copying a
+// tracklist (text only; read only when the user clicks).
+ipcMain.handle("read-clipboard", (event) =>
+  fromApp(event) ? clipboard.readText().slice(0, 100_000) : "",
+);
 
 ipcMain.handle("open-spotify", async (event, uri, url) => {
   if (!fromApp(event)) return false;

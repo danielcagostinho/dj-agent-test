@@ -1,4 +1,5 @@
 import {
+  ClipboardPaste,
   ExternalLink,
   ListMusic,
   ListPlus,
@@ -28,7 +29,9 @@ import { ListSkeleton } from "@/components/ui/skeleton";
 import {
   type SavedSet,
   type YouTubeResult,
-  search1001,
+  isTracklistsUrl,
+  open1001,
+  readClipboard,
   setsApi,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -68,7 +71,7 @@ function TracklistEditor({
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={
-          "Paste the set's tracklist: from 1001Tracklists (Tracklist Actions → export tracklist), the video description, or your own notes.\n\n0:00 Artist - Title\n4:12 Artist - Title (Remix)\n8:30 ID - ID"
+          "Paste the set's tracklist: from 1001Tracklists (Find on 1001Tracklists → Tracklist Actions → export tracklist → Copy & Close, then Paste from clipboard), the video description, or your own notes.\n\n0:00 Artist - Title\n4:12 Artist - Title (Remix)\n8:30 ID - ID"
         }
         className="min-h-[12rem] w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
@@ -79,6 +82,17 @@ function TracklistEditor({
       />
       {error && <p className="text-sm text-red-300">{error}</p>}
       <div className="flex justify-end gap-2">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mr-auto"
+          onClick={async () => {
+            const clip = await readClipboard();
+            if (clip?.trim()) setText(clip);
+          }}
+        >
+          <ClipboardPaste className="h-4 w-4" /> Paste from clipboard
+        </Button>
         {onCancel && (
           <Button variant="ghost" size="sm" onClick={onCancel}>
             Cancel
@@ -138,8 +152,8 @@ function SetDetail({
     <Button
       size="sm"
       variant="ghost"
-      onClick={() => search1001(findQuery)}
-      title="Search 1001Tracklists for this set (opens your browser)"
+      onClick={() => open1001({ query: findQuery })}
+      title="Search 1001Tracklists for this set (in its own window; sign in once)"
       className="shrink-0 text-sky-300 hover:text-sky-200"
     >
       Find on 1001Tracklists <ExternalLink className="h-3.5 w-3.5" />
@@ -255,16 +269,26 @@ function SetDetail({
           </div>
           {tracks.length > 0 && !editing && (
             <div className="-ml-2 flex flex-wrap items-center gap-1">
-              {set.tracklist_url && (
-                <a
-                  href={set.tracklist_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex h-8 items-center gap-1 rounded-md px-3 text-xs text-sky-300 hover:bg-accent hover:text-sky-200"
-                >
-                  Tracklist page <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
+              {set.tracklist_url &&
+                (isTracklistsUrl(set.tracklist_url) ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => open1001({ url: set.tracklist_url! })}
+                    className="text-sky-300 hover:text-sky-200"
+                  >
+                    Tracklist page <ExternalLink className="h-3.5 w-3.5" />
+                  </Button>
+                ) : (
+                  <a
+                    href={set.tracklist_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-8 items-center gap-1 rounded-md px-3 text-xs text-sky-300 hover:bg-accent hover:text-sky-200"
+                  >
+                    Tracklist page <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                ))}
               {!set.tracklist_url && find1001}
               {chaptersButton}
               <Button

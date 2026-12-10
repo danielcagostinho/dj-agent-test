@@ -11,7 +11,8 @@ declare global {
         uri: string | null,
         url: string | null,
       ) => Promise<"app" | "web" | false>;
-      search1001?: (query: string) => Promise<boolean>;
+      open1001?: (opts?: { query?: string; url?: string }) => Promise<boolean>;
+      readClipboard?: () => Promise<string>;
     };
   }
 }
@@ -432,15 +433,32 @@ export function openInSpotify(
   else if (url) window.open(url, "_blank");
 }
 
-/** Search 1001Tracklists in the browser: its own results via the app (which
- *  submits the site's search form), else a web search within the site. */
-export function search1001(query: string) {
-  if (window.djAgent?.search1001) void window.djAgent.search1001(query);
+/** Open 1001Tracklists in the app's own window (signed in once, kept): search
+ *  results for `query`, a page of the site (`url`), or its home page. Outside
+ *  the app, a web search within the site / the page in a new tab. */
+export function open1001(opts: { query?: string; url?: string } = {}) {
+  if (window.djAgent?.open1001) void window.djAgent.open1001(opts);
+  else if (opts.url) window.open(opts.url, "_blank");
   else
     window.open(
-      `https://www.google.com/search?q=${encodeURIComponent(`site:1001tracklists.com ${query}`)}`,
+      `https://www.google.com/search?q=${encodeURIComponent(`site:1001tracklists.com ${opts.query ?? ""}`)}`,
       "_blank",
     );
+}
+
+/** A 1001Tracklists page (opened in the app's own window). */
+export const isTracklistsUrl = (url: string | null | undefined) =>
+  !!url && /^https:\/\/([\w-]+\.)*(1001tracklists\.com|1001\.tl)\//i.test(url);
+
+/** The clipboard's text (after copying a tracklist), or null if unavailable. */
+export async function readClipboard(): Promise<string | null> {
+  try {
+    if (window.djAgent?.readClipboard)
+      return await window.djAgent.readClipboard();
+    return await navigator.clipboard.readText();
+  } catch {
+    return null;
+  }
 }
 
 // ---- Wishlist ----------------------------------------------------------------------
