@@ -35,6 +35,7 @@ from dj_agent.match import LibraryIndex
 from dj_agent.metadata import MetadataScanner, MetadataStore
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.spotify import (
+    PROXY_URL,
     FileStore,
     NotConnected,
     RateLimited,
@@ -42,6 +43,8 @@ from dj_agent.spotify import (
     SpotifyClient,
     SpotifyError,
 )
+from dj_agent.spotify_cache import SpotifyCache
+from dj_agent.wishlist import WishlistStore
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
 # anything that reaches it.
@@ -288,6 +291,7 @@ def audio(path: str) -> FileResponse:
 
 spotify_auth = SpotifyAuth(FileStore())
 _spotify: SpotifyClient | None = None
+spotify_cache = SpotifyCache()  # catalogue answers on disk: repeats cost no quota
 # Why the last sign-in didn't work (shown in the app), until a new one starts.
 _signin_problem: dict | None = None
 
@@ -295,8 +299,30 @@ _signin_problem: dict | None = None
 def spotify_client() -> SpotifyClient:
     global _spotify
     if _spotify is None:
-        _spotify = SpotifyClient(spotify_auth)
+        _spotify = SpotifyClient(spotify_auth, cache=spotify_cache)
     return _spotify
+
+
+_proxy: SpotifyClient | None = None
+
+
+def proxy_client() -> SpotifyClient | None:
+    """The search proxy (app-only token), if this build has one."""
+    global _proxy
+    if _proxy is None and PROXY_URL:
+        _proxy = SpotifyClient(None, api_base=PROXY_URL, cache=spotify_cache)
+    return _proxy
+
+
+def public_client() -> SpotifyClient:
+    """For catalogue calls (search, artists, releases): the user's own sign-in if
+    they've connected Spotify, else the search proxy."""
+    if spotify_auth.connected():
+        return spotify_client()
+    proxy = proxy_client()
+    if proxy is None:
+        raise NotConnected("connect Spotify to search")
+    return proxy
 
 
 def _reset_spotify_client() -> None:
@@ -310,7 +336,7 @@ async def spotify_error(_: Request, exc: SpotifyError) -> JSONResponse:
         return JSONResponse({"detail": str(exc), "code": "not_connected"}, status_code=401)
     if isinstance(exc, RateLimited):
         return JSONResponse(
-            {"detail": str(exc), "code": "rate_limited"},
+            {"detail": str(exc), "code": "quota_exceeded" if exc.quota else "rate_limited"},
             status_code=429,
             headers={"Retry-After": str(exc.retry_after)},
         )
@@ -335,7 +361,12 @@ def _with_owned(tracks: list[dict]) -> list[dict]:
 
 
 def _not_connected(problem: dict | None = None) -> dict:
-    return {"connected": False, "user": None, **(problem or {})}
+    return {
+        "connected": False,
+        "user": None,
+        "public_search": proxy_client() is not None,
+        **(problem or {}),
+    }
 
 
 @api.get("/api/spotify/status")
@@ -343,7 +374,7 @@ def spotify_status() -> dict:
     if not spotify_auth.connected():
         return _not_connected(_signin_problem)
     try:
-        return {"connected": True, "user": spotify_client().me()}
+        return {"connected": True, "user": spotify_client().me(), "public_search": True}
     except NotConnected:
         return _not_connected()
     except SpotifyError as err:
@@ -456,9 +487,39 @@ def spotify_remove_items(playlist_id: str, items: UrisIn) -> Response:
     return Response(status_code=204)
 
 
+@api.get("/api/spotify/artists/{artist_id}")
+def spotify_artist(artist_id: str, groups: str = "album,single,appears_on") -> dict:
+    return public_client().artist_page(artist_id, groups=groups)
+
+
+@api.get("/api/spotify/artists/{artist_id}/tracks")
+def spotify_artist_tracks(artist_id: str, name: str) -> dict:
+    """The artist's popular songs (search-ranked; Spotify blocks real top tracks)."""
+    return {"tracks": _with_owned(public_client().artist_tracks(artist_id, name, 20))}
+
+
+@api.get("/api/spotify/artists/{artist_id}/releases")
+def spotify_artist_releases(artist_id: str, groups: str) -> dict:
+    return {"releases": public_client().artist_releases(artist_id, groups)}
+
+
+@api.get("/api/spotify/albums/{album_id}")
+def spotify_album(album_id: str) -> dict:
+    page = public_client().album_page(album_id)
+    return {**page, "tracks": _with_owned(page["tracks"])}
+
+
+@api.get("/api/spotify/search/preview")
+def spotify_search_preview(q: str) -> dict:
+    preview = public_client().search_preview(q)
+    return {"artists": preview["artists"][:3], "tracks": _with_owned(preview["tracks"][:5])}
+
+
 @api.get("/api/spotify/search")
-def spotify_search(q: str) -> dict:
-    return {"tracks": _with_owned(spotify_client().search_tracks(q))}
+def spotify_search(q: str, offset: int = 0) -> dict:
+    client = public_client()
+    tracks = client.search_tracks(q, offset) if offset else client.search_tracks(q)
+    return {"tracks": _with_owned(tracks)}
 
 
 # ---- Library metadata -----------------------------------------------------------
@@ -565,6 +626,42 @@ def metadata_reject(req: PathIn) -> dict:
     if metadata_store.get(req.path) is None:
         raise HTTPException(status_code=404, detail="that file hasn't been looked up")
     return metadata_store.reject(req.path)
+
+
+# ---- Wishlist ---------------------------------------------------------------------
+# Tracks the user wants and doesn't have yet; the app's own wishlist.json.
+
+wishlist = WishlistStore()
+
+
+@api.get("/api/wishlist")
+def wishlist_items() -> dict:
+    return {"items": wishlist.all()}
+
+
+class WishIn(BaseModel):
+    track: dict
+    source: dict | None = None  # e.g. the playlist it was added from
+
+
+@api.post("/api/wishlist")
+def wishlist_add(req: WishIn) -> JSONResponse:
+    uri, title = req.track.get("uri"), req.track.get("title")
+    if not (isinstance(uri, str) and uri.startswith("spotify:track:") and title):
+        raise HTTPException(status_code=400, detail="a wish needs a Spotify track")
+    item, added = wishlist.add(req.track, source=req.source)
+    return JSONResponse({"item": item, "added": added}, status_code=201 if added else 200)
+
+
+class UriIn(BaseModel):
+    uri: str
+
+
+@api.post("/api/wishlist/remove")
+def wishlist_remove(req: UriIn) -> dict:
+    if not wishlist.remove(req.uri):
+        raise HTTPException(status_code=404, detail="not on the wishlist")
+    return {"removed": req.uri}
 
 
 # ---- Feedback ------------------------------------------------------------------

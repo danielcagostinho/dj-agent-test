@@ -193,7 +193,7 @@ def _track(i, name="Glue - Extended Mix", artists=("Bicep",)):
         "id": f"t{i}",
         "uri": f"spotify:track:t{i}",
         "name": name,
-        "artists": [{"name": a} for a in artists],
+        "artists": [{"name": a, "id": f"id-{a}"} for a in artists],
         "album": {
             "id": "alb1",
             "name": "Album",
@@ -369,6 +369,7 @@ def test_a_401_refreshes_once_and_retries(tmp_path):
 def test_rate_limits_surface_the_retry_delay(tmp_path):
     http = FakeHttp()
     http.on("GET", "/v1/me", status=429, body=None, headers={"Retry-After": "7"})
+    # 7s is longer than the client will wait on its own
     client = SpotifyClient(_connected(tmp_path, http), http=http)
 
     with pytest.raises(RateLimited) as err:
@@ -413,3 +414,319 @@ def test_album_label_reads_the_album(tmp_path):
     client = SpotifyClient(_connected(tmp_path, http), http=http)
 
     assert client.album_label("alb1") == "Ninja Tune"
+
+
+def test_search_can_page_with_an_offset(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/search", body={"tracks": {"items": [_track(11)]}})
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    client.search_tracks("bicep", offset=10)
+
+    assert http.calls[0]["query"]["offset"] == ["10"]
+
+
+def test_search_preview_gets_artists_and_tracks_in_one_call(tmp_path):
+    http = FakeHttp()
+    http.on(
+        "GET",
+        "/v1/search",
+        body={
+            "artists": {
+                "items": [
+                    {
+                        "id": "a1",
+                        "uri": "spotify:artist:a1",
+                        "name": "Bicep",
+                        "images": [{"url": "https://i.scdn.co/image/a"}],
+                        "external_urls": {"spotify": "https://open.spotify.com/artist/a1"},
+                    }
+                ]
+            },
+            "tracks": {"items": [_track(1)]},
+        },
+    )
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    preview = client.search_preview("bicep")
+
+    q = http.calls[0]["query"]
+    assert (q["type"], q["limit"]) == (["artist,track"], ["5"])
+    assert preview["artists"] == [
+        {
+            "id": "a1",
+            "uri": "spotify:artist:a1",
+            "name": "Bicep",
+            "image": "https://i.scdn.co/image/a",
+            "url": "https://open.spotify.com/artist/a1",
+        }
+    ]
+    assert preview["tracks"][0]["uri"] == "spotify:track:t1"
+
+
+def test_tracks_link_each_credited_artist(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/search", body={"tracks": {"items": [_track(1, artists=("A", "B"))]}})
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    (t,) = client.search_tracks("x")
+
+    assert t["artist_refs"] == [{"id": "id-A", "name": "A"}, {"id": "id-B", "name": "B"}]
+
+
+def _release(rid, name, group="album", date="2017-09-01", kind=None):
+    return {
+        "id": rid,
+        "uri": f"spotify:album:{rid}",
+        "name": name,
+        "album_group": group,
+        "album_type": kind or group,
+        "release_date": date,
+        "total_tracks": 10,
+        "images": [{"url": f"https://i.scdn.co/image/{rid}"}],
+        "artists": [{"name": "Bicep", "id": "a1"}],
+        "external_urls": {"spotify": f"https://open.spotify.com/album/{rid}"},
+    }
+
+
+def test_artist_page_has_the_artist_and_releases_newest_first(tmp_path):
+    http = FakeHttp()
+    http.on(
+        "GET",
+        "/v1/artists/a1",
+        body={
+            "id": "a1",
+            "uri": "spotify:artist:a1",
+            "name": "Bicep",
+            "images": [{"url": "https://i.scdn.co/image/big"}],
+            "external_urls": {"spotify": "https://open.spotify.com/artist/a1"},
+        },
+    )
+    http.on(
+        "GET",
+        "/v1/artists/a1/albums",
+        body={
+            "items": [
+                _release("r1", "Bicep", date="2017-09-01"),
+                _release("r2", "Isles", date="2021-01-22"),
+                _release("r3", "Glue", group="single", date="2017-07-01"),
+                _release("r4", "Isles", date="2021-01-22"),  # same release, other market
+                _release("r5", "Compilation", group="appears_on", date="2019"),
+            ],
+            "next": None,
+        },
+    )
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    page = client.artist_page("a1")
+
+    assert page["artist"]["name"] == "Bicep"
+    assert page["artist"]["image"] == "https://i.scdn.co/image/big"
+    assert [(r["name"], r["group"], r["year"]) for r in page["releases"]] == [
+        ("Isles", "album", "2021"),
+        ("Compilation", "appears_on", "2019"),
+        ("Bicep", "album", "2017"),
+        ("Glue", "single", "2017"),
+    ]
+    q = http.calls[1]["query"]
+    assert q["include_groups"] == ["album,single,appears_on"]
+
+
+def test_album_page_has_tracks_with_the_albums_art_and_label(tmp_path):
+    http = FakeHttp()
+    album = _release("r1", "Bicep")
+    album["label"] = "Ninja Tune"
+    album["tracks"] = {
+        "items": [
+            {
+                "id": "t1",
+                "uri": "spotify:track:t1",
+                "name": "Glue",
+                "track_number": 1,
+                "duration_ms": 269000,
+                "artists": [{"name": "Bicep", "id": "a1"}],
+                "external_urls": {"spotify": "https://open.spotify.com/track/t1"},
+            }
+        ],
+        "next": None,
+    }
+    http.on("GET", "/v1/albums/r1", body=album)
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    page = client.album_page("r1")
+
+    assert (page["album"]["name"], page["album"]["label"]) == ("Bicep", "Ninja Tune")
+    (t,) = page["tracks"]
+    assert (t["title"], t["track_number"], t["album"]) == ("Glue", 1, "Bicep")
+    assert t["image"] == "https://i.scdn.co/image/r1"
+
+
+def test_release_pages_are_requested_by_offset_from_the_total(tmp_path):
+    # All pages after the first are asked for at once (in parallel), from the
+    # total, instead of one `next` link at a time.
+    http = FakeHttp()
+    http.on("GET", "/v1/artists/a1", body={"id": "a1", "name": "Bicep", "images": []})
+    http.on(
+        "GET",
+        "/v1/artists/a1/albums",
+        body={"items": [_release(f"r{i}", f"R{i}") for i in range(10)], "total": 35, "next": "x"},
+    )
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    client.artist_releases("a1", groups="album,single")
+
+    offsets = sorted(
+        int(c["query"].get("offset", ["0"])[0]) for c in http.calls if c["path"].endswith("/albums")
+    )
+    assert offsets == [0, 10, 20, 30]
+
+
+def test_artist_page_can_ask_for_specific_release_groups(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/artists/a1", body={"id": "a1", "name": "Bicep", "images": []})
+    http.on("GET", "/v1/artists/a1/albums", body={"items": [], "total": 0})
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    client.artist_page("a1", groups="album,single")
+    client.artist_releases("a1", groups="appears_on")
+
+    groups = [c["query"]["include_groups"][0] for c in http.calls if c["path"].endswith("/albums")]
+    assert groups == ["album,single", "appears_on"]
+
+
+def test_artist_tracks_come_from_search_credited_to_that_artist_only(tmp_path):
+    http = FakeHttp()
+
+    def t(i, name, *artists):
+        tr = _track(i, name=name, artists=artists)
+        tr["artists"] = [{"name": a, "id": a.lower()} for a in artists]
+        return tr
+
+    page1 = [
+        t(1, "Glue", "Bicep"),
+        t(2, "Apricots", "Bicep"),
+        t(3, "Glue - Cover", "Somebody"),  # search matched loosely: not Bicep's
+        t(4, "Glue", "Bicep"),  # the same cut from another release
+        t(5, "Opal - Four Tet Remix", "Bicep", "Four Tet"),
+    ]
+    http.on("GET", "/v1/search", body={"tracks": {"items": page1}})
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    tracks = client.artist_tracks("bicep", "Bicep", count=10)
+
+    assert [(x["title"], x["version"]) for x in tracks] == [
+        ("Glue", ""),
+        ("Apricots", ""),
+        ("Opal", "Four Tet Remix"),
+    ]
+    q = http.calls[0]["query"]
+    assert q["q"] == ['artist:"Bicep"'] and q["type"] == ["track"]
+
+
+def test_artist_tracks_look_a_page_further_than_asked(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/search", body={"tracks": {"items": []}})
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    client.artist_tracks("bicep", "Bicep", count=20)
+
+    offsets = sorted(int(c["query"].get("offset", ["0"])[0]) for c in http.calls)
+    assert offsets == [0, 10, 20]  # search repeats cuts across releases
+
+
+def test_a_brief_rate_limit_is_waited_out_and_retried(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/me", status=429, body=None, headers={"Retry-After": "2"})
+    http.on("GET", "/v1/me", status=200, body={"id": "me", "display_name": "D"})
+    waits = []
+    client = SpotifyClient(_connected(tmp_path, http), http=http, sleep=waits.append)
+
+    assert client.me()["id"] == "me"
+    assert waits == [2]
+
+
+def test_a_long_rate_limit_is_not_waited_out(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/me", status=429, body=None, headers={"Retry-After": "60"})
+    waits = []
+    client = SpotifyClient(_connected(tmp_path, http), http=http, sleep=waits.append)
+
+    with pytest.raises(RateLimited) as err:
+        client.me()
+    assert err.value.retry_after == 60
+    assert waits == []
+
+
+def test_an_exhausted_quota_is_reported_as_such_and_not_retried(tmp_path):
+    http = FakeHttp()
+    http.on(
+        "GET",
+        "/v1/me",
+        status=429,
+        body={"error": {"status": 429, "reason": "QUOTA_EXCEEDED"}},
+        headers={"Retry-After": "3"},
+    )
+    waits = []
+    client = SpotifyClient(_connected(tmp_path, http), http=http, sleep=waits.append)
+
+    with pytest.raises(RateLimited) as err:
+        client.me()
+    assert err.value.quota is True
+    assert waits == []
+
+
+def test_an_app_only_client_talks_to_the_proxy_without_a_user_token(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/search", body={"tracks": {"items": [_track(1)]}})
+    client = SpotifyClient(None, http=http, api_base="https://proxy.example/v1")
+
+    client.search_tracks("bicep")
+
+    call = http.calls[0]
+    assert call["path"] == "/v1/search"
+    assert "Authorization" not in call["headers"]
+    assert call["headers"]["X-DJ-Agent-Client"].startswith("dj-agent-test/")
+    # Cloudflare refuses Python's default user agent (error 1010): name the app.
+    assert call["headers"]["User-Agent"].startswith("dj-agent-test/")
+
+
+def test_spotifys_own_paging_links_are_sent_through_the_proxy(tmp_path):
+    seen = []
+
+    def http(method, url, headers, body):
+        seen.append(url)
+        if len(seen) == 1:
+            return (
+                200,
+                {},
+                {
+                    **{"id": "r1", "name": "A", "artists": [], "images": []},
+                    "tracks": {
+                        "items": [],
+                        "next": "https://api.spotify.com/v1/albums/r1/tracks?offset=50",
+                    },
+                },
+            )
+        return 200, {}, {"items": [], "next": None}
+
+    client = SpotifyClient(None, http=http, api_base="https://proxy.example/v1")
+    client.album_page("r1")
+
+    assert seen[1] == "https://proxy.example/v1/albums/r1/tracks?offset=50"
+
+
+def test_an_artist_page_loads_only_the_first_page_of_releases(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/artists/a1", body={"id": "a1", "name": "Bicep", "images": []})
+    http.on(
+        "GET",
+        "/v1/artists/a1/albums",
+        body={"items": [_release(f"r{i}", f"R{i}") for i in range(10)], "total": 93},
+    )
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    page = client.artist_page("a1", groups="album,single")
+
+    album_calls = [c for c in http.calls if c["path"].endswith("/albums")]
+    assert len(album_calls) == 1
+    assert (len(page["releases"]), page["total_releases"], page["more"]) == (10, 93, True)

@@ -85,8 +85,27 @@ class FakeSpotify:
     def remove_items(self, pid, uris):
         self.calls.append(("remove", pid, uris))
 
-    def search_tracks(self, q):
-        self.calls.append(("search", q))
+    def artist_page(self, aid, groups="album,single,appears_on"):
+        self.calls.append(("artist", aid, groups))
+        return {"artist": {"id": aid, "name": "Demo Unit"}, "releases": []}
+
+    def artist_tracks(self, aid, name, count=20):
+        self.calls.append(("tracks", aid, name, count))
+        return [TRACK]
+
+    def artist_releases(self, aid, groups):
+        self.calls.append(("releases", aid, groups))
+        return []
+
+    def album_page(self, rid):
+        return {"album": {"id": rid, "name": "A"}, "tracks": [TRACK]}
+
+    def search_preview(self, q):
+        self.calls.append(("preview", q))
+        return {"artists": [{"id": "a1", "name": "Demo Unit"}], "tracks": [TRACK]}
+
+    def search_tracks(self, q, offset=0):
+        self.calls.append(("search", q, offset))
         return [TRACK]
 
 
@@ -254,7 +273,7 @@ def test_an_account_spotify_refuses_is_reported_as_not_allowed_and_signed_out(mo
 
     body = _client().get("/api/spotify/status").json()
 
-    assert body == {"connected": False, "user": None, "problem": "not_allowed"}
+    assert (body["connected"], body["user"], body["problem"]) == (False, None, "not_allowed")
     assert auth.disconnected
 
 
@@ -285,3 +304,112 @@ def test_the_failed_callback_page_sends_the_user_back_to_the_app(monkeypatch):
 
     assert "go back to the app" in page
     assert "mailto:" not in page
+
+
+def test_search_passes_the_page_offset(monkeypatch):
+    _, sp = _wire(monkeypatch)
+
+    _client().get("/api/spotify/search", params={"q": "pulse", "offset": 10})
+
+    assert sp.calls == [("search", "pulse", 10)]
+
+
+def test_search_preview_marks_owned_tracks(monkeypatch, tmp_path):
+    (tmp_path / "Demo Unit - Pulse.mp3").write_bytes(b"")
+    _wire(monkeypatch, tmp_path=tmp_path)
+
+    body = _client().get("/api/spotify/search/preview", params={"q": "pul"}).json()
+
+    assert body["artists"][0]["name"] == "Demo Unit"
+    assert body["tracks"][0]["owned"] is True
+
+
+def test_artist_and_album_pages(monkeypatch, tmp_path):
+    (tmp_path / "Demo Unit - Pulse.mp3").write_bytes(b"")
+    _wire(monkeypatch, tmp_path=tmp_path)
+
+    artist = _client().get("/api/spotify/artists/a1").json()
+    album = _client().get("/api/spotify/albums/r1").json()
+
+    assert artist["artist"]["name"] == "Demo Unit"
+    assert album["tracks"][0]["owned"] is True
+
+
+def test_artist_releases_can_be_loaded_by_group(monkeypatch):
+    _, sp = _wire(monkeypatch)
+
+    _client().get("/api/spotify/artists/a1", params={"groups": "album,single"})
+    _client().get("/api/spotify/artists/a1/releases", params={"groups": "appears_on"})
+
+    assert sp.calls == [("artist", "a1", "album,single"), ("releases", "a1", "appears_on")]
+
+
+def test_artist_tracks_are_marked_owned(monkeypatch, tmp_path):
+    (tmp_path / "Demo Unit - Pulse.mp3").write_bytes(b"")
+    _, sp = _wire(monkeypatch, tmp_path=tmp_path)
+
+    body = _client().get("/api/spotify/artists/a1/tracks", params={"name": "Demo Unit"}).json()
+
+    assert body["tracks"][0]["owned"] is True
+    assert sp.calls == [("tracks", "a1", "Demo Unit", 20)]
+
+
+def test_an_exhausted_quota_has_its_own_code(monkeypatch):
+    _, sp = _wire(monkeypatch)
+    sp.fail = RateLimited(3600, quota=True)
+
+    res = _client().get("/api/spotify/playlists")
+
+    assert res.status_code == 429
+    assert res.json()["code"] == "quota_exceeded"
+
+
+def test_search_without_a_spotify_connection_uses_the_proxy(monkeypatch):
+    _wire(monkeypatch, connected=False)
+    proxy = FakeSpotify()
+    monkeypatch.setattr(server, "proxy_client", lambda: proxy)
+
+    res = _client().get("/api/spotify/search", params={"q": "pulse"})
+
+    assert res.status_code == 200
+    assert proxy.calls == [("search", "pulse", 0)]
+
+
+def test_a_connected_user_searches_with_their_own_sign_in(monkeypatch):
+    _, sp = _wire(monkeypatch, connected=True)
+    monkeypatch.setattr(server, "proxy_client", lambda: (_ for _ in ()).throw(AssertionError))
+
+    _client().get("/api/spotify/search", params={"q": "pulse"})
+
+    assert sp.calls == [("search", "pulse", 0)]
+
+
+def test_without_a_connection_or_a_proxy_search_needs_spotify(monkeypatch):
+    _wire(monkeypatch, connected=False)
+    monkeypatch.setattr(server, "proxy_client", lambda: None)
+
+    res = _client().get("/api/spotify/search", params={"q": "pulse"})
+
+    assert res.status_code == 401
+    assert res.json()["code"] == "not_connected"
+
+
+def test_playlists_still_need_a_connection(monkeypatch):
+    _wire(monkeypatch, connected=False)
+    monkeypatch.setattr(server, "proxy_client", lambda: FakeSpotify())
+    monkeypatch.setattr(
+        server,
+        "spotify_client",
+        lambda: (_ for _ in ()).throw(
+            __import__("dj_agent.spotify", fromlist=["NotConnected"]).NotConnected("no")
+        ),
+    )
+
+    assert _client().get("/api/spotify/playlists").status_code == 401
+
+
+def test_status_says_whether_search_works_without_connecting(monkeypatch):
+    _wire(monkeypatch, connected=False)
+    monkeypatch.setattr(server, "proxy_client", lambda: FakeSpotify())
+
+    assert _client().get("/api/spotify/status").json()["public_search"] is True

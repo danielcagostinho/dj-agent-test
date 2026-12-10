@@ -25,20 +25,31 @@ import os
 import re
 import secrets
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from dj_agent.config import DEFAULT_CONFIG_PATH
 from dj_agent.library import _FEAT_RE, _PAREN_RE, _VERSION_KEYWORDS
+from dj_agent.spotify_cache import SpotifyCache, ttl_for
 
 # The dj-agent-test app in the Spotify developer dashboard (Personal tier: the
 # owner plus up to 5 allowlisted users). Not a secret. Override for testing.
 CLIENT_ID = os.environ.get("DJ_AGENT_SPOTIFY_CLIENT_ID", "e49ca530693a4165b60bd51261b46ebc")
 SCOPES = "playlist-read-private playlist-modify-private playlist-modify-public"
+
+# The dj-agent-test search proxy (worker/): searches, artists and releases for
+# users who haven't connected Spotify, with the app's own token. Empty = none.
+PROXY_URL = os.environ.get(
+    "DJ_AGENT_SPOTIFY_PROXY",
+    "https://dj-agent-test-spotify.dj-agent-test-spotify-proxy.workers.dev/v1",
+)
+CLIENT_HEADER = "dj-agent-test/0.3"
 
 AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -63,9 +74,14 @@ class NotConnected(SpotifyError):
 
 
 class RateLimited(SpotifyError):
-    def __init__(self, retry_after: int):
-        super().__init__(f"Spotify rate limit: retry in {retry_after}s", 429)
+    """Too many requests. `quota` means the developer account's quota is used up
+    (Spotify says QUOTA_EXCEEDED), not a brief burst limit."""
+
+    def __init__(self, retry_after: int, *, quota: bool = False):
+        what = "Spotify quota used up" if quota else "Spotify rate limit"
+        super().__init__(f"{what}: retry in {retry_after}s", 429)
         self.retry_after = retry_after
+        self.quota = quota
 
 
 def _tls() -> ssl.SSLContext:
@@ -153,6 +169,9 @@ class SpotifyAuth:
         self._clock = clock
         # state -> (verifier, redirect_uri) for sign-ins in progress
         self._pending: dict[str, tuple[str, str]] = {}
+        # Parallel requests must not refresh the token twice at once (a rotated
+        # refresh token would invalidate the other attempt's).
+        self._refresh_lock = threading.Lock()
 
     def begin(self, redirect_uri: str) -> str:
         """Start a sign-in; returns the URL to open in the user's browser."""
@@ -192,6 +211,10 @@ class SpotifyAuth:
         return bool((self._store.get() or {}).get("refresh_token"))
 
     def access_token(self, *, force_refresh: bool = False) -> str:
+        with self._refresh_lock:
+            return self._access_token(force_refresh)
+
+    def _access_token(self, force_refresh: bool) -> str:
         tokens = self._store.get() or {}
         if not tokens.get("refresh_token"):
             raise NotConnected("Spotify isn't connected")
@@ -273,16 +296,23 @@ def _image(images: list | None) -> str | None:
     return images[0]["url"] if images else None
 
 
-def _track(t: dict) -> dict:
+def _track(t: dict, album: dict | None = None) -> dict:
+    """A track for the app. `album` fills in for album-page tracks, which Spotify
+    sends without their album."""
     title, version = parse_title(t.get("name") or "")
     artists = [a.get("name", "") for a in t.get("artists") or []]
-    album = t.get("album") or {}
+    album = t.get("album") or album or {}
     return {
         "id": t.get("id"),
         "uri": t.get("uri"),
         "name": t.get("name"),
         "artist": ", ".join(artists),
         "artists": artists,
+        "artist_refs": [
+            {"id": a.get("id"), "name": a.get("name", "")}
+            for a in t.get("artists") or []
+            if a.get("id")
+        ],
         "title": title,
         "version": version,
         "album": album.get("name"),
@@ -291,32 +321,103 @@ def _track(t: dict) -> dict:
         "isrc": (t.get("external_ids") or {}).get("isrc"),  # deprecated but still sent
         "image": _image(album.get("images")),
         "duration_ms": t.get("duration_ms"),
+        "track_number": t.get("track_number"),
         "url": (t.get("external_urls") or {}).get("spotify"),
     }
 
 
+MAX_RELEASES = 200  # enough for any DJ's purposes; prolific artists have thousands
+ALL_GROUPS = "album,single,appears_on"
+PAGE = 10  # the most Spotify returns per page on the Personal tier
+PARALLEL = 3  # concurrent page requests: quick, but gentle on the shared quota
+
+
+def _release(r: dict) -> dict:
+    date = r.get("release_date") or ""
+    return {
+        "id": r.get("id"),
+        "uri": r.get("uri"),
+        "name": r.get("name"),
+        "group": r.get("album_group") or r.get("album_type") or "album",
+        "type": r.get("album_type") or "album",
+        "release_date": date,
+        "year": date[:4],
+        "total_tracks": r.get("total_tracks"),
+        "image": _image(r.get("images")),
+        "artists": [a.get("name", "") for a in r.get("artists") or []],
+        "artist_refs": [
+            {"id": a.get("id"), "name": a.get("name", "")}
+            for a in r.get("artists") or []
+            if a.get("id")
+        ],
+        "url": (r.get("external_urls") or {}).get("spotify"),
+    }
+
+
+# A brief rate limit (Retry-After up to this many seconds) is waited out and the
+# request retried, up to RATE_LIMIT_RETRIES times, so the user never sees it.
+SHORT_WAIT = 5
+RATE_LIMIT_RETRIES = 2
+
+
 class SpotifyClient:
-    def __init__(self, auth: SpotifyAuth, *, http: Http = urllib_http):
+    def __init__(
+        self,
+        auth: SpotifyAuth | None,
+        *,
+        http: Http = urllib_http,
+        sleep: Callable[[float], None] = time.sleep,
+        api_base: str = API,
+        cache: SpotifyCache | None = None,
+    ):
+        """With `auth`, calls Spotify as the signed-in user. Without it, calls the
+        search proxy at `api_base`, which uses the app's own token (catalogue
+        only: no playlists or anything personal)."""
         self._auth = auth
         self._http = http
+        self._sleep = sleep
+        self._api = api_base.rstrip("/")
+        self._cache = cache  # catalogue answers kept on disk (dj_agent.spotify_cache)
         self._me: dict | None = None
 
     def _call(self, method: str, path: str, *, params=None, body=None) -> dict | None:
-        url = path if path.startswith("http") else f"{API}{path}"
+        url = path if path.startswith("http") else f"{self._api}{path}"
+        if self._api != API and url.startswith(API):
+            url = self._api + url[len(API) :]  # Spotify's paging links, via the proxy
         if params:
             url = f"{url}?{urllib.parse.urlencode(params)}"
         data = json.dumps(body).encode() if body is not None else None
-        for attempt in range(2):
-            token = self._auth.access_token(force_refresh=attempt > 0)
-            headers = {"Authorization": f"Bearer {token}"}
+        # Public catalogue answers (search, artists, releases) are reused from disk.
+        ttl = ttl_for(url[len(self._api) :]) if method == "GET" and self._cache else None
+        if ttl:
+            hit = self._cache.get(url)
+            if hit is not None:
+                return hit
+        refreshed = False
+        waits = 0
+        while True:
+            if self._auth is None:
+                # Cloudflare blocks Python's default user agent; name the app.
+                headers = {"X-DJ-Agent-Client": CLIENT_HEADER, "User-Agent": CLIENT_HEADER}
+            else:
+                token = self._auth.access_token(force_refresh=refreshed)
+                headers = {"Authorization": f"Bearer {token}"}
             if data is not None:
                 headers["Content-Type"] = "application/json"
             status, resp_headers, payload = self._http(method, url, headers, data)
-            if status == 401 and attempt == 0:
-                continue  # the access token was rejected: refresh once and retry
+            if status == 401 and not refreshed and self._auth is not None:
+                refreshed = True  # the access token was rejected: refresh once and retry
+                continue
             if status == 429:
                 retry = resp_headers.get("Retry-After") or resp_headers.get("retry-after")
-                raise RateLimited(int(retry or 1))
+                retry_after = int(retry or 1)
+                error = (payload or {}).get("error") if isinstance(payload, dict) else None
+                quota = isinstance(error, dict) and error.get("reason") == "QUOTA_EXCEEDED"
+                if not quota and retry_after <= SHORT_WAIT and waits < RATE_LIMIT_RETRIES:
+                    waits += 1
+                    self._sleep(retry_after)
+                    continue
+                raise RateLimited(retry_after, quota=quota)
             if status >= 400:
                 message = (
                     ((payload or {}).get("error") or {}).get("message")
@@ -324,14 +425,17 @@ class SpotifyClient:
                     else None
                 )
                 raise SpotifyError(message or f"Spotify returned {status}", status)
+            if ttl and isinstance(payload, dict):
+                self._cache.put(url, payload, ttl)
             return payload
-        raise SpotifyError("Spotify rejected the sign-in", 401)
 
-    def _pages(self, path: str, params: dict) -> list[dict]:
+    def _pages(self, path: str, params: dict, *, max_items: int | None = None) -> list[dict]:
         out: list[dict] = []
         page = self._call("GET", path, params=params)
         while page:
             out.extend(page.get("items") or [])
+            if max_items is not None and len(out) >= max_items:
+                return out[:max_items]
             nxt = page.get("next")
             page = self._call("GET", nxt) if nxt else None
         return out
@@ -398,6 +502,137 @@ class SpotifyClient:
         """The record label, from the album (tracks don't carry it)."""
         return (self._call("GET", f"/albums/{album_id}") or {}).get("label") or None
 
-    def search_tracks(self, query: str) -> list[dict]:
-        page = self._call("GET", "/search", params={"q": query, "type": "track", "limit": 10})
+    def artist_releases(self, artist_id: str, groups: str = ALL_GROUPS) -> list[dict]:
+        """All of an artist's releases in the given groups (album, single,
+        appears_on), newest first, duplicates for other markets removed. Spotify
+        returns 10 per page; after the first, the rest are fetched in parallel."""
+        return self._releases(artist_id, groups, all_pages=True)[0]
+
+    def _releases(self, artist_id: str, groups: str, *, all_pages: bool) -> tuple[list, int]:
+        path = f"/artists/{artist_id}/albums"
+
+        def page(offset: int) -> dict:
+            params = {"include_groups": groups, "limit": PAGE}
+            if offset:
+                params["offset"] = offset
+            return self._call("GET", path, params=params) or {}
+
+        first = page(0)
+        total = min(int(first.get("total") or 0), MAX_RELEASES)
+        raw = list(first.get("items") or [])
+        offsets = list(range(PAGE, total, PAGE)) if all_pages else []
+        if offsets:
+            with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
+                for p in pool.map(page, offsets):
+                    raw.extend(p.get("items") or [])
+
+        seen: set[tuple[str, str]] = set()
+        releases = []
+        for r in raw[:MAX_RELEASES]:
+            group = r.get("album_group") or r.get("album_type") or "album"
+            key = ((r.get("name") or "").lower(), group)
+            if key in seen:  # the same release listed again for another market
+                continue
+            seen.add(key)
+            releases.append(_release(r))
+        releases.sort(key=lambda r: (r["release_date"] or "", r["name"] or ""), reverse=True)
+        return releases, total
+
+    def artist_tracks(self, artist_id: str, name: str, count: int = 20) -> list[dict]:
+        """The artist's songs, most popular first, as a stand-in for Spotify's
+        top tracks (blocked on the Personal tier): Spotify's search ranking is
+        popularity-weighted. Keeps only tracks that credit this artist, and one
+        copy of each cut."""
+        query = f'artist:"{name}"'
+
+        def page(offset: int) -> list[dict]:
+            params = {"q": query, "type": "track", "limit": PAGE}
+            if offset:
+                params["offset"] = offset
+            found = self._call("GET", "/search", params=params) or {}
+            return [_track(t) for t in (found.get("tracks") or {}).get("items") or [] if t]
+
+        # Search repeats a cut across its releases, so look further than `count`.
+        offsets = list(range(0, max(count, PAGE) + PAGE, PAGE))
+        with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
+            pages = list(pool.map(page, offsets))
+
+        seen: set[tuple[str, str]] = set()
+        out = []
+        for t in (t for p in pages for t in p):
+            if artist_id not in {a["id"] for a in t["artist_refs"]}:
+                continue  # search matched loosely; not this artist's song
+            key = (t["title"].lower(), (t["version"] or "").lower())
+            if key in seen:  # the same cut on another release
+                continue
+            seen.add(key)
+            out.append(t)
+        return out[:count]
+
+    def artist_page(self, artist_id: str, groups: str = ALL_GROUPS) -> dict:
+        """An artist and their first page of releases (the rest on request, via
+        artist_releases: every page costs Spotify quota). Spotify no longer gives
+        Personal-tier apps top tracks or related artists. The artist and the
+        releases are fetched at the same time."""
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            artist = pool.submit(self._call, "GET", f"/artists/{artist_id}")
+            releases, total = self._releases(artist_id, groups, all_pages=False)
+            a = artist.result() or {}
+        return {
+            "artist": {
+                "id": a.get("id"),
+                "uri": a.get("uri"),
+                "name": a.get("name"),
+                "image": _image(a.get("images")),
+                "url": (a.get("external_urls") or {}).get("spotify"),
+            },
+            "releases": releases,
+            "total_releases": total,
+            "more": total > PAGE,
+        }
+
+    def album_page(self, album_id: str) -> dict:
+        """A release with its tracks and label, in one call (plus pages for very
+        long releases)."""
+        album = self._call("GET", f"/albums/{album_id}") or {}
+        page = album.get("tracks") or {}
+        items = list(page.get("items") or [])
+        nxt = page.get("next")
+        while nxt:
+            more = self._call("GET", nxt) or {}
+            items.extend(more.get("items") or [])
+            nxt = more.get("next")
+        return {
+            "album": {**_release(album), "label": album.get("label")},
+            "tracks": [_track(t, album) for t in items if t],
+        }
+
+    def search_preview(self, query: str) -> dict:
+        """Top artists and tracks for a partial query, in one call: the
+        as-you-type preview."""
+        page = (
+            self._call("GET", "/search", params={"q": query, "type": "artist,track", "limit": 5})
+            or {}
+        )
+        artists = [
+            {
+                "id": a.get("id"),
+                "uri": a.get("uri"),
+                "name": a.get("name"),
+                "image": _image(a.get("images")),
+                "url": (a.get("external_urls") or {}).get("spotify"),
+            }
+            for a in (page.get("artists") or {}).get("items") or []
+            if a
+        ]
+        tracks = [_track(t) for t in (page.get("tracks") or {}).get("items") or [] if t]
+        return {"artists": artists, "tracks": tracks}
+
+    def search_tracks(self, query: str, offset: int = 0) -> list[dict]:
+        """Up to 10 tracks (the most Spotify returns per search on the Personal
+        tier); `offset` pages through more."""
+        params = {"q": query, "type": "track", "limit": 10}
+        if offset:
+            params["offset"] = max(0, min(int(offset), 990))
+        page = self._call("GET", "/search", params=params)
         return [_track(t) for t in ((page or {}).get("tracks") or {}).get("items") or [] if t]
