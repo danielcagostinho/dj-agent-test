@@ -1,6 +1,15 @@
-import { ArrowLeft, ArrowRight, Loader2, RotateCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ClipboardCopy,
+  Loader2,
+  RotateCw,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { TracklistsState } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 /** 1001Tracklists inside the app: a toolbar, and a space the page (a view the
  *  main process lays over the window) is drawn into. Covers the main area; the
@@ -39,6 +48,31 @@ export function TracklistsPanel({ onClose }: { onClose: () => void }) {
       bridge.setTracklistsBounds?.(null);
     };
   }, [bridge]);
+
+  const onTracklist = /\/tracklist\//.test(state?.url ?? "");
+  const [copying, setCopying] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => setNote(null), [state?.url]);
+
+  async function copy() {
+    setCopying(true);
+    const r = (await bridge?.copyTracklist?.()) ?? { error: "failed" };
+    setCopying(false);
+    setNote(
+      r.lines !== undefined
+        ? {
+            ok: true,
+            text: `Copied ${r.lines} tracks. Close this and click Paste from clipboard.`,
+          }
+        : {
+            ok: false,
+            text:
+              r.error === "no-export" || r.error === "failed"
+                ? "Couldn't copy: sign in to 1001Tracklists (top of the page) and try again."
+                : "Couldn't copy this tracklist. Try Tracklist Actions → export.",
+          },
+    );
+  }
 
   const nav = (action: "back" | "forward" | "reload") =>
     bridge?.tracklistsNav?.(action);
@@ -80,10 +114,36 @@ export function TracklistsPanel({ onClose }: { onClose: () => void }) {
             </span>
           )}
         </div>
-        <span className="hidden text-xs text-muted-foreground lg:block">
-          Copy a tracklist (Tracklist Actions → export), then close this and
-          paste it.
-        </span>
+        {note && (
+          <span
+            className={cn(
+              "max-w-[22rem] truncate text-xs",
+              note.ok ? "text-emerald-300" : "text-amber-300",
+            )}
+            title={note.text}
+          >
+            {note.text}
+          </span>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!onTracklist || copying}
+          onClick={() => void copy()}
+          title={
+            onTracklist
+              ? "Copy this set's tracklist (the site's own export) to paste into a set or the wishlist"
+              : "Open a set's tracklist page first"
+          }
+          className="ml-2"
+        >
+          {copying ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <ClipboardCopy className="h-3.5 w-3.5" />
+          )}
+          Copy tracklist
+        </Button>
         <button
           onClick={onClose}
           title="Close and go back"

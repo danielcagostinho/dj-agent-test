@@ -16,6 +16,7 @@ declare global {
         b: { x: number; y: number; width: number; height: number } | null,
       ) => void;
       tracklistsNav?: (action: "back" | "forward" | "reload") => void;
+      copyTracklist?: () => Promise<{ lines?: number; error?: string }>;
       onTracklistsState?: (cb: (s: TracklistsState) => void) => () => void;
       readClipboard?: () => Promise<string>;
     };

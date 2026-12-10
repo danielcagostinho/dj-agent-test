@@ -282,6 +282,40 @@ ipcMain.on("tl-bounds", (event, b) => {
   });
 });
 
+// "Copy tracklist": on the tracklist page the user is viewing, and only when
+// they click, use the site's own export (the same text its "Copy & Close"
+// gives) and put it on the clipboard. Nothing else on the page is read.
+const COPY_EXPORT = `(async () => {
+  const btn = document.querySelector('i[id^="btn_export_tl_"]');
+  if (!btn) return { error: "no-export" };
+  btn.click();
+  for (let i = 0; i < 40; i++) {
+    const box = document.querySelector("#msgBoxTxt");
+    if (box && box.value.trim()) {
+      const text = box.value;
+      box.closest(".modal")?.querySelector("button.close")?.click();
+      return { text };
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return { error: "no-text" };
+})()`;
+
+ipcMain.handle("tl-copy", async (event) => {
+  if (!fromApp(event) || !tlView) return { error: "closed" };
+  const wc = tlView.webContents;
+  if (!/\/tracklist\//.test(wc.getURL())) return { error: "not-tracklist" };
+  try {
+    const result = await wc.executeJavaScript(COPY_EXPORT, true);
+    if (!result?.text) return { error: result?.error ?? "no-text" };
+    const text = String(result.text).slice(0, 100_000);
+    clipboard.writeText(text);
+    return { lines: text.split("\n").filter((l) => / - /.test(l)).length };
+  } catch {
+    return { error: "failed" }; // e.g. the site sent the user to sign in
+  }
+});
+
 ipcMain.on("tl-nav", (event, action) => {
   if (!fromApp(event) || !tlView) return;
   const wc = tlView.webContents;

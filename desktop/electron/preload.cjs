@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld("djAgent", {
   open1001: (opts) => ipcRenderer.invoke("open-1001", opts ?? {}),
   setTracklistsBounds: (b) => ipcRenderer.send("tl-bounds", b),
   tracklistsNav: (action) => ipcRenderer.send("tl-nav", action),
+  // The tracklist on the page being viewed, via the site's own export, onto
+  // the clipboard (only when the user clicks).
+  copyTracklist: () => ipcRenderer.invoke("tl-copy"),
   onTracklistsState: (cb) => {
     const listener = (_e, state) => cb(state);
     ipcRenderer.on("tl-state", listener);
