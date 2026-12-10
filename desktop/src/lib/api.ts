@@ -663,7 +663,25 @@ export interface YouTubeResult {
   url: string;
 }
 
+/** "For you": the user's artists and sets of theirs not yet saved. */
+export interface ForYou {
+  artists: { name: string; pinned: boolean; score?: number }[];
+  rows: { artist: string; sets: YouTubeResult[] }[];
+  /** Artists still to be looked up (YouTube search is limited per day). */
+  waiting: number;
+  preferences: { pinned: string[]; hidden: string[] };
+}
+
 export const setsApi = {
+  forYou: () => getJSON<ForYou>("/api/sets/for-you"),
+  artist: (name: string, action: "pin" | "unpin" | "hide" | "unhide") =>
+    sendJSON<{ pinned: string[]; hidden: string[] }>(
+      "POST",
+      "/api/sets/for-you/artist",
+      { name, action },
+    ),
+  dismiss: (id: string) =>
+    sendJSON<void>("POST", "/api/sets/for-you/dismiss", { id }),
   /** A set's details and player without saving it (to listen first). */
   preview: async (url: string) => {
     const res = await fetch(

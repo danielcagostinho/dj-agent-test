@@ -10,6 +10,7 @@ import {
   Plus,
   Radio,
   Search,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -24,6 +25,7 @@ import {
 } from "@/components/SetPlayer";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { TracklistImport } from "@/components/TracklistImport";
+import { ForYouView } from "@/views/ForYou";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -39,6 +41,7 @@ import { useSpotify } from "@/lib/useSpotify";
 import { cn } from "@/lib/utils";
 
 const PLATFORM = { youtube: "YouTube", soundcloud: "SoundCloud" } as const;
+const FOR_YOU = "for-you"; // the For you page, in place of a set
 
 /** Paste (or edit) a set's tracklist and its page link. */
 function TracklistEditor({
@@ -837,6 +840,23 @@ export function SetsView() {
 
       <div className="flex min-h-0 flex-1 gap-6 px-8">
         <aside className="w-72 shrink-0 overflow-auto pb-6">
+          <button
+            onClick={() => setSelected(FOR_YOU)}
+            className={cn(
+              "mb-2 flex w-full items-center gap-3 rounded-md p-2 text-left",
+              selected === FOR_YOU ? "bg-accent" : "hover:bg-accent/50",
+            )}
+          >
+            <span className="flex h-10 w-[4.5rem] shrink-0 items-center justify-center rounded bg-sky-500/15">
+              <Sparkles className="h-5 w-5 text-sky-300" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">For you</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                Sets by your artists
+              </span>
+            </span>
+          </button>
           {sets === null && !error && <ListSkeleton rows={5} />}
           {sets?.length === 0 && (
             <div className="flex flex-col items-center gap-2 pt-16 text-center text-sm text-muted-foreground">
@@ -860,7 +880,19 @@ export function SetsView() {
           <ul className="space-y-1">{others.map(setRow)}</ul>
         </aside>
         <section className="flex min-w-0 flex-1 flex-col">
-          {current ? (
+          {selected === FOR_YOU ? (
+            <ForYouView
+              onListen={(url) => void listen(url)}
+              onSave={(url) => void save(url)}
+              savedIds={
+                new Set(
+                  (sets ?? [])
+                    .filter((x) => x.platform === "youtube")
+                    .map((x) => x.key),
+                )
+              }
+            />
+          ) : current ? (
             <SetDetail
               key={current.id}
               set={current}
