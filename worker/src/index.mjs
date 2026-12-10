@@ -1,0 +1,17 @@
+// Cloudflare Worker entry: wires the proxy to the edge cache and the network.
+import { createProxy } from "./proxy.mjs";
+
+const proxy = createProxy({ fetch: (...a) => fetch(...a), cache: caches.default });
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await proxy(request, env);
+    } catch {
+      return Response.json(
+        { error: { status: 502, reason: "UPSTREAM", message: "Spotify didn't answer" } },
+        { status: 502 },
+      );
+    }
+  },
+};

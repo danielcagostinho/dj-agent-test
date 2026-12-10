@@ -1,0 +1,22 @@
+# Spotify search proxy for dj-agent-test (see src/proxy.mjs).
+# Deploy: npx wrangler deploy   (secrets are set once with `wrangler secret put`)
+name = "dj-agent-test-spotify"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+# The dj-agent-test app's Client ID (public). The client secret is a Cloudflare
+# secret: npx wrangler secret put SPOTIFY_CLIENT_SECRET
+SPOTIFY_CLIENT_ID = "e49ca530693a4165b60bd51261b46ebc"
+
+# Per-IP: 60 requests a minute. Overall: 300 a minute, to protect the shared
+# Spotify quota from any one burst. (Cloudflare rate limiting, period 10 or 60s.)
+[[ratelimits]]
+name = "PER_IP"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "GLOBAL"
+namespace_id = "1002"
+simple = { limit = 300, period = 60 }
