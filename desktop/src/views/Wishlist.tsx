@@ -189,22 +189,43 @@ export function WishlistView({
   useFolderChanges("staging", () => void w.reload());
   useFolderChanges("library", () => void w.reload());
 
-  const review = w.items?.filter(awaitingReview) ?? [];
+  // Filter: every typed word must appear in the artist, title, version or
+  // where it came from (like the Library's search).
+  const [filter, setFilter] = useState("");
+  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const items = w.items?.filter(
+    (i) =>
+      !words.length ||
+      words.every((wd) =>
+        [
+          i.artist,
+          i.title,
+          i.version,
+          i.source.playlist_name,
+          i.source.tracklist,
+          i.source.release_name,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(wd),
+      ),
+  );
+  const review = items?.filter(awaitingReview) ?? [];
   const wanted =
-    w.items?.filter((i) => !i.arrival && !i.got_at && i.kind !== "id") ?? [];
+    items?.filter((i) => !i.arrival && !i.got_at && i.kind !== "id") ?? [];
   // Long wishlists page, so the IDs and Got it sections stay in reach.
   const pages = Math.max(1, Math.ceil(wanted.length / PAGE_SIZE));
   const shown = Math.min(page, pages - 1); // e.g. after removing the last on a page
   // Unidentified tracks, grouped by the tracklist they came from.
   const idGroups = new Map<string, WishItem[]>();
-  for (const i of w.items ?? []) {
+  for (const i of items ?? []) {
     if (i.kind !== "id") continue;
     const key = i.source.tracklist_url ?? "";
     idGroups.set(key, [...(idGroups.get(key) ?? []), i]);
   }
   for (const g of idGroups.values())
     g.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-  const got = w.items?.filter((i) => i.got_at) ?? [];
+  const got = items?.filter((i) => i.got_at) ?? [];
 
   async function decide(i: WishItem, ok: boolean) {
     setBusy(i.uri);
@@ -330,6 +351,25 @@ export function WishlistView({
             void w.reload();
           }}
         />
+      )}
+      {!!w.items?.length && (
+        <div className="flex items-center gap-3 px-8 pb-3">
+          <SearchInput
+            value={filter}
+            onChange={(v) => {
+              setFilter(v);
+              setPage(0);
+            }}
+            placeholder="Filter your wishlist…"
+            className="w-72"
+          />
+          {words.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {(items?.length ?? 0).toLocaleString()} of{" "}
+              {w.items.length.toLocaleString()}
+            </span>
+          )}
+        </div>
       )}
       <div className="min-h-0 flex-1 overflow-auto px-8 pb-8">
         {w.error && <p className="mb-3 text-sm text-red-300">{w.error}</p>}

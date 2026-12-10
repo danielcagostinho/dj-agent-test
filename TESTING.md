@@ -102,6 +102,7 @@ delete).
   player bar has **Save**.
 - **IDs:** click **ID · check** in a set, or **Check** on the Wishlist, to see
   whether the tracklist has been updated.
+- **Filter your wishlist** by artist, title or where it came from.
 - **Updates:** when a newer version is out, the bottom of the sidebar says so
   and links to it.
 
