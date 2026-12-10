@@ -478,7 +478,7 @@ export function SetPlayerProvider({
               {status.duration ? clock(status.duration) : "–:––"}
             </span>
 
-            <div className="flex w-28 shrink-0 items-center gap-1.5">
+            <div className="mr-2 flex w-28 shrink-0 items-center gap-1.5">
               <button
                 onClick={() => changeVolume(volume > 0 ? 0 : 100)}
                 className="text-muted-foreground hover:text-foreground"
@@ -497,7 +497,7 @@ export function SetPlayerProvider({
                 step={1}
                 value={volume}
                 onChange={(e) => changeVolume(Number(e.target.value))}
-                className="h-1 flex-1 cursor-pointer accent-primary"
+                className="h-1 w-full min-w-0 flex-1 cursor-pointer accent-primary"
                 title="Volume"
               />
             </div>

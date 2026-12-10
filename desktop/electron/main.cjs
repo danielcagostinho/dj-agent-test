@@ -119,6 +119,18 @@ function createWindow() {
 
   // Never let the window leave the app's own UI: block navigation elsewhere and
   // new windows; send http(s) links to the system browser instead.
+  // A video made full screen (the YouTube/SoundCloud player's own button)
+  // exits on Esc, as in a browser; Electron doesn't do that by itself.
+  let videoFullScreen = false;
+  win.webContents.on("enter-html-full-screen", () => (videoFullScreen = true));
+  win.webContents.on("leave-html-full-screen", () => (videoFullScreen = false));
+  win.webContents.on("before-input-event", (event, input) => {
+    if (videoFullScreen && input.type === "keyDown" && input.key === "Escape") {
+      event.preventDefault();
+      win.webContents.executeJavaScript("document.exitFullscreen().catch(() => {})");
+    }
+  });
+
   win.webContents.on("will-navigate", (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
