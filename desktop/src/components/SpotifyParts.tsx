@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Check, Heart, ListMusic, Plus } from "lucide-react";
 import { Fragment } from "react";
 import type { ArtistRef, SpotifyTrack } from "@/lib/api";
@@ -12,11 +13,15 @@ export function Cover({
   src: string | null;
   className?: string;
 }) {
-  return src ? (
+  // A cover that won't load (e.g. Deezer's image server refusing) falls back
+  // to the placeholder rather than a broken image.
+  const [failed, setFailed] = useState<string | null>(null);
+  return src && failed !== src ? (
     <img
       src={src}
       alt=""
       loading="lazy"
+      onError={() => setFailed(src)}
       className={cn("rounded object-cover", className)}
     />
   ) : (

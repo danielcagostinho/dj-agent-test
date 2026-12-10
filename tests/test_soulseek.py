@@ -1,0 +1,629 @@
+"""Tests for Soulseek through the app's own slskd: the settings, the feature
+flag, starting slskd (faked) with the right environment, and the API."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from dj_agent.slskd_runtime import SlskdRuntime
+from dj_agent.soulseek import SlskdClient, load_settings, save_settings
+
+WANT = {"artist": "Bicep", "title": "Glue", "version": ""}
+
+
+class FakeProc:
+    pid = 4242
+
+    def __init__(self, args, **kw):
+        self.args, self.kw = args, kw
+        self.stopped = False
+
+    def poll(self):
+        return 0 if self.stopped else None
+
+    def terminate(self):
+        self.stopped = True
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        self.stopped = True
+
+
+def _runtime(tmp_path):
+    exe_dir = tmp_path / "bin"
+    exe_dir.mkdir()
+    (exe_dir / "slskd").write_text("")
+    started = []
+
+    def popen(args, **kw):
+        started.append(FakeProc(args, **kw))
+        return started[-1]
+
+    rt = SlskdRuntime(tmp_path / "app", binary_dir=exe_dir, popen=popen, port=lambda: 51234)
+    return rt, started
+
+
+def test_slskd_starts_local_only_signed_in_and_saving_to_staging(tmp_path):
+    rt, started = _runtime(tmp_path)
+
+    rt.start(username="djname", password="pw", downloads=str(tmp_path / "staging"))
+
+    env = started[0].kw["env"]
+    assert env["SLSKD_HTTP_IP_ADDRESS"] == "127.0.0.1"
+    assert env["SLSKD_HTTP_PORT"] == "51234"
+    assert env["SLSKD_SLSK_USERNAME"] == "djname"
+    assert env["SLSKD_SLSK_PASSWORD"] == "pw"  # in the environment, never on the command line
+    assert "pw" not in " ".join(started[0].args)
+    assert env["SLSKD_DOWNLOADS_DIR"] == str(tmp_path / "staging")
+    assert "SLSKD_SHARED_DIR" not in env  # shares nothing unless asked
+    assert (tmp_path / "app" / "incomplete").is_dir()  # slskd needs it to exist
+    assert env["SLSKD_API_KEY"].endswith(rt.api_key)
+    assert "cidr=127.0.0.1/32" in env["SLSKD_API_KEY"]
+    assert rt.base_url == "http://127.0.0.1:51234"
+    assert (tmp_path / "app" / "slskd.pid").read_text() == "4242"
+
+
+def test_each_start_gets_fresh_secrets_and_stops_the_last_one(tmp_path):
+    rt, started = _runtime(tmp_path)
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+    first_key = rt.api_key
+
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+
+    assert started[0].stopped is True
+    assert rt.api_key != first_key
+    rt.stop()
+    assert started[1].stopped is True
+    assert not (tmp_path / "app" / "slskd.pid").exists()
+
+
+def test_sharing_the_library_passes_its_folder(tmp_path):
+    rt, started = _runtime(tmp_path)
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"), share="/music/library")
+    assert started[0].kw["env"]["SLSKD_SHARED_DIR"] == "/music/library"
+
+
+def test_without_a_bundled_slskd_it_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr("dj_agent.slskd_runtime.bundled_dir", lambda: None)
+    rt = SlskdRuntime(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+
+
+def test_a_search_is_started_in_slskd():
+    calls = []
+
+    def http(method, url, headers, body):
+        calls.append((method, url, headers["X-API-Key"], body))
+        return {"id": "s1"}
+
+    assert SlskdClient("http://127.0.0.1:5030", "key", http=http).start_search(WANT) == "s1"
+    assert calls == [
+        ("POST", "http://127.0.0.1:5030/api/v0/searches", "key", {"searchText": "Bicep Glue"})
+    ]
+
+
+def test_the_soulseek_sign_in_is_kept_private(tmp_path):
+    path = tmp_path / "slskd.json"
+    save_settings(" djname ", "pw", path=path)
+
+    assert load_settings(path) == {"username": "djname", "password": "pw"}
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    with pytest.raises(ValueError):
+        save_settings("", "pw", path=path)
+
+
+def test_soulseek_is_off_until_its_feature_flag_is_on(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    cfg = Config()
+    monkeypatch.setattr(server, "load_config", lambda: cfg)
+    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    assert client.get("/api/soulseek/status").status_code == 404
+    assert client.post("/api/soulseek/search", json=WANT).status_code == 404
+
+    cfg.features["soulseek"] = True
+    status = client.get("/api/soulseek/status").json()
+    assert status["signed_in_as"] is None
+    assert status["running"] is False
+
+
+def test_saving_the_sign_in_starts_slskd_and_a_search_opens_in_it(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(
+            staging_path=str(tmp_path), library_path=str(tmp_path), features={"soulseek": True}
+        ),
+    )
+    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    rt, started = _runtime(tmp_path)
+    rt._ready = lambda base, key: True
+    monkeypatch.setattr(server, "slskd", rt)
+    monkeypatch.setattr(
+        server.soulseek,
+        "_http",
+        lambda method, url, headers, body: (
+            {"id": "s9"}
+            if url.endswith("/searches")
+            else {"isConnected": True, "isLoggedIn": True, "state": "Connected, LoggedIn"}
+        ),
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    res = client.put("/api/soulseek/settings", json={"username": "djname", "password": "pw"})
+    assert res.status_code == 200
+    assert res.json()["running"] is True
+    assert started[0].kw["env"]["SLSKD_DOWNLOADS_DIR"] == str(rt.app_dir / "downloads")
+    assert (rt.app_dir / "downloads").is_dir()
+    assert json.loads((tmp_path / "slskd.json").read_text())["username"] == "djname"
+    assert "password" not in res.text  # never sent back to the window
+
+    assert client.post("/api/soulseek/search", json=WANT).json() == {"id": "s9"}
+
+
+def test_downloads_go_to_staging_unless_another_folder_is_chosen(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    staging, other = tmp_path / "staging", tmp_path / "other"
+    staging.mkdir()
+    other.mkdir()
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(
+            staging_path=str(staging), library_path=str(tmp_path), features={"soulseek": True}
+        ),
+    )
+    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    rt, _started = _runtime(tmp_path)
+    rt._ready = lambda base, key: True
+    monkeypatch.setattr(server, "slskd", rt)
+    monkeypatch.setattr(server.soulseek, "_http", lambda *a: {})
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    client.put("/api/soulseek/settings", json={"username": "djname", "password": "pw"})
+    assert server.downloads_target() == str(staging)
+    assert client.get("/api/soulseek/status").json()["downloads"] is None  # = Staging
+
+    res = client.put("/api/soulseek/downloads", json={"folder": str(other)})
+    assert res.json()["downloads"] == str(other)
+    assert server.downloads_target() == str(other)
+
+    client.put("/api/soulseek/downloads", json={"folder": None})
+    assert server.downloads_target() == str(staging)
+    assert (
+        client.put("/api/soulseek/downloads", json={"folder": str(tmp_path / "nope")}).status_code
+        == 400
+    )
+
+
+def test_results_wait_for_the_search_then_it_is_removed():
+    calls = []
+    states = iter([{"isComplete": False}, {"isComplete": True}, {"isComplete": True}])
+
+    def http(method, url, headers, body):
+        calls.append((method, url.rsplit("/api/v0", 1)[1]))
+        if url.endswith("/responses"):
+            return [{"username": "peer", "files": []}]
+        if method == "GET":
+            return next(states)
+        return {}
+
+    client = SlskdClient("http://127.0.0.1:5030", "key", http=http, sleep=lambda s: None)
+    assert client.results("s1") == [{"username": "peer", "files": []}]
+    client.delete_search("s1")
+    assert calls == [
+        ("GET", "/searches/s1"),
+        ("GET", "/searches/s1"),
+        ("GET", "/searches/s1/responses"),
+        ("GET", "/searches/s1"),  # finished: removed straight away
+        ("DELETE", "/searches/s1"),
+    ]
+
+
+def test_finished_downloads_are_moved_in_as_just_the_file(tmp_path):
+    from dj_agent.soulseek import collect
+
+    inbox, staging = tmp_path / "inbox", tmp_path / "staging"
+    album = inbox / "Bicep - Bicep (2017) [FLAC]"
+    album.mkdir(parents=True)
+    (album / "03 Glue.flac").write_bytes(b"x")
+    (album / "cover.jpg").write_bytes(b"x")  # not music: left in the inbox
+    staging.mkdir()
+    (staging / "03 Glue.flac").write_bytes(b"taken")
+
+    moved = collect(inbox, staging)
+
+    assert [p.name for p in moved] == ["03 Glue (2).flac"]
+    assert (staging / "03 Glue.flac").read_bytes() == b"taken"  # never overwritten
+    assert (staging / "03 Glue (2).flac").exists()
+    assert not (album / "03 Glue.flac").exists()
+    assert (album / "cover.jpg").exists()
+    assert collect(inbox, staging) == []
+
+
+def test_downloads_land_in_the_inbox_unless_folders_are_kept(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(
+            staging_path=str(staging), library_path=str(tmp_path), features={"soulseek": True}
+        ),
+    )
+    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    rt, started = _runtime(tmp_path)
+    rt._ready = lambda base, key: True
+    monkeypatch.setattr(server, "slskd", rt)
+    monkeypatch.setattr(server.soulseek, "_http", lambda *a: {})
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    client.put("/api/soulseek/settings", json={"username": "djname", "password": "pw"})
+    assert started[-1].kw["env"]["SLSKD_DOWNLOADS_DIR"] == str(rt.app_dir / "downloads")
+
+    res = client.put("/api/soulseek/downloads", json={"folder": None, "keep_folders": True})
+    assert res.json()["keep_folders"] is True
+    assert started[-1].kw["env"]["SLSKD_DOWNLOADS_DIR"] == str(staging)
+
+
+def test_watching_a_wish_shows_on_the_wishlist(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.soulseek_watch import FoundStore
+    from dj_agent.wishlist import WishlistStore
+
+    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
+    monkeypatch.setattr(server, "soulseek_found", FoundStore(tmp_path / "found.json"))
+    monkeypatch.setattr(server, "_wishlist_files", lambda: [])
+    server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    res = client.put("/api/soulseek/watch", json={"uri": "spotify:track:glue", "on": True})
+    assert res.status_code == 200
+    item = client.get("/api/wishlist").json()["items"][0]
+    assert item["soulseek"]["watched"] is True
+
+
+def test_sharing_a_folder_restarts_slskd_sharing_it(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    library = tmp_path / "library"
+    library.mkdir()
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(
+            staging_path=str(tmp_path), library_path=str(library), features={"soulseek": True}
+        ),
+    )
+    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    rt, started = _runtime(tmp_path)
+    rt._ready = lambda base, key: True
+    monkeypatch.setattr(server, "slskd", rt)
+    monkeypatch.setattr(server.soulseek, "_http", lambda *a: {})
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    client.put("/api/soulseek/settings", json={"username": "djname", "password": "pw"})
+    assert "SLSKD_SHARED_DIR" not in started[-1].kw["env"]
+    assert client.get("/api/soulseek/status").json()["sharing"] is None
+
+    res = client.put("/api/soulseek/share", json={"folder": str(library)})
+    assert res.json()["sharing"] == str(library)
+    assert started[-1].kw["env"]["SLSKD_SHARED_DIR"] == str(library)
+
+    client.put("/api/soulseek/share", json={"folder": None})
+    assert "SLSKD_SHARED_DIR" not in started[-1].kw["env"]
+    assert (
+        client.put("/api/soulseek/share", json={"folder": str(tmp_path / "nope")}).status_code
+        == 400
+    )
+
+
+def test_a_search_still_running_is_stopped_before_it_is_removed():
+    calls = []
+
+    def http(method, url, headers, body):
+        calls.append((method, url.rsplit("/api/v0", 1)[1]))
+        return {"isComplete": False} if method == "GET" else {}
+
+    client = SlskdClient("http://127.0.0.1:5030", "key", http=http, sleep=lambda s: None)
+    client.delete_search("s1")
+    assert calls == [
+        ("GET", "/searches/s1"),
+        ("PUT", "/searches/s1"),
+        ("GET", "/searches/s1"),
+        ("DELETE", "/searches/s1"),
+    ] or calls[:2] == [("GET", "/searches/s1"), ("PUT", "/searches/s1")]
+    assert calls[-1] == ("DELETE", "/searches/s1")
+
+
+def test_a_quick_search_is_stopped_early_and_comes_back_ranked(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    calls = []
+
+    class Client:
+        def search_state(self, sid):
+            return {"isComplete": False, "responseCount": 7, "fileCount": 20}
+
+        def stop_search(self, sid):
+            calls.append(("stop", sid))
+
+        def results(self, sid, timeout=30.0):
+            return [
+                {
+                    "username": "slow",
+                    "hasFreeUploadSlot": False,
+                    "uploadSpeed": 100,
+                    "queueLength": 9,
+                    "files": [{"filename": "Bicep - Glue.mp3", "size": 9_000_000, "bitRate": 320}],
+                },
+                {
+                    "username": "fast",
+                    "hasFreeUploadSlot": True,
+                    "uploadSpeed": 2_000_000,
+                    "files": [
+                        {"filename": "Music\\\\Bicep - Glue.flac", "size": 30_000_000},
+                        {"filename": "Music\\\\Bicep - Apricots.flac", "size": 30_000_000},
+                    ],
+                },
+            ]
+
+        def delete_search(self, sid):
+            calls.append(("delete", sid))
+
+        def download(self, username, filename, size):
+            calls.append(("download", username, filename, size))
+
+    monkeypatch.setattr(server, "_client", lambda: Client())
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    assert client.get("/api/soulseek/search/s1").json() == {
+        "complete": False,
+        "responses": 7,
+        "files": 20,
+    }
+
+    res = client.post("/api/soulseek/search/s1/finish", json=WANT).json()
+    assert ("stop", "s1") in calls and ("delete", "s1") in calls
+    names = [(r["username"], r["name"], r["match"]) for r in res["results"]]
+    assert names[0] == ("fast", "Bicep - Glue.flac", True)  # lossless, free slot first
+    assert names[1] == ("slow", "Bicep - Glue.mp3", True)
+    assert names[2] == ("fast", "Bicep - Apricots.flac", False)  # other results after
+
+    assert (
+        client.post(
+            "/api/soulseek/download",
+            json={"username": "fast", "filename": "Music\\\\Bicep - Glue.flac", "size": 30_000_000},
+        ).status_code
+        == 202
+    )
+    assert calls[-1] == ("download", "fast", "Music\\\\Bicep - Glue.flac", 30_000_000)
+
+
+def test_the_search_words_are_short_enough_to_find_things():
+    from dj_agent.soulseek import search_text
+
+    assert (
+        search_text(
+            {
+                "artist": "Max Styler & Kuuda & Joseph Capriati",
+                "title": "Love Forever",
+                "version": "Joseph Capriati Remix",
+            }
+        )
+        == "Max Styler Love Forever Joseph Capriati"
+    )
+    assert search_text(
+        {"artist": "Adam Ten, Kino Todo, Tair Haim", "title": "Justice", "version": ""}
+    ) == ("Adam Ten Justice")
+    assert (
+        search_text({"artist": "Bicep", "title": "Glue", "version": "Extended Mix"}) == "Bicep Glue"
+    )
+    assert search_text(
+        {"artist": "Fred again..", "title": "Delilah (pull me out of this)", "version": ""}
+    ) == ("Fred again Delilah pull me out of this")
+
+
+def test_a_download_for_a_wish_shows_its_progress_on_the_wishlist(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.soulseek_watch import FoundStore
+    from dj_agent.wishlist import WishlistStore
+
+    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
+    monkeypatch.setattr(server, "soulseek_found", FoundStore(tmp_path / "found.json"))
+    monkeypatch.setattr(server, "_wishlist_files", lambda: [])
+    server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
+    transfers = [
+        {
+            "username": "peer",
+            "directories": [
+                {
+                    "files": [
+                        {
+                            "filename": "Music\\\\Bicep - Glue.flac",
+                            "state": "InProgress",
+                            "percentComplete": 45.2,
+                        }
+                    ]
+                }
+            ],
+        }
+    ]
+
+    class Client:
+        def download(self, username, filename, size):
+            pass
+
+        def downloads(self):
+            return transfers
+
+    monkeypatch.setattr(server, "_client", lambda: Client())
+    monkeypatch.setattr(server, "_running_client", lambda: Client())
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    client.post(
+        "/api/soulseek/download",
+        json={
+            "username": "peer",
+            "filename": "Music\\\\Bicep - Glue.flac",
+            "size": 1,
+            "uri": "spotify:track:glue",
+        },
+    )
+    item = client.get("/api/wishlist").json()["items"][0]
+    dl = item["soulseek"]["download"]
+    assert dl["name"] == "Bicep - Glue.flac"
+    assert (dl["state"], dl["percent"]) == ("downloading", 45)
+
+    transfers[0]["directories"][0]["files"][0].update(
+        state="Completed, Rejected",
+        exception="Transfer rejected: Please share files to download from me",
+    )
+    dl = client.get("/api/wishlist").json()["items"][0]["soulseek"]["download"]
+    assert dl["state"] == "failed"
+    assert "share files" in dl["reason"]
+
+    transfers[0]["directories"][0]["files"][0].update(state="Completed, Succeeded", exception=None)
+    assert client.get("/api/wishlist").json()["items"][0]["soulseek"]["download"]["state"] == "done"
+
+
+def test_files_moved_in_from_soulseek_are_remembered_and_shown_in_staging(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.soulseek import ArrivalLog
+
+    staging_dir = tmp_path / "staging"
+    staging_dir.mkdir()
+    (staging_dir / "Old - Track.flac").write_bytes(b"x")
+    inbox = tmp_path / "inbox" / "Peer Folder"
+    inbox.mkdir(parents=True)
+    (inbox / "Bicep - Glue.flac").write_bytes(b"x")
+    log = ArrivalLog(tmp_path / "arrivals.json")
+    monkeypatch.setattr(server, "soulseek_arrivals", log)
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(staging_path=str(staging_dir), features={"soulseek": True}),
+    )
+
+    server._collect_once(tmp_path / "inbox", str(staging_dir), now=1000.0)
+    monkeypatch.setattr(
+        server.dj,
+        "staging_view",
+        lambda: {"rows": [{"name": p.name, "path": str(p)} for p in sorted(staging_dir.iterdir())]},
+    )
+
+    rows = {
+        r["name"]: r
+        for r in TestClient(server.api, base_url="http://127.0.0.1")
+        .get("/api/staging")
+        .json()["rows"]
+    }
+    assert rows["Bicep - Glue.flac"]["soulseek_at"] == 1000.0
+    assert rows["Old - Track.flac"].get("soulseek_at") is None
+
+
+def test_earlier_soulseek_downloads_are_found_from_slskds_list(tmp_path):
+    from dj_agent.soulseek import ArrivalLog, backfill_arrivals
+
+    staging_dir = tmp_path / "staging"
+    staging_dir.mkdir()
+    (staging_dir / "01 - Love Forever.flac").write_bytes(b"x")
+    log = ArrivalLog(tmp_path / "arrivals.json")
+    downloads = [
+        {
+            "username": "peer",
+            "directories": [
+                {
+                    "files": [
+                        {
+                            "filename": "shared\\\\Max Styler\\\\01 - Love Forever.flac",
+                            "state": "Completed, Succeeded",
+                            "endedAt": "2026-12-10T13:55:06.123Z",
+                        },
+                        {"filename": "shared\\\\Other.flac", "state": "Completed, Rejected"},
+                        {"filename": "shared\\\\Gone.flac", "state": "Completed, Succeeded"},
+                    ]
+                }
+            ],
+        }
+    ]
+
+    backfill_arrivals(log, downloads, staging_dir)
+
+    assert log.when(str(staging_dir / "01 - Love Forever.flac")) == pytest.approx(
+        1796910906.123, abs=1
+    )
+    assert log.when(str(staging_dir / "Gone.flac")) is None
+
+
+def test_a_wish_downloaded_from_its_soulseek_button_is_got_without_asking(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.soulseek_watch import FoundStore
+    from dj_agent.wishlist import WishlistStore
+
+    staging_dir = tmp_path / "staging"
+    staging_dir.mkdir()
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(staging_path=str(staging_dir), features={"soulseek": True}),
+    )
+    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
+    monkeypatch.setattr(server, "soulseek_found", FoundStore(tmp_path / "found.json"))
+    monkeypatch.setattr(server, "_download_states", lambda: {})
+    server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
+    server.wishlist.add({"uri": "spotify:track:baby", "artist": "Four Tet", "title": "Baby"})
+    server.soulseek_found.downloading(
+        "spotify:track:glue", "peer", "Music\\\\Bicep - Glue.flac", 1.0
+    )
+    (staging_dir / "Bicep - Glue.flac").write_bytes(b"x")
+    (staging_dir / "Four Tet - Baby.flac").write_bytes(b"x")
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    items = {i["uri"]: i for i in client.get("/api/wishlist").json()["items"]}
+
+    assert items["spotify:track:glue"].get("got_at")  # downloaded from its button: no review
+    assert not items["spotify:track:baby"].get("got_at")  # turned up on its own: review it
+    assert items["spotify:track:baby"]["arrival"]

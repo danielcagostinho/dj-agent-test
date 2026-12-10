@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 from dj_agent.config import DEFAULT_CONFIG_PATH
-from dj_agent.match import LibraryIndex, _version, normalize
+from dj_agent.match import LibraryIndex, _version, normalize, same_artists
 
 DEFAULT_WISHLIST_PATH = Path(DEFAULT_CONFIG_PATH).parent / "wishlist.json"
 
@@ -37,6 +37,21 @@ def _identity(item: dict) -> tuple[str, str, str]:
     return (normalize(artists[0]), normalize(item.get("title")), _version(item.get("version")))
 
 
+def _artist_credit(item: dict) -> str:
+    return ", ".join(item.get("artists") or []) or item.get("artist") or ""
+
+
+def _same_song(a: dict, b: dict) -> bool:
+    """The same cut (title and version) with a credited artist in common: a
+    wish added as written ("Max Styler & Kuuda & Joseph Capriati") is the same
+    as a catalogue track credited to "Max Styler"."""
+    return (
+        normalize(a.get("title")) == normalize(b.get("title"))
+        and _version(a.get("version")) == _version(b.get("version"))
+        and same_artists(_artist_credit(a), _artist_credit(b))
+    )
+
+
 def _is_id(item: dict) -> bool:
     return item.get("kind") == "id"
 
@@ -47,11 +62,61 @@ def _id_uri(source: dict, line: dict) -> str:
     return "id:" + hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
+def _merge_duplicates(items: list[dict]) -> bool:
+    """Collapse wishes for the same song (title and version, a shared credited
+    artist): e.g. one added as written and one from Spotify, saved before
+    duplicates were caught across credits. Keeps the Spotify one (its cover and
+    link) with the earliest date and any review already given. In place;
+    returns whether anything merged."""
+    from dj_agent.match import same_artists
+
+    rank = {None: 0, "remix": 1, "manual": 2}
+    merged = False
+    i = 0
+    while i < len(items):
+        a = items[i]
+        if _is_id(a):
+            i += 1
+            continue
+        same = [
+            b
+            for b in items[i + 1 :]
+            if not _is_id(b)
+            and normalize(b.get("title")) == normalize(a.get("title"))
+            and _version(b.get("version")) == _version(a.get("version"))
+            and same_artists(a.get("artist") or "", b.get("artist") or "")
+        ]
+        if not same:
+            i += 1
+            continue
+        group = [a, *same]
+        keep = dict(min(group, key=lambda x: (rank.get(x.get("kind"), 3), x.get("added_at", 0))))
+        keep["added_at"] = min(x.get("added_at", 0) for x in group)
+        got = [x["got_at"] for x in group if x.get("got_at")]
+        if got:
+            keep["got_at"] = min(got)
+        keep["rejected"] = sorted({p for x in group for p in x.get("rejected") or []})
+        if not keep["rejected"]:
+            keep.pop("rejected")
+        if not keep.get("arrival"):
+            keep.pop("arrival", None)
+            arrival = next((x["arrival"] for x in group if x.get("arrival")), None)
+            if arrival:
+                keep["arrival"] = arrival
+        items[i] = keep
+        for b in same:
+            items.remove(b)
+        merged = True
+    return merged
+
+
 class WishlistStore:
     def __init__(self, path: str | Path = DEFAULT_WISHLIST_PATH):
         self._path = Path(path)
         self._lock = threading.Lock()
         self._items = self._load()
+        if _merge_duplicates(self._items):
+            self._save()
 
     def _load(self) -> list[dict]:
         try:
@@ -88,10 +153,9 @@ class WishlistStore:
 
     def wished(self, track: dict) -> bool:
         """Is this track (same ID or same cut) already on the wishlist?"""
-        ident = _identity(track)
         with self._lock:
             return any(
-                i["uri"] == track.get("uri") or (not _is_id(i) and _identity(i) == ident)
+                i["uri"] == track.get("uri") or (not _is_id(i) and _same_song(i, track))
                 for i in self._items
             )
 
@@ -107,7 +171,11 @@ class WishlistStore:
             }
             added = 0
             for n, track in enumerate(tracks):
-                if track.get("uri") in known or _identity(track) in known:
+                if (
+                    track.get("uri") in known
+                    or _identity(track) in known
+                    or any(not _is_id(i) and _same_song(i, track) for i in self._items)
+                ):
                     continue
                 item = {k: track.get(k) for k in _FIELDS}
                 # Newest first, but the tracklist's own order within the batch.
@@ -115,6 +183,94 @@ class WishlistStore:
                 item["source"] = source or {}
                 self._items.append(item)
                 known |= {item["uri"], _identity(item)}
+                added += 1
+            if added:
+                self._save()
+            return added
+
+    def add_remixes(
+        self, remixes: list[dict], *, source: dict | None = None, now: float | None = None
+    ) -> int:
+        """Wish for remixes Spotify only has the original of: each is the
+        original's Spotify details (artists, artwork, album, link) with the
+        remix's version, `kind: "remix"`. The original itself isn't wished for;
+        the remix is what's matched when its file turns up."""
+        stamp = time.time() if now is None else now
+        with self._lock:
+            known = {_identity(i) for i in self._items if not _is_id(i)}
+            added = 0
+            for n, r in enumerate(remixes):
+                original = r.get("track") or {}
+                item = {k: original.get(k) for k in _FIELDS}
+                item.update(
+                    kind="remix",
+                    version=(r.get("version") or "").strip(),
+                    original_uri=original.get("uri"),
+                    added_at=stamp - n * 1e-3,
+                    source=source or {},
+                )
+                ident = _identity(item)
+                if ident in known:
+                    continue
+                item["uri"] = (
+                    "remix:"
+                    + hashlib.sha1("|".join(ident).encode(), usedforsecurity=False).hexdigest()[:16]
+                )
+                self._items.append(item)
+                known.add(ident)
+                added += 1
+            if added:
+                self._save()
+            return added
+
+    def add_unmatched(
+        self, lines: list[dict], *, source: dict | None = None, now: float | None = None
+    ) -> int:
+        """Wish for tracks Spotify doesn't have, as written (artist, title,
+        version): `kind: "manual"`. They match files like any other wish."""
+        from dj_agent.suggestions import split_artists
+
+        stamp = time.time() if now is None else now
+        with self._lock:
+            known = {_identity(i) for i in self._items if not _is_id(i)}
+            index = LibraryIndex(
+                [
+                    {
+                        "artist": i.get("artist") or "",
+                        "title": i.get("title"),
+                        "version": i.get("version"),
+                    }
+                    for i in self._items
+                    if not _is_id(i)
+                ]
+            )
+            added = 0
+            for n, line in enumerate(lines):
+                artist = (line.get("artist") or "").strip()
+                item = {
+                    "kind": "manual",
+                    "artist": artist,
+                    "artists": [artist],
+                    "title": (line.get("title") or "").strip(),
+                    "version": (line.get("version") or "").strip(),
+                    "line": line.get("line"),
+                    "added_at": stamp - n * 1e-3,
+                    "source": source or {},
+                }
+                ident = _identity(item)
+                # Same cut already wished for (by any credited artist, as the
+                # library's "In library" matches): not again.
+                credits = split_artists(artist) or [artist]
+                if ident in known or index.find(
+                    {"artists": credits, "title": item["title"], "version": item["version"]}
+                ):
+                    continue
+                item["uri"] = (
+                    "manual:"
+                    + hashlib.sha1("|".join(ident).encode(), usedforsecurity=False).hexdigest()[:16]
+                )
+                self._items.append(item)
+                known.add(ident)
                 added += 1
             if added:
                 self._save()

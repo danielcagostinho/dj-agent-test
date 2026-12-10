@@ -110,8 +110,9 @@ def test_art_is_404_when_the_file_has_none(tmp_path, monkeypatch):
 
 
 def test_there_is_no_way_to_write_to_the_users_files():
-    # The app is read-only over the user's music: the only non-GET routes write the
-    # app's own files (the folder setting, and the local play history).
+    # The app only reads the user's music, with one exception: importing copies
+    # files into the library (never moving, deleting or overwriting). Every other
+    # non-GET route writes the app's own files (settings, history, caches).
     # Spotify routes write to the user's Spotify account and metadata routes to the
     # app's own metadata.json / wishlist.json / sets.json; none touch the user's files.
     writes = {
@@ -130,6 +131,26 @@ def test_there_is_no_way_to_write_to_the_users_files():
         ("POST", "/api/settings/onboarding"),
         ("POST", "/api/history/played"),
         ("POST", "/api/feedback/reserve"),
+        ("POST", "/api/quality/scan"),
+        ("POST", "/api/quality/scan/stop"),
+        ("POST", "/api/import/preview"),
+        ("POST", "/api/staging/approve"),  # tags + moves a download into the library
+        ("POST", "/api/import/copy"),  # copies into the library; never moves or overwrites
+        ("PUT", "/api/settings/features"),
+        ("PUT", "/api/soulseek/settings"),
+        ("PUT", "/api/soulseek/downloads"),
+        ("PUT", "/api/soulseek/share"),  # which folder the app's slskd shares
+        (
+            "PUT",
+            "/api/soulseek/watch",
+        ),  # which wishes the app checks on Soulseek  # the app's own Soulseek setting
+        ("DELETE", "/api/soulseek/settings"),  # forgets the app's own Soulseek sign-in
+        ("POST", "/api/soulseek/search"),
+        ("POST", "/api/soulseek/search/{search_id}/finish"),  # stops + reads a search
+        (
+            "POST",
+            "/api/soulseek/download",
+        ),  # slskd downloads into the app's inbox  # starts a search in the app's slskd
     }
 
 

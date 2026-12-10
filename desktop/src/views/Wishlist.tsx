@@ -1,5 +1,12 @@
+import { useSetPlayer } from "@/components/SetPlayer";
+import { openSet } from "@/lib/openSet";
+import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
+import { SoulseekSearch } from "@/components/SoulseekSearch";
+import { useFeatures } from "@/lib/useFeatures";
 import {
   Check,
+  Download,
+  Eye,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -13,7 +20,6 @@ import {
 import { useEffect, useState } from "react";
 import { usePlayer } from "@/components/PlayerProvider";
 import { TracklistImport } from "@/components/TracklistImport";
-import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -25,6 +31,8 @@ import {
   open1001,
   openInSpotify,
   wishlistApi,
+  setsApi,
+  soulseekApi,
 } from "@/lib/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useWishlist } from "@/lib/useWishlist";
@@ -108,13 +116,16 @@ function ArrivalCard({
         <div className="min-w-0 flex-1">
           <TrackName i={i} />
         </div>
-        <button
-          onClick={() => openInSpotify(i.uri, i.url)}
-          title="Hear it on Spotify"
-          className="shrink-0 rounded p-1.5 hover:bg-accent"
-        >
-          <SpotifyIcon />
-        </button>
+        {/* Wishes added as written have no Spotify or Deezer page to open. */}
+        {i.url && i.kind !== "manual" && (
+          <button
+            onClick={() => openInSpotify(i.uri, i.url)}
+            title={`Hear it on ${SERVICE_NAME[serviceOf(i.uri)]}`}
+            className="shrink-0 rounded p-1.5 hover:bg-accent"
+          >
+            <ServiceIcon uri={i.uri} />
+          </button>
+        )}
       </div>
       <div className="mt-2 flex items-center gap-3 rounded-md bg-background/60 p-2">
         <Button
@@ -186,6 +197,16 @@ export function WishlistView({
   }, [pendingImport, onImportOpened]);
   const [added, setAdded] = useState<number | null>(null);
   // New files may be wished-for tracks: re-check while this view is open.
+  // Downloads in progress: keep their rows up to date.
+  const downloading = w.items?.some((i) =>
+    ["queued", "downloading"].includes(i.soulseek?.download?.state ?? ""),
+  );
+  useEffect(() => {
+    if (!downloading) return;
+    const t = window.setInterval(() => void w.reload(), 4000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [downloading]);
   useFolderChanges("staging", () => void w.reload());
   useFolderChanges("library", () => void w.reload());
 
@@ -238,6 +259,20 @@ export function WishlistView({
     }
   }
 
+  const { features } = useFeatures();
+  // A wish's moment in its set, played here in the set player bar (its stretch
+  // highlighted on the timeline), without leaving the wishlist.
+  const setPlayer = useSetPlayer();
+  async function hearInSet(id: string, at: number) {
+    const set = (await setsApi.all()).find((x) => x.id === id);
+    if (set) setPlayer.playAt(set, at);
+  }
+  const [slsk, setSlsk] = useState<{
+    artist: string;
+    title: string;
+    version: string;
+    uri: string;
+  } | null>(null);
   const row = (i: WishItem, done = false) => (
     <li
       key={i.uri}
@@ -264,11 +299,37 @@ export function WishlistView({
                 from {i.source.release_name}
               </div>
             )}
-            {i.source.tracklist && (
-              <div className="max-w-[14rem] truncate">
-                from tracklist “{i.source.tracklist}”
-              </div>
-            )}
+            {i.source.tracklist &&
+              (i.from_set ? (
+                <div className="flex max-w-[16rem] items-center justify-end gap-1">
+                  <button
+                    onClick={() => openSet(i.from_set!.id)}
+                    title={`Open the set “${i.from_set.title}”`}
+                    className="truncate hover:text-foreground hover:underline"
+                  >
+                    from “{i.from_set.title}”
+                  </button>
+                  {i.from_set.at !== null && (
+                    <button
+                      onClick={() =>
+                        void hearInSet(i.from_set!.id, i.from_set!.at!)
+                      }
+                      title={`Hear it in the set, here (from ${clock(i.from_set.at)})`}
+                      aria-label="Hear it in the set"
+                      className="flex shrink-0 items-center gap-0.5 rounded px-1 text-sky-300 hover:bg-accent hover:text-sky-200"
+                    >
+                      <Play className="h-3 w-3" />
+                      <span className="tabular-nums">
+                        {clock(i.from_set.at)}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="max-w-[14rem] truncate">
+                  from tracklist “{i.source.tracklist}”
+                </div>
+              ))}
             {i.source.search && (
               <div className="max-w-[14rem] truncate">
                 from search: “{i.source.search}”
@@ -278,13 +339,56 @@ export function WishlistView({
         )}
         <div>{addedOn(done && i.got_at ? i.got_at : i.added_at)}</div>
       </div>
-      <button
-        onClick={() => openInSpotify(i.uri, i.url)}
-        title="Open in Spotify"
-        className="shrink-0 rounded p-1.5 hover:bg-accent"
-      >
-        <SpotifyIcon />
-      </button>
+      {!done && features.soulseek && i.kind !== "id" && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-8 w-8 shrink-0 p-0"
+          title="Search on Soulseek"
+          aria-label="Search on Soulseek"
+          onClick={() =>
+            setSlsk({
+              artist: i.artist,
+              title: i.title,
+              version: i.version ?? "",
+              uri: i.uri,
+            })
+          }
+        >
+          <Download className="h-4 w-4" />
+        </Button>
+      )}
+      {!done && features.soulseek && i.kind !== "id" && (
+        <WatchToggle item={i} onChange={() => void w.reload()} />
+      )}
+      {i.kind === "remix" && (
+        <span
+          title="Only the original was found: this remix is what's wished for"
+          className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+        >
+          Remix · original found
+        </span>
+      )}
+      {i.kind === "manual" ? (
+        <span
+          title="Not found online: kept as written, and still matched when the file turns up"
+          className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+        >
+          Added as written
+        </span>
+      ) : (
+        <button
+          onClick={() => openInSpotify(i.original_uri ?? i.uri, i.url)}
+          title={
+            i.kind === "remix"
+              ? `Hear the original on ${SERVICE_NAME[serviceOf(i.original_uri ?? i.uri)]}`
+              : `Open in ${SERVICE_NAME[serviceOf(i.uri)]}`
+          }
+          className="shrink-0 rounded p-1.5 hover:bg-accent"
+        >
+          <ServiceIcon uri={i.original_uri ?? i.uri} />
+        </button>
+      )}
       <button
         onClick={() => void w.remove(i.uri)}
         title="Remove from wishlist"
@@ -324,6 +428,7 @@ export function WishlistView({
               onChange={setTlQuery}
               placeholder="Search 1001Tracklists…"
               className="w-64"
+              size="sm"
             />
           </form>
           <Button
@@ -552,6 +657,138 @@ export function WishlistView({
           </section>
         )}
       </div>
+      {slsk && (
+        <SoulseekSearch
+          want={slsk}
+          watched={
+            !!w.items?.find((i) => i.uri === slsk.uri)?.soulseek?.watched
+          }
+          onWatchChange={() => void w.reload()}
+          onClose={() => setSlsk(null)}
+        />
+      )}
     </div>
   );
+}
+
+/** Watch a wish on Soulseek (checked once a day; a find is announced), and
+ *  what was found. */
+function WatchToggle({
+  item,
+  onChange,
+}: {
+  item: WishItem;
+  onChange: () => void;
+}) {
+  const f = item.soulseek;
+  const [busy, setBusy] = useState(false);
+  async function toggle() {
+    setBusy(true);
+    try {
+      await soulseekApi.watch(item.uri, !f?.watched);
+      onChange();
+    } finally {
+      setBusy(false);
+    }
+  }
+  const dl = f?.download;
+  return (
+    <>
+      {dl && <DownloadTag dl={dl} />}
+      {f?.found_at && !dl && (
+        <span
+          title={
+            f.count
+              ? `${f.count} matching file${f.count === 1 ? "" : "s"} at the last check`
+              : "Found before; nobody sharing it was online at the last check"
+          }
+          className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+        >
+          On Soulseek{f.best ? ` · ${f.best}` : ""}
+        </span>
+      )}
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={busy}
+        onClick={() => void toggle()}
+        title={
+          f?.watched
+            ? "Watching on Soulseek: checked once a day. Click to stop."
+            : "Watch on Soulseek: check once a day and tell me when it's there"
+        }
+        aria-label={
+          f?.watched ? "Stop watching on Soulseek" : "Watch on Soulseek"
+        }
+        aria-pressed={!!f?.watched}
+        className={cn(
+          "h-8 w-8 shrink-0 p-0",
+          f?.watched
+            ? "text-sky-300 hover:text-sky-200"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        <Eye className="h-4 w-4" />
+      </Button>
+    </>
+  );
+}
+
+/** How a download started from Find on Soulseek is going. */
+function DownloadTag({
+  dl,
+}: {
+  dl: NonNullable<NonNullable<WishItem["soulseek"]>["download"]>;
+}) {
+  const [label, tone, tip] =
+    dl.state === "done"
+      ? [
+          "Downloaded",
+          "bg-emerald-500/15 text-emerald-300",
+          `${dl.name}: in your downloads folder`,
+        ]
+      : dl.state === "failed" && /share/i.test(dl.reason ?? "")
+        ? [
+            "Turned down: not sharing",
+            "bg-red-500/15 text-red-300",
+            `${dl.name}: this person only sends to users who share. Share a folder in Settings → Experimental → Soulseek, then try again.`,
+          ]
+        : dl.state === "failed"
+          ? [
+              "Download failed",
+              "bg-red-500/15 text-red-300",
+              `${dl.name}: ${dl.reason ?? "failed"}`,
+            ]
+          : dl.state === "downloading"
+            ? [
+                `Downloading ${dl.percent ?? 0}%`,
+                "bg-sky-500/15 text-sky-300",
+                dl.name,
+              ]
+            : dl.state === "queued"
+              ? [
+                  "Queued",
+                  "bg-sky-500/15 text-sky-300",
+                  `${dl.name}: waiting for the peer`,
+                ]
+              : ["Download started", "bg-muted text-muted-foreground", dl.name];
+  return (
+    <span
+      title={tip}
+      className={cn(
+        "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
+        tone,
+      )}
+    >
+      {label}
+    </span>
+  );
+}
+
+/** 754 → "12:34", 3725 → "1:02:05". */
+function clock(seconds: number) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const sec = String(Math.floor(seconds % 60)).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }

@@ -1,3 +1,4 @@
+import { useFeatures } from "@/lib/useFeatures";
 import {
   ChevronRight,
   Eye,
@@ -124,7 +125,7 @@ function AddTracks({
     setErr(null);
     setBusy("search");
     try {
-      setHits(await spotify.search(q.trim()));
+      setHits(await spotify.searchSpotify(q.trim())); // Spotify ids, for the playlist
     } catch (e) {
       setErr(message(e));
     } finally {
@@ -948,7 +949,12 @@ export function SpotifyView() {
   const searchBox = useRef<HTMLInputElement>(null);
   // Search, artists and releases work without connecting (via the search
   // proxy); playlists need the user's own Spotify sign-in.
-  const canSearch = sp.connected || !!sp.status?.public_search;
+  // Lookups are Deezer's, so search always works. Playlists (Spotify) only with
+  // the "spotify" feature flag (Settings → Experimental) and a sign-in.
+  const { features } = useFeatures();
+  const playlistsOn = !!features.spotify;
+  const canSearch = true;
+  const tabNow = playlistsOn ? tab : "search";
   // Artist / release pages, as a stack so Back returns to wherever you came from.
   const [pages, setPages] = useState<Page[]>(lastPages);
   const go = (next: Page[]) => {
@@ -1004,14 +1010,21 @@ export function SpotifyView() {
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between px-8 pb-4 pt-8">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Spotify</h1>
-          {sp.user && (
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {playlistsOn ? "Spotify" : "Search"}
+          </h1>
+          {!playlistsOn && (
+            <p className="text-sm text-muted-foreground">
+              Tracks, artists and releases, from Deezer.
+            </p>
+          )}
+          {playlistsOn && sp.user && (
             <p className="text-sm text-muted-foreground">
               Signed in as {sp.user.display_name}
             </p>
           )}
         </div>
-        {sp.connected && tab === "playlists" && (
+        {sp.connected && tabNow === "playlists" && (
           <Button
             variant="outline"
             size="sm"
@@ -1044,7 +1057,7 @@ export function SpotifyView() {
               }
               onBlur={() => setPreviewOpen(false)}
               onKeyDown={(e) => e.key === "Escape" && setPreviewOpen(false)}
-              placeholder="Search Spotify for a track, artist or remix"
+              placeholder="Search for a track, artist or remix"
               className="h-12 w-full rounded-lg border border-input bg-card pl-11 pr-16 text-base shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
@@ -1076,7 +1089,7 @@ export function SpotifyView() {
           </Button>
         </form>
       )}
-      {canSearch && (
+      {playlistsOn && (
         <div className="px-8 pb-4">
           <div className="inline-flex rounded-md border border-border p-0.5">
             {(
@@ -1093,7 +1106,7 @@ export function SpotifyView() {
                 }}
                 className={cn(
                   "rounded px-3 py-1 text-sm",
-                  tab === id
+                  tabNow === id
                     ? "bg-accent text-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
@@ -1105,11 +1118,11 @@ export function SpotifyView() {
         </div>
       )}
 
-      {sp.status === null ? (
+      {playlistsOn && sp.status === null ? (
         <div className="px-8">
           <ListSkeleton rows={6} />
         </div>
-      ) : !canSearch || (!sp.connected && !page && tab === "playlists") ? (
+      ) : !canSearch || (!sp.connected && !page && tabNow === "playlists") ? (
         <Connect
           waiting={sp.waiting}
           error={sp.error}
@@ -1134,7 +1147,7 @@ export function SpotifyView() {
           onBack={back}
           onArtist={openArtist}
         />
-      ) : tab === "search" ? (
+      ) : tabNow === "search" ? (
         <SearchResults search={search} onArtist={openArtist} />
       ) : (
         <div className="flex min-h-0 flex-1 gap-6 px-8 pb-6">

@@ -53,6 +53,7 @@ def _wire(monkeypatch, tmp_path, connected=True):
     monkeypatch.setattr(server, "metadata_store", store)
     monkeypatch.setattr(server, "spotify_auth", FakeAuth(connected))
     monkeypatch.setattr(server, "spotify_client", lambda: FakeSpotify())
+    monkeypatch.setattr(server, "catalogue", FakeSpotify())  # lookups are Deezer's
     monkeypatch.setattr(server.metadata_scanner, "pause", 0)
     monkeypatch.setattr(server.musicbrainz, "genres_for_isrc", lambda isrc: ["Techno"])
     return store
@@ -79,12 +80,13 @@ def test_a_scan_looks_up_every_library_file_keyed_by_relative_path(monkeypatch, 
     assert entries["Techno/Demo Unit - Pulse.mp3"]["genres"]["names"] == ["Techno"]
 
 
-def test_a_scan_needs_spotify(monkeypatch, tmp_path):
+def test_a_scan_doesnt_need_spotify(monkeypatch, tmp_path):
+    # Lookups are Deezer's, so no Spotify connection is needed.
     _wire(monkeypatch, tmp_path, connected=False)
 
     res = _client().post("/api/metadata/scan", json={"mode": "missing"})
 
-    assert res.status_code == 401
+    assert res.status_code == 202
 
 
 def test_a_scan_needs_a_library(monkeypatch, tmp_path):
@@ -156,3 +158,16 @@ def test_editing_an_unknown_file_is_a_404(monkeypatch, tmp_path):
     res = _client().post("/api/metadata/edit", json={"path": "nope.mp3", "fields": {}})
 
     assert res.status_code == 404
+
+
+def test_matches_for_files_not_in_the_current_library_arent_shown(monkeypatch, tmp_path):
+    store = _wire(monkeypatch, tmp_path)
+    entry = {"artist": "x", "title": "y", "version": "", "status": "suggested"}
+    store.put("Techno/Demo Unit - Pulse.mp3", entry)
+    store.put("Real/Bicep - Glue.mp3", entry)  # from another library folder
+
+    entries = _client().get("/api/metadata").json()["entries"]
+
+    assert set(entries) == {"Techno/Demo Unit - Pulse.mp3"}
+    # Kept, not deleted: switching back to that folder brings it back.
+    assert "Real/Bicep - Glue.mp3" in store.all()

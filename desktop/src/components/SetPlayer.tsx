@@ -19,6 +19,7 @@ import {
   useState,
 } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
+import { usePlayer } from "@/components/PlayerProvider";
 import { type SavedSet, setsApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +49,11 @@ type SetPlayer = {
   load: (set: SavedSet, opts?: { play?: boolean }) => void;
   /** Jump to `at` seconds and play. */
   seek: (at: number) => void;
+  /** Play a set from `at` seconds (loading it if need be), highlighting that
+   *  track's stretch on the bar's timeline (e.g. a wishlist track, for context). */
+  playAt: (set: SavedSet, at: number) => void;
+  /** The stretch highlighted on the timeline, if any. */
+  highlight: { from: number; to: number | null } | null;
   toggle: () => void;
   minimize: () => void;
   restore: () => void;
@@ -277,6 +283,12 @@ export function SetPlayerProvider({
     setStatus((s) => ({ ...s, playing: !s.playing }));
   }, [current, send, status.playing]);
 
+  const [highlight, setHighlight] = useState<{
+    setId: string;
+    from: number;
+    to: number | null;
+  } | null>(null);
+
   const load = useCallback((set: SavedSet, opts?: { play?: boolean }) => {
     setCurrent((cur) => {
       if (cur?.id === set.id) return cur;
@@ -337,6 +349,49 @@ export function SetPlayerProvider({
     if (current?.platform === "youtube") send(v > 0 ? "unMute" : "mute");
   }
 
+  // One player: only one bar at a time. Starting a library track closes the
+  // set (its spot is saved, so it resumes when reopened); a set starting to
+  // play closes the library track.
+  const audio = usePlayer();
+  const lastTrack = useRef(audio.current?.path);
+  useEffect(() => {
+    const path = audio.current?.path;
+    if (path && path !== lastTrack.current && current) {
+      setCurrent(null);
+      setMinimized(false);
+    }
+    lastTrack.current = path;
+  }, [audio.current, current]);
+  const wasPlaying = useRef(false);
+  useEffect(() => {
+    if (status.playing && !wasPlaying.current && audio.current) audio.close();
+    wasPlaying.current = status.playing;
+  }, [status.playing, audio]);
+
+  // Play a moment of a set: jump there if it's the set already playing, else
+  // load it to start there (not where it was left).
+  const playAt = useCallback(
+    (set: SavedSet, at: number) => {
+      const next = (set.tracklist ?? [])
+        .map((t) => t.at)
+        .filter((a): a is number => a !== null && a > at)
+        .sort((a, b) => a - b)[0];
+      setHighlight({ setId: set.id, from: at, to: next ?? null });
+      if (current?.id === set.id) {
+        seek(at);
+        return;
+      }
+      positions.current.set(set.id, at);
+      startAt.current = at;
+      autoplay.current = true;
+      setCurrent(set);
+      setMinimized(false);
+    },
+    [current, seek],
+  );
+  const shownHighlight =
+    highlight && highlight.setId === current?.id ? highlight : null;
+
   const trackIndex = trackAt(current, status.time);
   const tracks = current?.tracklist ?? [];
   const starts = tracks.map((t) => t.at).filter((a): a is number => a !== null);
@@ -355,6 +410,8 @@ export function SetPlayerProvider({
     barShown: showBar,
     load,
     seek,
+    playAt,
+    highlight: shownHighlight,
     toggle,
     minimize: () => setMinimized(true),
     restore: () => setMinimized(false),
@@ -475,6 +532,22 @@ export function SetPlayerProvider({
                   style={{ width: `${pct}%` }}
                 />
               </div>
+              {/* The track it was opened for (e.g. from the wishlist). */}
+              {shownHighlight && status.duration > 0 && (
+                <span
+                  className="pointer-events-none absolute top-1/2 h-3 -translate-y-1/2 rounded-sm bg-sky-400/40 ring-1 ring-sky-300/70"
+                  style={{
+                    left: `${(shownHighlight.from / status.duration) * 100}%`,
+                    width: `${
+                      (((shownHighlight.to ??
+                        Math.min(status.duration, shownHighlight.from + 240)) -
+                        shownHighlight.from) /
+                        status.duration) *
+                      100
+                    }%`,
+                  }}
+                />
+              )}
               {/* A tick where each track starts. */}
               {status.duration > 0 &&
                 starts.map((a) => (

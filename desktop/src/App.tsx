@@ -5,7 +5,16 @@ import { SetPlayerProvider } from "@/components/SetPlayer";
 import { Sidebar, type ViewId } from "@/components/Sidebar";
 import { TracklistsPanel } from "@/components/TracklistsPanel";
 import { SETS_CHANGED } from "@/components/SetPlayer";
-import { OPEN_1001, type TracklistsTarget, api, setsApi } from "@/lib/api";
+import { SoulseekFoundToast, SoulseekView } from "@/components/Soulseek";
+import { useSoulseekFinds } from "@/lib/useSoulseekFinds";
+import {
+  OPEN_1001,
+  OPEN_SOULSEEK,
+  type TracklistsTarget,
+  api,
+  setsApi,
+} from "@/lib/api";
+import { OPEN_SET } from "@/lib/openSet";
 import { useWishlistArrivals } from "@/lib/useWishlistArrivals";
 import { LibraryView } from "@/views/Library";
 import {
@@ -36,6 +45,7 @@ export default function App() {
   const [pending, setPending] = useState<StepId[]>([]);
   // Wished-for tracks that turned up in staging or the library.
   const arrivals = useWishlistArrivals();
+  const finds = useSoulseekFinds();
   // 1001Tracklists, shown over the main area when opened from anywhere.
   const [tracklistsOpen, setTracklistsOpen] = useState(false);
   // Where it was opened from: a set or the wishlist can import a tracklist.
@@ -48,6 +58,24 @@ export default function App() {
     };
     window.addEventListener(OPEN_1001, open);
     return () => window.removeEventListener(OPEN_1001, open);
+  }, []);
+  // The Soulseek page, at a search started from the wishlist.
+  const [soulseekSearch, setSoulseekSearch] = useState<string | null>(null);
+  useEffect(() => {
+    const open = (e: Event) => {
+      setSoulseekSearch((e as CustomEvent<string | null>).detail);
+      pushView("soulseek");
+    };
+    window.addEventListener(OPEN_SOULSEEK, open);
+    return () => window.removeEventListener(OPEN_SOULSEEK, open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Opening a saved set from elsewhere (a track's "Seen in sets").
+  useEffect(() => {
+    const go = () => pushView("sets");
+    window.addEventListener(OPEN_SET, go);
+    return () => window.removeEventListener(OPEN_SET, go);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // A tracklist imported for the wishlist: its paste panel opens with it.
   const [wishlistImport, setWishlistImport] = useState<{
@@ -109,7 +137,10 @@ export default function App() {
         const done = new Set(s.onboarding_completed ?? []);
         setPending(
           ONBOARDING_STEPS.filter(
-            (id) => !done.has(id) || (id === "library" && !s.library_path),
+            (id) =>
+              // Spotify sign-in is behind its feature flag (off for now).
+              !(id === "spotify" && !s.features?.spotify) &&
+              (!done.has(id) || (id === "library" && !s.library_path)),
           ),
         );
         if (!s.library_path) return pushView("library");
@@ -184,6 +215,12 @@ export default function App() {
             )}
             {view === "spotify" && <SpotifyView />}
             {view === "sets" && <SetsView />}
+            {view === "soulseek" && (
+              <SoulseekView
+                searchId={soulseekSearch}
+                onOpenSettings={() => pushView("settings")}
+              />
+            )}
             {view === "wishlist" && (
               <WishlistView
                 onReviewed={() => void arrivals.check()}
@@ -199,6 +236,14 @@ export default function App() {
               pushView("wishlist");
             }}
             onDismiss={arrivals.dismiss}
+          />
+          <SoulseekFoundToast
+            items={finds.fresh}
+            onOpen={() => {
+              finds.dismiss();
+              pushView("wishlist");
+            }}
+            onDismiss={finds.dismiss}
           />
         </div>
       </SetPlayerProvider>

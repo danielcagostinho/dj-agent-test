@@ -15,6 +15,9 @@ contextBridge.exposeInMainWorld("djAgent", {
   // the app where to draw it, drives its back/forward/reload, and hears its
   // title, address and loading state.
   open1001: (opts) => ipcRenderer.invoke("open-1001", opts ?? {}),
+  // Soulseek: the app's slskd, its own web app shown inside the window.
+  openSoulseek: (opts) => ipcRenderer.invoke("open-soulseek", opts ?? {}),
+  setSoulseekBounds: (b) => ipcRenderer.send("sk-bounds", b),
   setTracklistsBounds: (b) => ipcRenderer.send("tl-bounds", b),
   tracklistsNav: (action) => ipcRenderer.send("tl-nav", action),
   // The tracklist on the page being viewed, via the site's own export, onto
@@ -27,4 +30,8 @@ contextBridge.exposeInMainWorld("djAgent", {
   },
   // Text on the clipboard, when the user asks to paste a copied tracklist.
   readClipboard: () => ipcRenderer.invoke("read-clipboard"),
+  // Moves a staging file to the Trash (only inside the staging folder).
+  trashStagingFile: (path) => ipcRenderer.invoke("trash-staging-file", path),
+  // Moves a library file to the Trash (a duplicate copy; only inside the library).
+  trashLibraryFile: (path) => ipcRenderer.invoke("trash-library-file", path),
 });

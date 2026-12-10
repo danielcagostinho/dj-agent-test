@@ -1,3 +1,5 @@
+import { useFeatures } from "@/lib/useFeatures";
+import { ExperimentalSettings } from "@/components/Soulseek";
 import { ArrowRight, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ReportProblem } from "@/components/ReportProblem";
@@ -76,6 +78,7 @@ function SpotifySettings() {
 }
 
 export function SettingsView({ onDone }: { onDone?: () => void }) {
+  const { features } = useFeatures();
   const [library, setLibrary] = useState<string | null>(null);
   const [staging, setStaging] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
@@ -175,7 +178,8 @@ export function SettingsView({ onDone }: { onDone?: () => void }) {
             </span>
           </label>
         </div>
-        <SpotifySettings />
+        {features.spotify && <SpotifySettings />}
+        <ExperimentalSettings />
         {err && <p className="mt-4 text-sm text-red-300">{err}</p>}
       </div>
 

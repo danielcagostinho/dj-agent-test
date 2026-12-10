@@ -16,8 +16,14 @@ export class Arrivals {
 
   /** Record a fresh load of `folder`; returns how many tracks just arrived. */
   note(folder: Folder, paths: string[]): number {
-    const before = this.known.get(folder);
+    let before = this.known.get(folder);
     const now = new Set(paths);
+    // Nothing in common with last time: a different folder was chosen, so this
+    // is a fresh start, not a folder full of new tracks.
+    if (before?.size && now.size && !paths.some((p) => before!.has(p))) {
+      before = undefined;
+      this.fresh.set(folder, new Set());
+    }
     this.known.set(folder, now);
     const fresh = this.fresh.get(folder) ?? new Set<string>();
     this.fresh.set(folder, fresh);

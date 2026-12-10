@@ -1,7 +1,7 @@
+import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
 import { ArrowLeft, Disc3, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Cover, TrackRow, WishButton } from "@/components/SpotifyParts";
-import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import {
   type ArtistRef,
@@ -98,7 +98,7 @@ function BackButton({ onBack }: { onBack: () => void }) {
 function Loading() {
   return (
     <div className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" /> Loading from Spotify…
+      <Loader2 className="h-4 w-4 animate-spin" /> Loading…
     </div>
   );
 }
@@ -172,9 +172,9 @@ function Popular({
         <h2 className="text-2xl font-bold tracking-tight">Popular</h2>
         <span
           className="text-xs text-muted-foreground"
-          title="Spotify doesn't share its official top tracks with this app, so these are ordered by Spotify's search ranking."
+          title="The artist's most played tracks, from Deezer."
         >
-          ranked by Spotify search
+          Deezer’s top tracks
         </span>
       </div>
       {err && <p className="text-sm text-red-300">{err}</p>}
@@ -360,7 +360,8 @@ export function ArtistPage({
               size="sm"
               onClick={() => openInSpotify(data?.artist.uri, url)}
             >
-              <SpotifyIcon /> Open in Spotify
+              <ServiceIcon uri={data?.artist.uri} /> Open in{" "}
+              {SERVICE_NAME[serviceOf(data?.artist.uri)]}
             </Button>
           )}
         </div>
@@ -539,7 +540,8 @@ export function AlbumPage({
                   className="mt-4"
                   onClick={() => openInSpotify(album.uri, album.url)}
                 >
-                  <SpotifyIcon /> Open in Spotify
+                  <ServiceIcon uri={album.uri} /> Open in{" "}
+                  {SERVICE_NAME[serviceOf(album.uri)]}
                 </Button>
               )}
             </div>

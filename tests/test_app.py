@@ -28,6 +28,7 @@ def test_settings_status_reports_both_folders(tmp_path):
         "staging_path": str(stage),
         "history_enabled": False,
         "onboarding_completed": [],
+        "features": {},
     }
 
 

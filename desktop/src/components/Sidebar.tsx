@@ -7,15 +7,23 @@ import {
   Inbox,
   Library,
   Radio,
+  Search,
   Settings,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { api } from "@/lib/api";
+import { useFeatures } from "@/lib/useFeatures";
 import { cn } from "@/lib/utils";
 
 export type ViewId =
-  "spotify" | "sets" | "wishlist" | "library" | "staging" | "settings";
+  | "spotify"
+  | "sets"
+  | "wishlist"
+  | "soulseek"
+  | "library"
+  | "staging"
+  | "settings";
 
 type NavItem = {
   id: ViewId;
@@ -64,6 +72,28 @@ export function Sidebar({
   // One highlight behind the nav that slides to the selected item, rather
   // than each item drawing its own background.
   const aside = useRef<HTMLElement>(null);
+  // Soulseek (a feature flag) goes in Discover when it's on.
+  const { features } = useFeatures();
+  // Spotify (a feature flag, off for now): without it the page is Search.
+  const withSpotify = GROUPS.map((g) => ({
+    ...g,
+    items: g.items.map((it) =>
+      it.id === "spotify" && !features.spotify
+        ? { ...it, label: "Search", icon: Search }
+        : it,
+    ),
+  }));
+  const groups = withSpotify.map((g) =>
+    g.label === "Discover" && features.soulseek
+      ? {
+          ...g,
+          items: [
+            ...g.items,
+            { id: "soulseek" as const, label: "Soulseek", icon: Download },
+          ],
+        }
+      : g,
+  );
   const buttons = useRef(new Map<ViewId, HTMLButtonElement>());
   const [mark, setMark] = useState<{
     top: number;
@@ -192,7 +222,7 @@ export function Sidebar({
         </button>
       </div>
       <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-2">
-        {GROUPS.map((group) => (
+        {groups.map((group) => (
           <div key={group.label} className="flex flex-col gap-0.5">
             <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
               {group.label}

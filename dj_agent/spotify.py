@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from dj_agent.config import DEFAULT_CONFIG_PATH
-from dj_agent.library import _FEAT_RE, _PAREN_RE, _VERSION_KEYWORDS
+from dj_agent.library import _BARE_FEAT_RE, _FEAT_RE, _PAREN_RE, _VERSION_KEYWORDS
 from dj_agent.spotify_cache import SpotifyCache, ttl_for
 
 # The dj-agent-test app in the Spotify developer dashboard (Personal tier: the
@@ -286,7 +286,8 @@ def parse_title(name: str) -> tuple[str, str]:
             spans.append(g.span())
     for start, end in sorted(spans, reverse=True):
         title = title[:start] + title[end:]
-    return re.sub(r"\s+", " ", title).strip(), version
+    title = _BARE_FEAT_RE.sub("", re.sub(r"\s+", " ", title).strip())
+    return title.strip(), version
 
 
 # ---- API -------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+import { useFeatures } from "@/lib/useFeatures";
 import {
   ClipboardPaste,
   Crosshair,
@@ -28,6 +29,7 @@ import { TracklistImport } from "@/components/TracklistImport";
 import { ForYouView } from "@/views/ForYou";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import {
   type SavedSet,
@@ -37,6 +39,8 @@ import {
   readClipboard,
   setsApi,
 } from "@/lib/api";
+import { OPEN_SET, takePendingSet } from "@/lib/openSet";
+import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useSpotify } from "@/lib/useSpotify";
 import { cn } from "@/lib/utils";
 
@@ -132,6 +136,7 @@ function SetDetail({
   const [importing, setImporting] = useState(false);
   const [makingPlaylist, setMakingPlaylist] = useState(false);
   const sp = useSpotify();
+  const { features } = useFeatures();
   const [added, setAdded] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
   const tracks = set.tracklist ?? [];
@@ -204,6 +209,49 @@ function SetDetail({
     </Button>
   );
   const canSeek = !!set.embed;
+  function playFrom(at: number) {
+    if (player.current?.id !== set.id) player.load(set, { play: true });
+    // A just-loaded player needs a moment before it listens.
+    window.setTimeout(
+      () => player.seek(at),
+      player.current?.id === set.id ? 0 : 1500,
+    );
+  }
+  // Which tracks are already in the library or on the wishlist (by name; no
+  // Spotify calls). Refreshed when the library changes.
+  const [status, setStatus] = useState<
+    { owned: boolean; wished: boolean }[] | null
+  >(null);
+  const loadStatus = () => {
+    if (!tracks.length) return setStatus(null);
+    const req = preview
+      ? setsApi.tracklistStatus(tracks)
+      : setsApi.status(set.id);
+    req.then(setStatus).catch(() => setStatus(null));
+  };
+  useEffect(loadStatus, [set.id, set.tracklist_text]);
+  // "Remove from wishlist": every wish from this set, after confirming.
+  const [wishCount, setWishCount] = useState(0);
+  const [clearing, setClearing] = useState<"ask" | "busy" | null>(null);
+  const loadWishCount = () => {
+    if (preview) return setWishCount(0);
+    setsApi
+      .wishCount(set.id)
+      .then(setWishCount)
+      .catch(() => setWishCount(0));
+  };
+  useEffect(loadWishCount, [set.id, status]);
+  async function clearWishes() {
+    setClearing("busy");
+    try {
+      await setsApi.clearWishes(set.id);
+    } finally {
+      setClearing(null);
+      loadWishCount();
+      loadStatus();
+    }
+  }
+  useFolderChanges("library", loadStatus);
   // The tracklist scrolls in its own box; "Now playing" brings the track
   // playing now (by its timestamp) into view.
   const listRef = useRef<HTMLOListElement>(null);
@@ -353,19 +401,54 @@ function SetDetail({
               >
                 <ListPlus className="h-4 w-4" /> Add to wishlist
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!sp.connected}
-                onClick={() => setMakingPlaylist(true)}
-                title={
-                  sp.connected
-                    ? "Make a Spotify playlist of this set's tracks, in order"
-                    : "Connect Spotify (Settings) to make playlists"
-                }
-              >
-                <SpotifyIcon /> Make playlist
-              </Button>
+              {wishCount > 0 &&
+                (clearing === "ask" ? (
+                  <span className="flex items-center gap-1 text-xs">
+                    <span className="mr-1 text-muted-foreground">
+                      Remove {wishCount} {wishCount === 1 ? "track" : "tracks"}{" "}
+                      from your wishlist?
+                    </span>
+                    <Button
+                      size="sm"
+                      className="bg-red-600 text-white hover:bg-red-600/90"
+                      onClick={() => void clearWishes()}
+                    >
+                      Remove
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setClearing(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={clearing === "busy"}
+                    onClick={() => setClearing("ask")}
+                    title="Take every track from this set off your wishlist (tracks you already got stay)"
+                  >
+                    <X className="h-4 w-4" /> Remove from wishlist ({wishCount})
+                  </Button>
+                ))}
+              {features.spotify && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!sp.connected}
+                  onClick={() => setMakingPlaylist(true)}
+                  title={
+                    sp.connected
+                      ? "Make a Spotify playlist of this set's tracks, in order"
+                      : "Connect Spotify (Settings) to make playlists"
+                  }
+                >
+                  <SpotifyIcon /> Make playlist
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -413,6 +496,8 @@ function SetDetail({
               // one number and one timestamp for the moment, shown once.
               const prev = tracks[i - 1];
               const together = !!prev && prev.n === t.n && prev.at === t.at;
+              const seekable = t.at !== null && canSeek;
+              const st = status?.[i];
               const playingAt =
                 player.current?.id === set.id && player.trackIndex >= 0
                   ? tracks[player.trackIndex]
@@ -423,8 +508,12 @@ function SetDetail({
                 <li
                   key={`${t.n}-${i}`}
                   data-row={i}
+                  // The whole row plays from its moment.
+                  onClick={seekable ? () => playFrom(t.at!) : undefined}
+                  title={seekable ? "Play from here" : undefined}
                   className={cn(
                     "flex items-center gap-3 rounded-md px-2 text-sm",
+                    seekable && "cursor-pointer hover:bg-accent/40",
                     together ? "pb-1.5 pt-0" : "py-1.5",
                     playing && "bg-accent/60",
                     playing &&
@@ -441,22 +530,10 @@ function SetDetail({
                     <span className="w-[4.5rem] shrink-0 px-2 text-xs text-muted-foreground">
                       w/
                     </span>
-                  ) : t.at !== null && canSeek ? (
-                    <button
-                      onClick={() => {
-                        if (player.current?.id !== set.id)
-                          player.load(set, { play: true });
-                        // A just-loaded player needs a moment before it listens.
-                        window.setTimeout(
-                          () => player.seek(t.at!),
-                          player.current?.id === set.id ? 0 : 1500,
-                        );
-                      }}
-                      title="Play from here"
-                      className="-my-1 w-[4.5rem] shrink-0 rounded-md px-2 py-1 text-left text-xs tabular-nums text-sky-300 hover:bg-accent hover:text-sky-200"
-                    >
-                      {clock(t.at)}
-                    </button>
+                  ) : seekable ? (
+                    <span className="w-[4.5rem] shrink-0 px-2 text-xs tabular-nums text-sky-300">
+                      {clock(t.at!)}
+                    </span>
                   ) : (
                     <span className="w-[4.5rem] shrink-0 px-2 text-xs tabular-nums text-muted-foreground">
                       {t.at !== null ? clock(t.at) : ""}
@@ -472,13 +549,24 @@ function SetDetail({
                       </span>
                     )}
                   </span>
+                  {st?.owned && (
+                    <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                      In library
+                    </span>
+                  )}
+                  {!st?.owned && st?.wished && (
+                    <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                      On wishlist
+                    </span>
+                  )}
                   {t.id && (
                     <button
-                      onClick={() =>
-                        isTracklistsUrl(set.tracklist_url)
-                          ? open1001({ url: set.tracklist_url! })
-                          : open1001({ query: findQuery })
-                      }
+                      onClick={(e) => {
+                        e.stopPropagation(); // not the row's "play from here"
+                        if (isTracklistsUrl(set.tracklist_url))
+                          open1001({ url: set.tracklist_url! });
+                        else open1001({ query: findQuery });
+                      }}
                       title="Check 1001Tracklists: has this been identified?"
                       className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300 hover:bg-amber-500/25"
                     >
@@ -501,7 +589,10 @@ function SetDetail({
             url: set.tracklist_url ?? set.url,
           }}
           onClose={() => setImporting(false)}
-          onAdded={setAdded}
+          onAdded={(n) => {
+            setAdded(n);
+            loadStatus();
+          }}
         />
       )}
       {makingPlaylist && set.tracklist_text && (
@@ -533,6 +624,28 @@ export function SetsView() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // A set asked for from elsewhere (a track's "Seen in sets"): select it, and
+  // play from that moment.
+  useEffect(() => {
+    const take = () => {
+      const want = takePendingSet();
+      if (!want) return;
+      setSelected(want.id);
+      const set = sets?.find((x) => x.id === want.id);
+      if (set && want.at !== null) {
+        if (player.current?.id !== set.id) player.load(set, { play: true });
+        window.setTimeout(
+          () => player.seek(want.at!),
+          player.current?.id === set.id ? 0 : 1500,
+        );
+      }
+    };
+    if (sets) take();
+    window.addEventListener(OPEN_SET, take);
+    return () => window.removeEventListener(OPEN_SET, take);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sets]);
+
   useEffect(() => {
     const reload = () =>
       void setsApi
@@ -556,13 +669,22 @@ export function SetsView() {
   const [results, setResults] = useState<YouTubeResult[] | null>(null);
   // A For you suggestion opened without saving it.
   const [previewSet, setPreviewSet] = useState<SavedSet | null>(null);
-  async function openSuggestion(url: string) {
+  // Where to go back to from a set opened without saving it.
+  const [previewFrom, setPreviewFrom] = useState<string | null>(null);
+  // Open a set's page without saving it (a suggestion, a search result, a
+  // pasted link); `play` starts it too. Already saved: its own page.
+  async function openSuggestion(url: string, play = false) {
     setError(null);
     try {
       const { set, saved } = await setsApi.preview(url);
-      if (saved) return setSelected(saved);
-      setPreviewSet(set);
-      setSelected(PREVIEW);
+      if (saved) {
+        setSelected(saved);
+      } else {
+        setPreviewFrom(selected === PREVIEW ? previewFrom : selected);
+        setPreviewSet(set);
+        setSelected(PREVIEW);
+      }
+      if (play) player.load(set, { play: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -581,16 +703,8 @@ export function SetsView() {
   }
 
   // Listen first, save later: plays in the player bar without saving.
-  async function listen(url: string) {
-    setError(null);
-    try {
-      const { set, saved } = await setsApi.preview(url);
-      if (saved) setSelected(saved);
-      player.load(set, { play: true });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }
+  // Play: the set's page, playing, without saving it.
+  const listen = (url: string) => openSuggestion(url, true);
 
   async function search(q: string) {
     setAdding(true);
@@ -655,8 +769,21 @@ export function SetsView() {
       setError(String(e));
     }
   }
-  const favorites = sets?.filter((s) => s.favorite) ?? [];
-  const others = sets?.filter((s) => !s.favorite) ?? [];
+  // Filter: every word in the title, uploader, or an artist in its tracklist.
+  const [setFilter, setSetFilter] = useState("");
+  const words = setFilter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = sets?.filter(
+    (s) =>
+      !words.length ||
+      words.every((w) =>
+        [s.title, s.author ?? "", ...(s.tracklist ?? []).map((t) => t.artist)]
+          .join(" ")
+          .toLowerCase()
+          .includes(w),
+      ),
+  );
+  const favorites = matching?.filter((s) => s.favorite) ?? [];
+  const others = matching?.filter((s) => !s.favorite) ?? [];
 
   const setRow = (s: SavedSet) => (
     <li key={s.id} className="group relative">
@@ -867,7 +994,7 @@ export function SetsView() {
       {error && <p className="px-8 pb-2 text-sm text-red-300">{error}</p>}
 
       <div className="flex min-h-0 flex-1 gap-6 px-8">
-        <aside className="w-72 shrink-0 overflow-auto pb-6">
+        <aside className="-ml-1 w-[19.25rem] shrink-0 overflow-auto pb-6 pl-1 pr-3 pt-1">
           <button
             onClick={() => setSelected(FOR_YOU)}
             className={cn(
@@ -885,6 +1012,20 @@ export function SetsView() {
               </span>
             </span>
           </button>
+          {!!sets?.length && (
+            <SearchInput
+              value={setFilter}
+              onChange={setSetFilter}
+              placeholder="Filter sets or artists"
+              size="sm"
+              className="mb-2"
+            />
+          )}
+          {words.length > 0 && matching?.length === 0 && (
+            <p className="px-2 py-3 text-xs text-muted-foreground">
+              No saved sets match.
+            </p>
+          )}
           {sets === null && !error && <ListSkeleton rows={5} />}
           {sets?.length === 0 && (
             <div className="flex flex-col items-center gap-2 pt-16 text-center text-sm text-muted-foreground">
@@ -911,10 +1052,10 @@ export function SetsView() {
           {selected === PREVIEW && previewSet ? (
             <div className="flex min-h-0 flex-1 flex-col">
               <button
-                onClick={() => setSelected(FOR_YOU)}
+                onClick={() => setSelected(previewFrom)}
                 className="mb-2 flex items-center gap-1 self-start rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
               >
-                ← For you
+                ← Back{previewFrom === FOR_YOU ? " to For you" : ""}
               </button>
               <SetDetail
                 key={previewSet.id}

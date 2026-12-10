@@ -1,0 +1,153 @@
+"""Approving a staging download, the full dj-agent app's way.
+
+The user checks (and edits) a download's details in Staging, then Approves:
+the file is quality-checked, a backup copy is kept, the details are written
+into its tags (artist, title with version, genre, album, year, cover), it's
+renamed "Artist - Title (Version).ext" and moved into the library. A file that
+fails the quality check is left in staging, untouched. Nothing in the library is
+overwritten (a taken name gets " (2)").
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+
+from dj_agent.importer import _drop_track_number, _free, _inside, tidy_name
+from dj_agent.library import AUDIO_EXTENSIONS, _parse_filename
+from dj_agent.spotify import parse_title
+from dj_agent.tagging import embed_cover, prune_backups, read_full_tags, write_tags
+
+# Promo junk download sites add to names: [FREE DOWNLOAD], (Free DL), [OUT NOW]…
+_PROMO = re.compile(
+    r"\s*[\[(](?:free\s*(?:download|dl)|out\s*now|premiere|exclusive|buy\s*=\s*free)[^\])]*[\])]",
+    re.IGNORECASE,
+)
+
+
+class Rejected(Exception):
+    """The file failed the quality check (it stays in staging)."""
+
+
+def _clean(text: str) -> str:
+    return re.sub(r"\s+", " ", _PROMO.sub("", text or "")).strip()
+
+
+def suggestion(path: str) -> dict:
+    """The editable details for a download: its tags if it has them, else its
+    name, with promo junk and a leading track number taken off and the version
+    split out of the title."""
+    tags = read_full_tags(path)
+    if tags.get("artist") and tags.get("title"):
+        artist, raw_title = tags["artist"], tags["title"]
+    else:
+        parsed = _parse_filename(_drop_track_number(_clean(Path(path).stem), set()))
+        artist = tags.get("artist") or parsed.artist
+        raw_title = tags.get("title") or (
+            f"{parsed.title} ({parsed.version})" if parsed.version else parsed.title
+        )
+    title, version = parse_title(_clean(raw_title))
+    return {
+        "artist": _clean(artist),
+        "title": title,
+        "version": version or "",
+        "genre": tags.get("genre", ""),
+    }
+
+
+def approve(
+    path: str,
+    *,
+    staging: str | Path,
+    library: str | Path,
+    backups: str | Path,
+    artist: str,
+    title: str,
+    version: str = "",
+    genre: str = "",
+    album: str = "",
+    year: str = "",
+    cover: bytes | None = None,
+    cover_mime: str = "image/jpeg",
+    folder: str = "",
+    gate: Callable[[str], tuple[bool, str]],
+) -> Path:
+    """Tag, rename and move one staging file into the library (`folder` inside
+    it). Returns where it went."""
+    src, staging, library = Path(path), Path(staging), Path(library)
+    if not (_inside(src, staging) and src.is_file() and src.suffix.lower() in AUDIO_EXTENSIONS):
+        raise ValueError("not an audio file in your staging folder")
+    dest_dir = library / folder
+    if not _inside(dest_dir, library):
+        raise ValueError("the destination must be inside your library")
+    if not artist.strip() or not title.strip():
+        raise ValueError("an artist and a title are needed")
+    ok, reason = gate(str(src))
+    if not ok:
+        raise Rejected(reason)
+
+    backups = Path(backups)
+    backups.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, _free(backups / src.name))  # untouched copy first
+
+    full_title = f"{title.strip()} ({version.strip()})" if version.strip() else title.strip()
+    writes = {"artist": artist.strip(), "title": full_title}
+    for key, value in (("genre", genre), ("album", album), ("date", year)):
+        if value and value.strip():
+            writes[key] = value.strip()
+    write_tags(str(src), writes)
+    if cover:
+        embed_cover(str(src), cover, cover_mime)
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = _free(dest_dir / tidy_name(artist.strip(), title.strip(), version.strip(), src.suffix))
+    shutil.move(str(src), dest)
+    prune_backups(backups)
+    return dest
+
+
+_LOSSLESS = {"flac", "wav", "aiff", "aif", "alac"}
+_REMIXER = re.compile(
+    r"^(.+?)\s+(?:extended\s+)?(?:remix|edit|rework|bootleg|flip|vip|dub)\b", re.IGNORECASE
+)
+
+
+def _credit(f: dict) -> str:
+    """Everyone a download credits: its artist, the artist in its file name
+    (tags sometimes credit only the remixer), and the remixer of its version."""
+    names = [f.get("artist") or "", f.get("name_artist") or ""]
+    if m := _REMIXER.match(f.get("version") or ""):
+        names.append(m.group(1))
+    return ", ".join(n for n in names if n)
+
+
+def duplicate_groups(rows: list[dict], quality: dict[str, dict] | None = None) -> list[list[dict]]:
+    """Downloads that are the same song: same title and version (ignoring case
+    and punctuation) with a credited artist in common. Each group is best first:
+    genuine lossless, then bigger; a copy the quality check found to be fake
+    lossless comes last. Rows need path, format, size_mb, artist, title, version."""
+    from dj_agent.match import _version, normalize, same_artists
+
+    quality = quality or {}
+    by_song: dict[tuple[str, str], list[dict]] = {}
+    for r in rows:
+        if r.get("title"):
+            by_song.setdefault((normalize(r["title"]), _version(r.get("version"))), []).append(r)
+    groups: list[list[dict]] = []
+    for files in by_song.values():
+        clusters: list[list[dict]] = []
+        for f in files:
+            joined = [c for c in clusters if any(same_artists(_credit(f), _credit(g)) for g in c)]
+            clusters = [c for c in clusters if c not in joined] + [
+                [f] + [g for c in joined for g in c]
+            ]
+        groups += [c for c in clusters if len(c) > 1]
+
+    def rank(f: dict) -> tuple:
+        lossless = f["format"].lower() in _LOSSLESS
+        fake = lossless and bool(quality.get(f["path"], {}).get("suspect"))
+        return (fake, not lossless, -(f.get("size_mb") or 0))
+
+    return [sorted(g, key=rank) for g in groups]

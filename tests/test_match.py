@@ -56,4 +56,16 @@ def test_find_returns_the_matching_rows_themselves():
         {"artist": "Bicep", "title": "Glue", "version": "Extended Mix", "path": "/m/b.mp3"},
     ]
     found = LibraryIndex(rows).find(_sp(["Bicep"], "Glue", "Original Mix"))
-    assert [r["path"] for r in found] == ["/m/a.mp3"]
+    # The exact cut first; the extended one covers it too.
+    assert [r["path"] for r in found] == ["/m/a.mp3", "/m/b.mp3"]
+    remix = LibraryIndex(rows).find(_sp(["Bicep"], "Glue", "Four Tet Remix"))
+    assert remix == []
+
+
+def test_an_extended_version_counts_as_having_the_shorter_cut():
+    # For a DJ the extended cut is the one to have: owning it covers the plain
+    # one (not the other way round, as above).
+    assert _lib(("Bicep", "Glue", "Extended Mix")).owns(_sp(["Bicep"], "Glue"))
+    idx = _lib(("Tiga", "Party Time", "AYYBO Extended Remix"))
+    assert idx.owns(_sp(["Tiga"], "Party Time", "AYYBO Remix"))
+    assert not idx.owns(_sp(["Tiga"], "Party Time", "Radio Edit"))

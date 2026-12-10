@@ -309,7 +309,7 @@ def test_the_api_reads_a_pasted_tracklist(monkeypatch, tmp_path):
 def test_the_api_matches_one_tracklist_line_on_spotify(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     fake = FakeSearch([_track(), _track(uri="spotify:track:2", version="Extended Mix")])
-    monkeypatch.setattr(server, "public_client", lambda: fake)
+    monkeypatch.setattr(server, "catalogue", fake)
     monkeypatch.setattr(server, "load_config", lambda: Config())
 
     res = client.post(
@@ -322,12 +322,27 @@ def test_the_api_matches_one_tracklist_line_on_spotify(monkeypatch, tmp_path):
     assert (res["owned"], res["wished"]) == (False, False)
 
 
+def test_lines_for_a_spotify_playlist_are_matched_on_spotify(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    spotify = FakeSearch([_track(uri="spotify:track:9")])
+    monkeypatch.setattr(server, "public_client", lambda: spotify)
+    monkeypatch.setattr(server, "catalogue", FakeSearch([]))
+    monkeypatch.setattr(server, "load_config", lambda: Config())
+
+    res = client.post(
+        "/api/wishlist/tracklist/match",
+        json={"artist": "Bicep", "title": "Glue", "service": "spotify"},
+    ).json()
+
+    assert res["match"]["uri"] == "spotify:track:9"
+
+
 def test_a_tracklist_line_already_owned_or_wished_says_so(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     lib = tmp_path / "lib"
     lib.mkdir()
     (lib / "Bicep - Glue.mp3").write_bytes(b"x")
-    monkeypatch.setattr(server, "public_client", lambda: FakeSearch([_track()]))
+    monkeypatch.setattr(server, "catalogue", FakeSearch([_track()]))
     monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
     client.post("/api/wishlist", json={"track": _track()})
 
@@ -346,7 +361,7 @@ def test_a_long_spotify_wait_is_passed_to_the_window_not_slept(monkeypatch, tmp_
             raise RateLimited(30)
 
     client = _client(monkeypatch, tmp_path)
-    monkeypatch.setattr(server, "public_client", lambda: Busy())
+    monkeypatch.setattr(server, "catalogue", Busy())
     res = client.post("/api/wishlist/tracklist/match", json={"artist": "Bicep", "title": "Glue"})
     assert res.status_code == 429
     assert res.headers["Retry-After"] == "30"
@@ -446,7 +461,7 @@ def test_a_line_written_title_first_is_tried_the_other_way_round(monkeypatch, tm
             return [_track(title="Allenora", artists=("YTIGAF",))] if "YTIGAF" in q else []
 
     fake = Search()
-    monkeypatch.setattr(server, "public_client", lambda: fake)
+    monkeypatch.setattr(server, "catalogue", fake)
     monkeypatch.setattr(server, "load_config", lambda: Config())
 
     res = client.post(
@@ -455,3 +470,272 @@ def test_a_line_written_title_first_is_tried_the_other_way_round(monkeypatch, tm
 
     assert res["match"]["title"] == "Allenora"
     assert res["swapped"] is True
+
+
+# --- tracks not on Spotify, added as written ---------------------------------
+
+
+def _line(artist, title, version="", n=1):
+    return {
+        "artist": artist,
+        "title": title,
+        "version": version,
+        "line": f"{artist} - {title}",
+        "n": n,
+    }
+
+
+def test_a_track_not_on_spotify_can_be_wished_for_as_written(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+
+    added = store.add_unmatched(
+        [_line("Odd Mob", "Never Alone"), _line("Odd Mob", "Never Alone")],
+        source={"tracklist": "Set"},
+        now=T0,
+    )
+
+    assert added == 1
+    item = store.all()[0]
+    assert item["kind"] == "manual"
+    assert (item["artist"], item["title"]) == ("Odd Mob", "Never Alone")
+    assert item["uri"].startswith("manual:")
+    # The same cut later found on Spotify counts as already wished for.
+    assert store.wished(_track(title="Never Alone", artists=("Odd Mob",))) is True
+
+
+def test_a_track_not_on_spotify_still_arrives_when_its_file_turns_up(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add_unmatched([_line("Odd Mob", "Never Alone")], source={})
+
+    arrived = store.check([_file("staging", "Odd Mob", "Never Alone")])
+
+    assert [i["title"] for i in arrived] == ["Never Alone"]
+
+
+def test_the_api_adds_tracks_not_on_spotify(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    res = client.post(
+        "/api/wishlist/bulk",
+        json={"unmatched": [_line("Odd Mob", "Never Alone")], "source": {"tracklist": "Set"}},
+    )
+    assert res.json() == {"added": 1}
+    bad = client.post("/api/wishlist/bulk", json={"unmatched": [{"artist": "", "title": ""}]})
+    assert bad.status_code == 400
+
+
+# --- a remix Spotify only has the original of ---------------------------------
+
+
+def test_a_remix_is_wished_for_with_the_originals_details(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    original = _track(uri="spotify:track:orig", title="Party Time", artists=("Tiga", "Chris Lake"))
+
+    added = store.add_remixes([{"track": original, "version": "AYYBO Remix"}], source={}, now=T0)
+
+    assert added == 1
+    item = store.all()[0]
+    assert item["kind"] == "remix"
+    assert (item["title"], item["version"]) == ("Party Time", "AYYBO Remix")
+    assert (item["image"], item["album"]) == (original["image"], original["album"])
+    assert item["original_uri"] == "spotify:track:orig"
+    assert item["uri"] != "spotify:track:orig"
+    # The original itself isn't wished for; the remix is.
+    assert store.wished(original) is False
+    assert (
+        store.wished(
+            _track(
+                uri="spotify:track:x", title="Party Time", version="AYYBO Remix", artists=("Tiga",)
+            )
+        )
+        is True
+    )
+
+
+def test_the_remix_arrives_not_the_original(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add_remixes(
+        [{"track": _track(title="Party Time", artists=("Tiga",)), "version": "AYYBO Remix"}],
+        source={},
+    )
+
+    assert store.check([_file("staging", "Tiga", "Party Time")]) == []
+    arrived = store.check([_file("staging", "Tiga", "Party Time", "AYYBO Extended Remix")])
+    assert [i["version"] for i in arrived] == ["AYYBO Remix"]
+
+
+def test_the_api_adds_remixes(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    res = client.post(
+        "/api/wishlist/bulk",
+        json={"remixes": [{"track": _track(), "version": "Four Tet Remix"}], "source": {}},
+    )
+    assert res.json() == {"added": 1}
+    bad = client.post("/api/wishlist/bulk", json={"remixes": [{"track": _track(), "version": ""}]})
+    assert bad.status_code == 400
+
+
+def test_an_original_only_line_is_checked_as_the_remix(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "Bicep - Glue.mp3").write_bytes(b"x")  # the original, not the remix
+    monkeypatch.setattr(server, "catalogue", FakeSearch([_track()]))
+    monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
+
+    res = client.post(
+        "/api/wishlist/tracklist/match",
+        json={"artist": "Bicep", "title": "Glue", "version": "Four Tet Remix"},
+    ).json()
+
+    assert res["kind"] == "original"
+    assert res["owned"] is False  # owning the original isn't owning the remix
+
+
+def test_a_track_added_as_written_isnt_a_duplicate_of_an_existing_wish(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(
+        _track(title="In the End", version="Roy Knox Remix", artists=("Dabin", "Said the Sky"))
+    )
+
+    added = store.add_unmatched(
+        [_line("Dabin, Said the Sky, Clara Mae", "In the End", "Roy Knox Remix")], source={}
+    )
+
+    assert added == 0
+    assert len(store.all()) == 1
+
+
+def test_duplicate_wishes_for_the_same_song_are_merged(tmp_path):
+    import json
+
+    path = tmp_path / "w.json"
+    # Two wishes for one song, saved by an older version: one as written,
+    # one from Spotify, credited differently.
+    manual = {
+        **_line("ILLENIUM & Dabin ft. Bastille", "Feel Alive"),
+        "kind": "manual",
+        "uri": "manual:1",
+        "artists": ["ILLENIUM & Dabin ft. Bastille"],
+        "added_at": T0,
+        "source": {"tracklist": "Set"},
+    }
+    spotify = {
+        **_track(
+            uri="spotify:track:fa", title="Feel Alive", artists=("ILLENIUM", "Bastille", "Dabin")
+        ),
+        "added_at": T0 + 5,
+        "source": {},
+    }
+    path.write_text(json.dumps({"items": [manual, spotify]}))
+
+    items = WishlistStore(path).all()
+
+    assert len(items) == 1
+    kept = items[0]
+    assert kept["uri"] == "spotify:track:fa"  # the Spotify one: cover, link
+    assert kept["added_at"] == T0  # the earliest
+    assert len(WishlistStore(path).all()) == 1  # saved merged
+
+
+def test_a_wish_added_as_written_is_matched_by_any_credited_artist(tmp_path):
+    store = WishlistStore(tmp_path / "wishlist.json")
+    store.add_unmatched(
+        [
+            {
+                "artist": "Max Styler & Kuuda & Joseph Capriati",
+                "title": "Love Forever",
+                "version": "Joseph Capriati Remix",
+            }
+        ]
+    )
+
+    found = {
+        "uri": "deezer:track:4417905121",
+        "artist": "Max Styler",
+        "artists": ["Max Styler"],
+        "title": "Love Forever",
+        "version": "Joseph Capriati Remix",
+    }
+    assert store.wished(found) is True
+    assert store.add_many([found]) == 0  # not added twice
+    assert store.wished({**found, "uri": "deezer:track:2", "version": "Extended Mix"}) is False
+
+
+def test_a_wish_from_a_saved_sets_tracklist_links_back_to_when_it_plays(monkeypatch, tmp_path):
+    from dj_agent.sets import SetsStore
+
+    client = _client(monkeypatch, tmp_path)
+    store = SetsStore(tmp_path / "sets.json")
+    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(server, "load_config", lambda: Config())
+    s, _ = store.add(
+        {"url": "https://www.youtube.com/watch?v=abc", "platform": "youtube", "key": "abc"},
+        {"title": "John Summit - Experts Only"},
+    )
+    store.set_tracklist(
+        s["id"], text="0:00 Bicep - Glue\n12:34 Dixon, Trikk - MAD NESS\n20:00 ID - ID", url=None
+    )
+    server.wishlist.add_many(
+        [_track(uri="spotify:track:mad", artists=("Dixon",), title="MAD NESS")],
+        source={"tracklist": "John Summit - Experts Only"},
+    )
+    server.wishlist.add({**_track(uri="spotify:track:other", title="Elsewhere")})
+
+    items = {i["uri"]: i for i in client.get("/api/wishlist").json()["items"]}
+
+    assert items["spotify:track:mad"]["from_set"] == {
+        "id": s["id"],
+        "title": "John Summit - Experts Only",
+        "at": 754,
+    }
+    assert "from_set" not in items["spotify:track:other"]
+
+
+def test_a_sets_wishes_can_be_cleared_from_the_wishlist(monkeypatch, tmp_path):
+    from dj_agent.sets import SetsStore
+
+    client = _client(monkeypatch, tmp_path)
+    store = SetsStore(tmp_path / "sets.json")
+    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(server, "load_config", lambda: Config())
+    s, _ = store.add(
+        {"url": "https://www.youtube.com/watch?v=abc", "platform": "youtube", "key": "abc"},
+        {"title": "Experts Only"},
+    )
+    store.set_tracklist(s["id"], text="0:00 Bicep - Glue\n1:00 Four Tet - Baby", url=None)
+    server.wishlist.add_many(
+        [
+            _track(uri="spotify:track:glue"),
+            _track(uri="spotify:track:baby", title="Baby", artists=("Four Tet",)),
+        ],
+        source={"tracklist": "Experts Only"},
+    )
+    server.wishlist.add(_track(uri="spotify:track:keep", title="Elsewhere"))
+
+    assert client.get(f"/api/sets/{s['id']}/wishes").json() == {"count": 2}
+    res = client.delete(f"/api/sets/{s['id']}/wishes")
+
+    assert res.json() == {"removed": 2}
+    assert [i["uri"] for i in server.wishlist.all()] == ["spotify:track:keep"]
+
+
+def test_tracks_found_on_deezer_can_be_wished_for(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    deezer = {
+        **_track(uri="deezer:track:4425850641", title="Dimma (Rush)"),
+        "url": "https://www.deezer.com/track/4425850641",
+    }
+
+    assert client.post("/api/wishlist", json={"track": deezer}).status_code == 201
+    res = client.post(
+        "/api/wishlist/bulk",
+        json={
+            "tracks": [{**deezer, "uri": "deezer:track:2", "title": "Other"}],
+            "source": {"tracklist": "X"},
+        },
+    )
+    assert res.status_code == 200
+    assert (
+        client.post("/api/wishlist", json={"track": {**deezer, "uri": "file:///x"}}).status_code
+        == 400
+    )

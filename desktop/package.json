@@ -12,7 +12,9 @@
     "build": "vite build",
     "start": "electron .",
     "test": "node --test 'test/*.test.ts'",
-    "package": "vite build && electron-builder --publish never"
+    "package": "vite build && electron-builder --publish never",
+    "fetch:slskd": "node scripts/fetch-slskd.mjs",
+    "prepackage": "node scripts/fetch-slskd.mjs"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
@@ -55,6 +57,14 @@
       {
         "from": "../packaging/dist/dj-agent-api",
         "to": "sidecar"
+      },
+      {
+        "from": "vendor/slskd/current",
+        "to": "slskd",
+        "filter": [
+          "**/*",
+          "!.version"
+        ]
       }
     ],
     "mac": {

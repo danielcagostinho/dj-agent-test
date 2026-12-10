@@ -1,7 +1,10 @@
 import {
+  AudioWaveform,
   ChevronDown,
   ChevronUp,
   Disc3,
+  FolderInput,
+  Loader2,
   Pause,
   Play,
   RefreshCw,
@@ -19,11 +22,20 @@ import {
   useMetadata,
 } from "@/components/Metadata";
 import { usePlayer } from "@/components/PlayerProvider";
+import { Duplicates } from "@/components/Duplicates";
+import { ImportDialog } from "@/components/ImportDialog";
+import { TrackDetails } from "@/components/TrackDetails";
+import { QualityBadge, QualityDialog, useQuality } from "@/components/Quality";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { type LibraryResponse, type LibraryRow, api } from "@/lib/api";
+import {
+  type LibraryResponse,
+  type LibraryRow,
+  api,
+  libraryApi,
+} from "@/lib/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useSpotify } from "@/lib/useSpotify";
 import { cn } from "@/lib/utils";
@@ -40,6 +52,7 @@ const COLUMNS: { label: string; key: SortKey | null }[] = [
   { label: "Year", key: "year" },
   { label: "Fmt", key: "format" },
   { label: "MB", key: "size_mb" },
+  { label: "Quality", key: null }, // spectral-cutoff check
   { label: "Spotify", key: null }, // metadata status
 ];
 
@@ -127,7 +140,9 @@ export function LibraryView({
   const md = useMetadata();
   const arrived = useArrived("library");
   const sp = useSpotify();
-  const [mode, setMode] = useState<"tracks" | "review">("tracks");
+  const [mode, setMode] = useState<"tracks" | "review" | "duplicates">(
+    "tracks",
+  );
   // Spotify's data for a row, once the user has confirmed the match: fills in
   // album / year where the file's own tags are empty.
   const synced = (r: LibraryRow) => {
@@ -146,6 +161,23 @@ export function LibraryView({
       : "";
   };
   const [editing, setEditing] = useState<string | null>(null);
+  const quality = useQuality();
+  // Files with a copy elsewhere in the library (same cut): tagged in the list.
+  const [dupPaths, setDupPaths] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!data?.configured) return;
+    libraryApi
+      .duplicates()
+      .then((d) =>
+        setDupPaths(
+          new Set(d.groups.flatMap((g) => g.files.map((f) => f.path))),
+        ),
+      )
+      .catch(() => {});
+  }, [data]);
+  const [details, setDetails] = useState<LibraryRow | null>(null);
+  const [importFrom, setImportFrom] = useState<string | null>(null);
+  const [checking, setChecking] = useState<LibraryRow | null>(null);
 
   // `quiet` reloads (the folder changed on its own) keep the list on screen.
   async function load(quiet = false) {
@@ -219,6 +251,42 @@ export function LibraryView({
           {data?.configured && (
             <MetadataScanButtons md={md} connected={sp.connected} />
           )}
+          {data?.configured && window.djAgent?.pickFolder && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                const folder = await window.djAgent?.pickFolder?.();
+                if (folder) setImportFrom(folder);
+              }}
+              title="Copy songs from another folder into your library"
+            >
+              <FolderInput className="h-4 w-4" /> Import…
+            </Button>
+          )}
+          {data?.configured && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void (quality.progress.running
+                  ? quality.stop()
+                  : quality.scan())
+              }
+              title="Check every file's real quality from its spectrum (lossless? 320? a transcode?)"
+            >
+              {quality.progress.running ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Checking{" "}
+                  {quality.progress.done}/{quality.progress.total} · Stop
+                </>
+              ) : (
+                <>
+                  <AudioWaveform className="h-4 w-4" /> Check quality
+                </>
+              )}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -238,7 +306,7 @@ export function LibraryView({
 
       <div className="flex flex-wrap items-center gap-2 px-8 py-4">
         <div className="mr-2 flex rounded-md border border-border p-0.5">
-          {(["tracks", "review"] as const).map((m) => (
+          {(["tracks", "review", "duplicates"] as const).map((m) => (
             <button
               key={m}
               onClick={() => setMode(m)}
@@ -249,7 +317,11 @@ export function LibraryView({
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {m === "tracks" ? "Tracks" : "Review metadata"}
+              {m === "tracks"
+                ? "Tracks"
+                : m === "review"
+                  ? "Review metadata"
+                  : "Duplicates"}
               {m === "review" && md.counts.suggested > 0 && (
                 <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 text-xs text-amber-300">
                   {md.counts.suggested}
@@ -295,6 +367,25 @@ export function LibraryView({
         {mode === "review" && !error && !loading && data?.configured && (
           <MetadataReview md={md} />
         )}
+        {mode === "duplicates" && !error && !loading && data?.configured && (
+          <Duplicates
+            qualityReports={quality.reports}
+            onCheck={(path, file) =>
+              setChecking(
+                data.rows.find((r) => r.path === path) ?? {
+                  artist: "",
+                  title: file,
+                  version: "",
+                  format: "",
+                  size_mb: null,
+                  folder: "",
+                  file,
+                  path,
+                },
+              )
+            }
+          />
+        )}
         {mode === "tracks" && !error && !loading && data?.configured && (
           <table className="min-w-full border-separate border-spacing-0 whitespace-nowrap text-sm">
             <thead className="sticky top-0 z-10">
@@ -328,8 +419,13 @@ export function LibraryView({
                 return (
                   <tr
                     key={r.path}
+                    // A click on the row (not one of its buttons): its details.
+                    onClick={(e) => {
+                      if (!(e.target as HTMLElement).closest("button"))
+                        setDetails(r);
+                    }}
                     className={cn(
-                      "group hover:bg-accent/40",
+                      "group cursor-pointer hover:bg-accent/40",
                       active && "bg-primary/5",
                     )}
                   >
@@ -359,7 +455,7 @@ export function LibraryView({
                     <td className="max-w-[12rem] truncate border-b border-border/60 px-3 py-2">
                       {r.artist}
                     </td>
-                    <td className="max-w-[18rem] truncate border-b border-border/60 px-3 py-2">
+                    <td className="max-w-[16rem] truncate border-b border-border/60 px-3 py-2">
                       <span className="font-medium">{r.title}</span>
                       {r.version && (
                         <span className="text-muted-foreground">
@@ -368,8 +464,17 @@ export function LibraryView({
                         </span>
                       )}
                       {isNew(r) && <NewTag />}
+                      {dupPaths.has(r.path) && (
+                        <button
+                          onClick={() => setMode("duplicates")}
+                          title="This track is in your library more than once: see Duplicates"
+                          className="ml-2 inline-block rounded bg-amber-500/15 px-1.5 py-px align-middle text-[10px] font-medium text-amber-300 hover:bg-amber-500/25"
+                        >
+                          Duplicate
+                        </button>
+                      )}
                     </td>
-                    <td className="max-w-[12rem] truncate border-b border-border/60 px-3 py-2 text-muted-foreground">
+                    <td className="max-w-[9rem] truncate border-b border-border/60 px-3 py-2 text-muted-foreground">
                       {edits(r)?.album || r.album || synced(r)?.album}
                     </td>
                     <td
@@ -390,6 +495,22 @@ export function LibraryView({
                     </td>
                     <td className="border-b border-border/60 px-3 py-2 tabular-nums text-muted-foreground">
                       {r.size_mb ?? "—"}
+                    </td>
+                    <td className="border-b border-border/60 px-3 py-2">
+                      {quality.reports[r.path] ? (
+                        <QualityBadge
+                          report={quality.reports[r.path]}
+                          onClick={() => setChecking(r)}
+                        />
+                      ) : (
+                        <button
+                          onClick={() => setChecking(r)}
+                          title="Check this file's real quality (spectrogram)"
+                          className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          Check
+                        </button>
+                      )}
                     </td>
                     <td className="border-b border-border/60 px-3 py-2">
                       <MetadataMark
@@ -413,6 +534,48 @@ export function LibraryView({
             </div>
           )}
       </div>
+      {importFrom && (
+        <ImportDialog
+          source={importFrom}
+          onClose={() => setImportFrom(null)}
+          onDone={() => void load(true)}
+        />
+      )}
+      {details && (
+        <TrackDetails
+          row={details}
+          extra={{
+            album:
+              edits(details)?.album ||
+              details.album ||
+              synced(details)?.album ||
+              undefined,
+            year:
+              (
+                edits(details)?.release_date ||
+                details.year ||
+                synced(details)?.release_date
+              )?.slice(0, 4) || undefined,
+            genre: genre(details) || undefined,
+            label: edits(details)?.label || synced(details)?.label || undefined,
+          }}
+          quality={quality.reports[details.path]}
+          playing={current?.path === details.path && isPlaying}
+          onPlay={() =>
+            current?.path === details.path ? toggle() : play(details, rows)
+          }
+          onCheckQuality={() => setChecking(details)}
+          onClose={() => setDetails(null)}
+        />
+      )}
+      {checking && (
+        <QualityDialog
+          path={checking.path}
+          name={checking.file}
+          onClose={() => setChecking(null)}
+          onChecked={(rep) => quality.remember(checking.path, rep)}
+        />
+      )}
       {editing && md.entries?.[editing] && (
         <MetadataDialog
           path={editing}

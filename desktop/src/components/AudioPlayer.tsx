@@ -27,6 +27,7 @@ function fmt(sec: number) {
 
 export interface PlayerHandle {
   toggle: () => void;
+  pause: () => void;
 }
 
 type WaveData = { low: number[]; mid: number[]; high: number[] };
@@ -87,6 +88,7 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
           const a = audio.current;
           if (a) a.paused ? a.play() : a.pause();
         },
+        pause: () => audio.current?.pause(),
       }),
       [],
     );

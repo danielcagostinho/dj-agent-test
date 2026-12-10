@@ -1,3 +1,4 @@
+import { useEscape } from "@/lib/useEscape";
 import { createPortal } from "react-dom";
 import {
   ArrowLeftRight,
@@ -20,6 +21,7 @@ import {
   type TracklistLine,
   type TracklistMatch,
   spotify,
+  setsApi,
   spotifyLimitText,
   wishlistApi,
 } from "@/lib/api";
@@ -30,6 +32,8 @@ type Row = {
   state: "waiting" | "searching" | "done" | "failed";
   result?: TracklistMatch;
   picked: boolean;
+  /** For a line Spotify couldn't check: owned / wished for, by name. */
+  local?: { owned: boolean; wished: boolean };
 };
 
 const AT_ONCE = 4; // lines looked up together (answers are cached a day)
@@ -37,7 +41,8 @@ const BUSY_WAIT_MS = 10_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Paste a DJ set's tracklist, see each track matched on Spotify, and add the
+/** Paste a DJ set's tracklist, see each track matched (on Deezer; on Spotify
+ *  for a Spotify playlist), and add the
  *  ones you want to the wishlist in one go. */
 export function TracklistImport({
   onClose,
@@ -53,10 +58,13 @@ export function TracklistImport({
    *  them to the wishlist: everything found is ticked, IDs are left out. */
   playlist?: { name: string; description: string };
 }) {
+  useEscape(onClose);
   const forPlaylist = !!playlist;
+  // A Spotify playlist needs Spotify's tracks; the wishlist uses Deezer.
+  const service = forPlaylist ? "spotify" : "deezer";
   const [made, setMade] = useState<SpotifyPlaylist | null>(null);
   const startsPicked = (r: TracklistMatch) =>
-    !!r.match && (forPlaylist || !r.wished);
+    r.match ? forPlaylist || !r.wished : !forPlaylist;
   const [text, setText] = useState(initial?.text ?? "");
   const [name, setName] = useState(initial?.name ?? "");
   // The tracklist's web page: needed to keep IDs, so you can check back later.
@@ -113,14 +121,16 @@ export function TracklistImport({
         update(i, { state: "searching" });
         for (;;) {
           try {
-            const result = await wishlistApi.matchLine(lines[i]);
+            const result = await wishlistApi.matchLine(lines[i], service);
             // Everything found starts ticked, unless it's already wished for.
             const picked = startsPicked(result);
             update(i, { state: "done", result, picked });
             break;
           } catch (e) {
             if (e instanceof SpotifyApiError && e.code === "rate_limited") {
-              setNote("Spotify is busy: carrying on in a few seconds…");
+              setNote(
+                `${forPlaylist ? "Spotify" : "Deezer"} is busy: carrying on in a few seconds…`,
+              );
               await sleep(BUSY_WAIT_MS);
               setNote(null);
               if (stopped.current) return;
@@ -129,8 +139,19 @@ export function TracklistImport({
             if (e instanceof SpotifyApiError && e.code === "quota_exceeded") {
               stopped.current = true;
               setNote(spotifyLimitText(e));
+              // No more lookups today: every line still waiting can't be
+              // checked either (they can still be added as written).
+              setRows(
+                (cur) =>
+                  cur &&
+                  cur.map((r) =>
+                    r.state === "waiting" || r.state === "searching"
+                      ? { ...r, state: "failed", picked: !forPlaylist }
+                      : r,
+                  ),
+              );
             }
-            update(i, { state: "failed" });
+            update(i, { state: "failed", picked: !forPlaylist });
             break;
           }
         }
@@ -165,7 +186,7 @@ export function TracklistImport({
     }
     update(i, { line, state: "searching", result: undefined });
     try {
-      const result = await wishlistApi.matchLine(line);
+      const result = await wishlistApi.matchLine(line, service);
       update(i, {
         state: "done",
         result,
@@ -183,12 +204,47 @@ export function TracklistImport({
     link && !forPlaylist
       ? (rows?.filter((r) => r.picked && r.line.id) ?? [])
       : [];
-  const count = picks.length + idPicks.length;
+  // Not on Spotify: can still go on the wishlist, as written.
+  const unmatchedPicks = forPlaylist
+    ? []
+    : (rows?.filter(
+        (r) =>
+          r.picked &&
+          !r.line.id &&
+          // Not on Spotify, or Spotify couldn't be asked (e.g. its allowance
+          // for the day is used up): either way, wished for as written.
+          ((r.state === "done" && !r.result?.match) || r.state === "failed"),
+      ) ?? []);
+  const count = picks.length + idPicks.length + unmatchedPicks.length;
   const hasIds = rows?.some((r) => r.line.id) ?? false;
   const pending =
     rows?.filter((r) => r.state === "waiting" || r.state === "searching")
       .length ?? 0;
   const looked = rows?.filter((r) => !r.line.id).length ?? 0;
+
+  // Lines Spotify couldn't check are still checked against the library and
+  // wishlist by name (no Spotify needed), once the lookups have finished.
+  const unchecked = rows?.filter((r) => r.state === "failed" && !r.local) ?? [];
+  useEffect(() => {
+    if (pending > 0 || !unchecked.length || !rows) return;
+    const idx = unchecked.map((r) => rows.indexOf(r));
+    setsApi
+      .tracklistStatus(unchecked.map((r) => r.line))
+      .then((st) =>
+        setRows(
+          (cur) =>
+            cur &&
+            cur.map((r, i) => {
+              const k = idx.indexOf(i);
+              return k < 0
+                ? r
+                : { ...r, local: st[k], picked: r.picked && !st[k].wished };
+            }),
+        ),
+      )
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending, unchecked.length]);
 
   async function add() {
     setAdding(true);
@@ -213,13 +269,25 @@ export function TracklistImport({
       return;
     }
     try {
+      // Only the original on Spotify: wish for the remix (the original's
+      // details, the line's version), not the original.
+      const remixPicks = picks.filter(
+        (r) => r.result!.kind === "original" && r.line.version,
+      );
       const { added } = await wishlistApi.addMany(
-        picks.map((r) => r.result!.match!),
+        picks
+          .filter((r) => !remixPicks.includes(r))
+          .map((r) => r.result!.match!),
         {
           tracklist: name.trim() || "Pasted tracklist",
           ...(link ? { tracklist_url: link } : {}),
         },
         idPicks.map((r) => r.line),
+        unmatchedPicks.map((r) => r.line),
+        remixPicks.map((r) => ({
+          track: r.result!.match!,
+          version: r.line.version,
+        })),
       );
       onAdded(added);
       onClose();
@@ -249,7 +317,7 @@ export function TracklistImport({
             <p className="text-sm text-muted-foreground">
               {forPlaylist
                 ? `Each track is looked up on Spotify; untick any you don’t want. The playlist “${playlist!.name}” is made in your Spotify, in set order.`
-                : "Paste a set’s tracklist, one track per line. Each one is looked up on Spotify; pick the ones you want."}
+                : "Paste a set’s tracklist, one track per line. Each one is looked up on Deezer; pick the ones you want."}
             </p>
           </div>
           <button
@@ -474,7 +542,11 @@ function TracklistRow({
   const m = result?.match;
   const pickable = line.id
     ? canKeepIds
-    : !!m && (forPlaylist || !result?.wished);
+    : m
+      ? forPlaylist || !result?.wished
+      : ((state === "done" && !!result) ||
+          (state === "failed" && !row.local?.wished)) &&
+        !forPlaylist; // added as written
   const status = line.id
     ? canKeepIds
       ? "ID: keep it to check back later"
@@ -484,15 +556,25 @@ function TracklistRow({
       : state === "searching"
         ? "Looking up…"
         : state === "failed"
-          ? "Couldn’t look this up"
+          ? row.local?.wished
+            ? "Already on your wishlist"
+            : forPlaylist
+              ? "Couldn’t check Spotify"
+              : row.local?.owned
+                ? "Already in your library"
+                : "Couldn’t check Deezer: added as written"
           : !m
-            ? "Not found on Spotify"
+            ? forPlaylist
+              ? "Not found on Spotify"
+              : "Not found on Deezer: added as written"
             : result?.wished
               ? "Already on your wishlist"
               : result?.owned
                 ? "Already in your library"
                 : result?.kind === "original"
-                  ? "Only the original found, not this version"
+                  ? forPlaylist
+                    ? "Only the original found, not this version"
+                    : "Only the original found: the remix is wished for"
                   : "";
 
   return (

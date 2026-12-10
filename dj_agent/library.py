@@ -17,6 +17,8 @@ from dj_agent.track import Track
 
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".wav", ".aiff", ".aif"}
 
+# A bare featured credit ending a title: "Title feat. X", "Title ft X".
+_BARE_FEAT_RE = re.compile(r"\s+(?:feat|ft|featuring)\b\.?\s.*$", re.IGNORECASE)
 # A parenthesised group (with any leading space, so removing it cleans up too).
 _PAREN_RE = re.compile(r"\s*\(([^)]*)\)")
 # A featured-artist credit — never a version, always stripped from the title.
@@ -41,6 +43,14 @@ def _parse_filename(stem: str) -> Track:
     else:
         artist, rest = "", stem
 
+    # Spotify-style "Title - AYYBO Remix (Extended)": a dash ending that reads
+    # like a version is one (as if it were in brackets).
+    m = re.match(r"^(.*?) - (.+)$", rest)
+    if m and _VERSION_KEYWORDS.search(_PAREN_RE.sub("", m.group(2))):
+        tail = m.group(2)
+        main = _PAREN_RE.sub("", tail).strip()
+        rest = f"{m.group(1)} ({main})" + "".join(g.group(0) for g in _PAREN_RE.finditer(tail))
+
     groups = list(_PAREN_RE.finditer(rest))
     remove_spans = []
     version = None
@@ -49,15 +59,13 @@ def _parse_filename(stem: str) -> Track:
         if _FEAT_RE.match(content):
             remove_spans.append(m.span())  # drop the credit entirely
         elif _VERSION_KEYWORDS.search(content):
-            version = content  # last version-like group wins
-            version_span = m.span()
-    if version is not None:
-        remove_spans.append(version_span)
+            version = content  # last version-like group wins…
+            remove_spans.append(m.span())  # …and none stay in the title
 
     title = rest
     for start, end in sorted(remove_spans, reverse=True):
         title = title[:start] + title[end:]
-    title = re.sub(r"\s+", " ", title).strip()
+    title = _BARE_FEAT_RE.sub("", re.sub(r"\s+", " ", title).strip()).strip()
 
     return Track(artist=artist.strip(), title=title, version=version)
 

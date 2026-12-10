@@ -459,3 +459,96 @@ def test_a_preview_includes_the_tracklist_from_the_page(monkeypatch, tmp_path):
     assert [t["title"] for t in res["set"]["tracklist"]] == ["B", "D"]
     assert res["set"]["tracklist_source"] == "youtube_comment"
     assert client.get("/api/sets").json()["sets"] == []  # still nothing saved
+
+
+def test_a_sets_tracks_say_which_are_owned_or_wished_for(monkeypatch, tmp_path):
+    from dj_agent.config import Config
+    from dj_agent.wishlist import WishlistStore
+
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "Dabin, Said the Sky - In the End (Roy Knox Extended Remix).mp3").write_bytes(b"x")
+    monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
+    wl = WishlistStore(tmp_path / "w.json")
+    wl.add_unmatched(
+        [{"artist": "Knock2", "title": "crank the bass", "version": "", "line": "", "n": 1}],
+        source={},
+    )
+    monkeypatch.setattr(server, "wishlist", wl)
+    store = SetsStore(tmp_path / "sets.json")
+    s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "Set"})
+    store.set_tracklist(
+        s["id"],
+        text="0:00 Dabin, Said the Sky, Clara Mae - In the End (Roy Knox Remix)\n"
+        "1:00 Knock2 - crank the bass\n2:00 Someone - Else\n3:00 ID - ID",
+        url=None,
+    )
+    monkeypatch.setattr(server, "sets", store)
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    res = client.get(f"/api/sets/{s['id']}/status").json()
+
+    assert res["tracks"] == [
+        {"owned": True, "wished": False},
+        {"owned": False, "wished": True},
+        {"owned": False, "wished": False},
+        {"owned": False, "wished": False},
+    ]
+    assert client.get("/api/sets/nope/status").status_code == 404
+    unsaved = client.post(
+        "/api/sets/tracklist-status",
+        json={
+            "tracks": [{"artist": "Knock2", "title": "crank the bass", "version": "", "id": False}]
+        },
+    ).json()
+    assert unsaved["tracks"] == [{"owned": False, "wished": True}]
+
+
+def test_a_track_lists_the_saved_sets_it_was_played_in(monkeypatch, tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    a, _ = store.add(parse_set_url("https://youtu.be/aaaaaaaaaaa"), {"title": "Red Rocks"})
+    store.set_tracklist(
+        a["id"],
+        text="0:00 Dabin - Intro\n4:10 Absolutely & John Summit - Don't Believe It\n9:00 ID - ID",
+        url=None,
+    )
+    b, _ = store.add(parse_set_url("https://youtu.be/bbbbbbbbbbb"), {"title": "Other"})
+    store.set_tracklist(b["id"], text="0:00 Someone - Else", url=None)
+    monkeypatch.setattr(server, "sets", store)
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    found = client.get(
+        "/api/track/sets",
+        params={
+            "artist": "Absolutely, John Summit",
+            "title": "DON'T BELIEVE IT",
+            "version": "Extended Mix",
+        },
+    ).json()["sets"]
+
+    assert [(s["title"], s["n"], s["at"]) for s in found] == [("Red Rocks", 2, 250)]
+    assert found[0]["id"] == a["id"]
+
+
+def test_a_tracks_sets_say_what_was_played_around_it(monkeypatch, tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    a, _ = store.add(parse_set_url("https://youtu.be/aaaaaaaaaaa"), {"title": "Red Rocks"})
+    store.set_tracklist(
+        a["id"],
+        text=(
+            "0:00 Dabin - Intro\n"
+            "3:00 Illenium, Dabin - Feel Alive w/ Knock2 - Rock Ur World\n"
+            "6:00 Said The Sky - Stars"
+        ),
+        url=None,
+    )
+    monkeypatch.setattr(server, "sets", store)
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    found = client.get(
+        "/api/track/sets", params={"artist": "Illenium, Dabin", "title": "Feel Alive"}
+    ).json()["sets"][0]
+
+    assert found["before"]["title"] == "Intro"
+    assert found["after"]["title"] == "Stars"
+    assert [t["title"] for t in found["with"]] == ["Rock Ur World"]

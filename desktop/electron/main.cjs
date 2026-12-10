@@ -11,7 +11,7 @@ const {
   session,
   shell,
 } = require("electron");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -24,7 +24,8 @@ const IS_DEV = process.env.DJ_DEV === "1";
 // nothing already squatting a well-known port can receive the launch token. A dev
 // run stays on 8766 (the Vite-only browser fallback in src/lib/api.ts expects it).
 // DJ_AGENT_API_PORT overrides either. The preload asks for it (see "api-base").
-const FIXED_PORT = Number(process.env.DJ_AGENT_API_PORT) || (app.isPackaged ? 0 : 8766);
+const FIXED_PORT =
+  Number(process.env.DJ_AGENT_API_PORT) || (app.isPackaged ? 0 : 8766);
 let apiPort = FIXED_PORT;
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
@@ -46,7 +47,11 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 function sidecarCommand() {
   const portArgs = ["--port", String(apiPort)];
   if (app.isPackaged) {
-    const exe = path.join(process.resourcesPath, "sidecar", IS_WIN ? "dj-agent-api.exe" : "dj-agent-api");
+    const exe = path.join(
+      process.resourcesPath,
+      "sidecar",
+      IS_WIN ? "dj-agent-api.exe" : "dj-agent-api",
+    );
     return { bin: exe, args: portArgs, cwd: path.dirname(exe) };
   }
   const py = IS_WIN
@@ -93,6 +98,10 @@ async function launchSidecar() {
       ...process.env,
       DJ_AGENT_API_PORT: String(apiPort),
       DJ_AGENT_API_TOKEN: API_TOKEN,
+      // The bundled slskd (Soulseek), run by the sidecar.
+      ...(app.isPackaged
+        ? { DJ_AGENT_SLSKD_DIR: path.join(process.resourcesPath, "slskd") }
+        : {}),
     },
     windowsHide: true,
   });
@@ -106,7 +115,18 @@ async function launchSidecar() {
 }
 
 function stopSidecar() {
-  if (sidecar && !sidecar.killed) sidecar.kill("SIGTERM");
+  if (sidecar && !sidecar.killed) {
+    // Windows has no SIGTERM: end the whole tree, so the sidecar's slskd goes too.
+    if (IS_WIN && sidecar.pid) {
+      try {
+        spawnSync("taskkill", ["/PID", String(sidecar.pid), "/T", "/F"], {
+          windowsHide: true,
+        });
+      } catch {
+        sidecar.kill();
+      }
+    } else sidecar.kill("SIGTERM");
+  }
   sidecar = null;
 }
 
@@ -138,7 +158,9 @@ function createWindow() {
   win.webContents.on("before-input-event", (event, input) => {
     if (videoFullScreen && input.type === "keyDown" && input.key === "Escape") {
       event.preventDefault();
-      win.webContents.executeJavaScript("document.exitFullscreen().catch(() => {})");
+      win.webContents.executeJavaScript(
+        "document.exitFullscreen().catch(() => {})",
+      );
     }
   });
 
@@ -153,7 +175,8 @@ function createWindow() {
 
   if (IS_DEV) {
     win.loadURL("http://localhost:5173");
-    win.webContents.openDevTools({ mode: "detach" });
+    // The inspector only on request: DJ_DEVTOOLS=1.
+    if (process.env.DJ_DEVTOOLS === "1") win.webContents.openDevTools({ mode: "detach" });
   } else {
     win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   }
@@ -178,8 +201,11 @@ ipcMain.on("api-token", (event) => {
 
 // "Open in Spotify": the Spotify desktop app if it's installed (it registers
 // spotify: links), else the web player. Only well-formed Spotify links pass.
-const SPOTIFY_URI = /^spotify:(track|album|playlist|artist):[A-Za-z0-9]{10,40}$/;
-const SPOTIFY_WEB = /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\/[A-Za-z0-9]{10,40}(\?.*)?$/;
+const SPOTIFY_URI =
+  /^spotify:(track|album|playlist|artist):[A-Za-z0-9]{10,40}$/;
+const SPOTIFY_WEB =
+  /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\/[A-Za-z0-9]{10,40}(\?.*)?$/;
+const DEEZER_WEB = /^https:\/\/www\.deezer\.com\/(?:[a-z]{2}\/)?(track|album|artist)\/\d{1,20}$/;
 // ---- 1001Tracklists, in the app --------------------------------------------
 // A page of 1001tracklists.com shown inside the main window (a WebContentsView
 // laid over the window's 1001Tracklists panel) with its own persistent
@@ -244,19 +270,24 @@ function tracklistsView() {
   const tlSession = session.fromPartition(TL_SESSION);
   // Nothing but writing to the clipboard (its export's "Copy & Close").
   const allowed = (perm) => perm === "clipboard-sanitized-write";
-  tlSession.setPermissionRequestHandler((_wc, perm, done) => done(allowed(perm)));
+  tlSession.setPermissionRequestHandler((_wc, perm, done) =>
+    done(allowed(perm)),
+  );
   tlSession.setPermissionCheckHandler((_wc, perm) => allowed(perm));
   // Common ad networks: blocked in this panel only (they're where the pop-ups
   // come from, and the page is lighter without them).
-  tlSession.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, done) => {
-    let host = "";
-    try {
-      host = new URL(details.url).hostname;
-    } catch {
-      /* leave it */
-    }
-    done({ cancel: AD_HOSTS.test(host) });
-  });
+  tlSession.webRequest.onBeforeRequest(
+    { urls: ["<all_urls>"] },
+    (details, done) => {
+      let host = "";
+      try {
+        host = new URL(details.url).hostname;
+      } catch {
+        /* leave it */
+      }
+      done({ cancel: AD_HOSTS.test(host) });
+    },
+  );
   tlView = new WebContentsView({
     webPreferences: {
       partition: TL_SESSION,
@@ -301,7 +332,13 @@ function tracklistsView() {
     }
     report();
   });
-  for (const ev of ["did-start-loading", "did-stop-loading", "did-navigate", "did-navigate-in-page", "page-title-updated"])
+  for (const ev of [
+    "did-start-loading",
+    "did-stop-loading",
+    "did-navigate",
+    "did-navigate-in-page",
+    "page-title-updated",
+  ])
     wc.on(ev, report);
   return tlView;
 }
@@ -376,7 +413,11 @@ ipcMain.handle("tl-copy", async (event) => {
     const text = String(result.text).slice(0, 100_000);
     clipboard.writeText(text);
     // The text too, for importing straight into a set or the wishlist.
-    return { text, url: wc.getURL(), lines: text.split("\n").filter((l) => / - /.test(l)).length };
+    return {
+      text,
+      url: wc.getURL(),
+      lines: text.split("\n").filter((l) => / - /.test(l)).length,
+    };
   } catch {
     return { error: "failed" }; // e.g. the site sent the user to sign in
   }
@@ -385,10 +426,145 @@ ipcMain.handle("tl-copy", async (event) => {
 ipcMain.on("tl-nav", (event, action) => {
   if (!fromApp(event) || !tlView) return;
   const wc = tlView.webContents;
-  if (action === "back" && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-  else if (action === "forward" && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+  if (action === "back" && wc.navigationHistory.canGoBack())
+    wc.navigationHistory.goBack();
+  else if (action === "forward" && wc.navigationHistory.canGoForward())
+    wc.navigationHistory.goForward();
   else if (action === "reload") wc.reload();
 });
+
+// ---- Soulseek, in the app ---------------------------------------------------
+// The sidecar runs the bundled slskd (127.0.0.1, a fresh port and secrets each
+// launch). Its own web app is shown in a view laid over the window's Soulseek
+// page, signed in with a token the sidecar gets for it. The view stays on
+// slskd's address; links elsewhere open in the browser.
+let skView = null;
+let skShown = false;
+let skBase = null;
+
+async function sidecarJSON(pathname) {
+  const res = await fetch(`http://127.0.0.1:${apiPort}${pathname}`, {
+    headers: { "X-DJ-Agent-Token": API_TOKEN },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `failed (${res.status})`);
+  return data;
+}
+
+function soulseekView() {
+  if (skView && !skView.webContents.isDestroyed()) return skView;
+  skView = new WebContentsView({
+    webPreferences: {
+      partition: "slskd",
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  const wc = skView.webContents;
+  const ours = (url) => !!skBase && url.startsWith(`${skBase}/`);
+  const guard = (event, url) => {
+    if (!ours(url)) event.preventDefault();
+  };
+  wc.on("will-navigate", guard);
+  wc.on("will-redirect", guard);
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  session
+    .fromPartition("slskd")
+    .setPermissionRequestHandler((_wc, _perm, done) => done(false));
+  return skView;
+}
+
+// Open the Soulseek page: slskd's home, or a search (`searchId`) the window
+// just started for a wishlist track.
+ipcMain.handle("open-soulseek", async (event, { searchId } = {}) => {
+  if (!fromApp(event)) return { error: "not allowed" };
+  let web;
+  try {
+    web = await sidecarJSON("/api/soulseek/web");
+  } catch (err) {
+    return { error: String(err.message || err) };
+  }
+  const wc = soulseekView().webContents;
+  const fresh = skBase !== web.url;
+  skBase = web.url;
+  const target =
+    typeof searchId === "string" && /^[\w-]{1,64}$/.test(searchId)
+      ? `${skBase}/searches/${searchId}`
+      : null;
+  if (fresh || !wc.getURL().startsWith(skBase)) {
+    // Sign slskd's web app in: its token goes in its own storage first.
+    await wc.loadURL(`${skBase}/robots.txt`);
+    await wc.executeJavaScript(
+      // Dark, like the app, unless the user switched slskd's theme themselves.
+      `localStorage.setItem("slskd-token", ${JSON.stringify(web.token)});
+       if (!localStorage.getItem("slskd-theme")) localStorage.setItem("slskd-theme", "dark");`,
+    );
+    await wc.loadURL(target || `${skBase}/searches`);
+  } else if (target) {
+    await wc.loadURL(target);
+  }
+  placeSoulseek(); // the page may have sent its area before the view existed
+  return { ok: true };
+});
+
+// The Soulseek page's area, in window pixels (null: the page is closed). Kept,
+// so a view created after the page sent its area (the first open after launch
+// waits on the sidecar) is still put in place.
+let skArea = null;
+function placeSoulseek() {
+  if (!win || !skView) return;
+  if (!skArea) {
+    if (skShown) win.contentView.removeChildView(skView);
+    skShown = false;
+    return;
+  }
+  if (!skShown) win.contentView.addChildView(skView);
+  skShown = true;
+  skView.setBounds({
+    x: Math.round(skArea.x),
+    y: Math.round(skArea.y),
+    width: Math.max(0, Math.round(skArea.width)),
+    height: Math.max(0, Math.round(skArea.height)),
+  });
+}
+ipcMain.on("sk-bounds", (event, b) => {
+  if (!fromApp(event)) return;
+  skArea = b || null;
+  placeSoulseek();
+});
+
+// "Remove": a staging download (e.g. poor quality) or a duplicate copy in the
+// library. Moves the file to the Trash (so it can be put back), only after the
+// user confirms in the window, and only for a file inside that saved folder:
+// the folders are read from the sidecar's settings, never taken from the window.
+async function trashInside(filePath, folderKey) {
+  if (typeof filePath !== "string") return false;
+  try {
+    const res = await fetch(`http://127.0.0.1:${apiPort}/api/settings`, {
+      headers: { "X-DJ-Agent-Token": API_TOKEN },
+    });
+    const base = (await res.json())[folderKey];
+    if (!base) return false;
+    const target = fs.realpathSync(filePath);
+    const root = fs.realpathSync(base);
+    if (!target.startsWith(root + path.sep) || !fs.statSync(target).isFile())
+      return false;
+    await shell.trashItem(target);
+    return true;
+  } catch {
+    return false; // gone already, or not removable
+  }
+}
+ipcMain.handle("trash-staging-file", (event, filePath) =>
+  fromApp(event) ? trashInside(filePath, "staging_path") : false,
+);
+ipcMain.handle("trash-library-file", (event, filePath) =>
+  fromApp(event) ? trashInside(filePath, "library_path") : false,
+);
 
 // What's on the clipboard, for "Paste from clipboard" after copying a
 // tracklist (text only; read only when the user clicks).
@@ -398,7 +574,9 @@ ipcMain.handle("read-clipboard", (event) =>
 
 ipcMain.handle("open-spotify", async (event, uri, url) => {
   if (!fromApp(event)) return false;
-  const appInstalled = SPOTIFY_URI.test(uri ?? "") && !!app.getApplicationNameForProtocol("spotify:");
+  const appInstalled =
+    SPOTIFY_URI.test(uri ?? "") &&
+    !!app.getApplicationNameForProtocol("spotify:");
   if (appInstalled) {
     try {
       await shell.openExternal(uri);
@@ -407,7 +585,8 @@ ipcMain.handle("open-spotify", async (event, uri, url) => {
       /* fall through to the web player */
     }
   }
-  if (SPOTIFY_WEB.test(url ?? "")) {
+  // Tracks, releases and artists found on Deezer (the app's catalogue).
+  if (SPOTIFY_WEB.test(url ?? "") || DEEZER_WEB.test(url ?? "")) {
     await shell.openExternal(url);
     return "web";
   }
@@ -419,7 +598,11 @@ ipcMain.handle("pick-folder", async (event) => {
   if (!fromApp(event)) return null;
   const opts = { properties: ["openDirectory", "createDirectory"] };
   const win = BrowserWindow.getFocusedWindow();
-  return firstPath(win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts));
+  return firstPath(
+    win
+      ? await dialog.showOpenDialog(win, opts)
+      : await dialog.showOpenDialog(opts),
+  );
 });
 
 // YouTube's embedded player refuses pages that don't say where they're
@@ -437,8 +620,23 @@ function identifyToYouTube() {
   );
 }
 
+// Deezer cover art: its image server refuses bursts (a page of search results
+// is one), so the window's cover requests go through the sidecar, which fetches
+// them gently and keeps them on disk (/api/cover).
+function coversViaSidecar() {
+  session.defaultSession.webRequest.onBeforeRequest(
+    { urls: ["https://*.dzcdn.net/images/*"] },
+    (details, callback) => {
+      if (!apiPort || details.resourceType !== "image") return callback({});
+      const to = `http://127.0.0.1:${apiPort}/api/cover?u=${encodeURIComponent(details.url)}&token=${API_TOKEN}`;
+      callback({ redirectURL: to });
+    },
+  );
+}
+
 app.whenReady().then(async () => {
   identifyToYouTube();
+  coversViaSidecar();
   await startSidecar(); // before the window, whose preload reads the port
   createWindow();
   app.on("activate", () => {

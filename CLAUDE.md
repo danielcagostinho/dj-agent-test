@@ -7,10 +7,28 @@ See README.md for the layout and commands.
 - **Python 3.12.** Build the venv with `python3.12`.
 - **Test first.** Every change starts with a failing test: `./.venv/bin/pytest -q`.
 - **ruff clean** (`ruff check`, `ruff format`) and `tsc` clean before committing.
-- **Read-only over the user's music.** The app never writes to the library or
-  staging folders; `tests/test_api.py` pins that the only non-GET routes are the
-  folder and history settings and recording a play, all of which write only the
-  app's own files.
+- **Read-only over the user's music, with these exceptions.** The app
+  never moves, renames, deletes or overwrites the user's files, except:
+  **Approve** in Staging (`dj_agent/staging.py`, `POST /api/staging/approve`,
+  the full app's flow): for one download the user approves, a quality check
+  (`_quality_gate`: refuses unreadable or ~128 kbps), an untouched backup copy
+  (`backups/`, newest 500 kept), the edited details written into its tags
+  (`dj_agent/tagging.py`: artist, title with version, genre, album, year,
+  cover), renamed to the convention and moved into the library (never
+  overwriting). A refused file stays in Staging untouched. Staging groups
+  copies of the same song (`staging.duplicate_groups`: same title and version,
+  a shared credit counting the file name's artist and the version's remixer,
+  best copy first); "Keep this one" approves it and trashes the other copies
+  after an inline confirmation (none are trashed if the approve is refused).
+  Import
+  (`dj_agent/importer.py`, `/api/import/*`) only **copies** files from a folder
+  the user picks into a folder inside their library: never overwriting (a taken
+  name gets " (2)"), only from the previewed folder, only into the library, and
+  only after the user confirms in the preview. And "Remove" (a staging
+  download, or a duplicate copy on the Duplicates tab) moves one file to the
+  Trash after an inline confirmation, via the main process (`trashInside`),
+  which checks it's inside the saved folder. `tests/test_api.py` pins every
+  non-GET route; all others write the app's own files.
 - **Local history** (`dj_agent/history.py`): append-only `history.jsonl` of track
   added/removed/played events, by identity (never file paths). **Opt-in**
   (`Config.history_enabled`, default off; set in onboarding or Settings): nothing is
@@ -31,6 +49,8 @@ See README.md for the layout and commands.
   each once per launch (notification + Wishlist badge) and the user reviews it:
   confirm sets `got_at`, reject adds the path to `rejected` so it never matches
   that wish again. A file moving staging → library is followed, not re-announced.
+  A wish the user downloaded from its own Soulseek button (a `download` on its
+  `soulseek_found` entry) is confirmed on arrival, with no review or notification.
 - **Pasted tracklists** (`dj_agent/tracklist.py`): one track per line; numbering,
   timestamps, `w/`, `[LABEL]` dropped; a 1001Tracklists copy's first line is the
   set's name and its short link is found. `n` is the set's own number (a `w/`
@@ -40,7 +60,12 @@ See README.md for the layout and commands.
   `kind: "id"` wishes only with an http(s) tracklist link to check back on.
 - **Filename convention:** `Artist - Title (Version).ext`. A trailing parenthetical
   is a version only if it reads like one (mix/remix/edit/extended/vip/dub/…);
-  other parens stay in the title. `feat.` credits are stripped.
+  other parens stay in the title. `feat.` credits are stripped, bracketed or
+  bare at the end of a title ("Title feat. X"). A Spotify-style
+  dash ending that reads like a version ("Title - X Remix (X Extended Remix)") is
+  the version. For "do I have it?" (`LibraryIndex`), owning an extended cut
+  covers the shorter one (Extended Mix → original, "X Extended Remix" → "X
+  Remix"), not the reverse; elsewhere versions stay strict.
 
 ## Sidecar security
 
@@ -120,16 +145,83 @@ is shown, for signed in/out, and (b) the site's own export text, when the user
 clicks Copy/Import. Never scrape pages or search the site in the background:
 its terms forbid it. Searches are sent as its form's POST.
 
-## 1001Tracklists panel
+## Feature flags and Soulseek
 
-`main.cjs` shows 1001tracklists.com in a `WebContentsView` laid over the
-window's panel (`TracklistsPanel.tsx`), session `persist:1001tracklists`:
-sandboxed, no preload, no permissions but clipboard writes, common ad networks
-blocked, and navigation/pop-ups outside 1001tracklists.com and 1001.tl are
-blocked (never sent to the browser). The app reads only (a) which header icon
-is shown, for signed in/out, and (b) the site's own export text, when the user
-clicks Copy/Import. Never scrape pages or search the site in the background:
-its terms forbid it. Searches are sent as its form's POST.
+`Config.features` holds feature flags (`FEATURES` in `dj_agent/config.py`; off by
+default), turned on in Settings → Experimental (`PUT /api/settings/features`).
+The window reads them with `useFeatures()`. A flagged feature's routes answer
+404 while it's off.
+
+`soulseek`: the app runs its own slskd (`dj_agent/slskd_runtime.py`), so users
+never set up Soulseek. The bundled build comes from slskd's official release,
+pinned by version and sha256 (`desktop/scripts/fetch-slskd.mjs`, run before
+`npm run package`, macOS and Windows; `desktop/vendor/` is git-ignored). slskd is
+AGPL-3.0: ship it unmodified with its LICENSE, talk to it only over HTTP. The
+sidecar starts it with the user's Soulseek sign-in (Settings, `slskd.json`, mode
+600, passed by environment, never argv), on 127.0.0.1, a free port, fresh API
+key and web login each launch; downloads to Staging; shares nothing unless the
+user ticks sharing. It stops with the sidecar (Windows: `taskkill /T` on the
+tree); a pid file clears a copy left by a crash. The window's Soulseek page is
+slskd's own web app in a `WebContentsView` (`open-soulseek`), signed in by the
+main process with a token from `/api/soulseek/web`, kept on slskd's address. A
+wishlist row's Soulseek button starts the search and opens it there.
+
+Downloads arrive as just the file by default: slskd saves into the app's inbox
+(`slskd/downloads`) and the sidecar moves each finished music file into the
+target folder (Staging, or one the user picks), never overwriting (" (2)").
+"Keep the sharer's folders" points slskd straight at the target instead.
+Files the collector moves in are logged (`ArrivalLog`, `soulseek_arrivals.json`;
+earlier ones backfilled from slskd's finished transfers at start), and Staging
+rows show "Soulseek · 2h ago"; the log is part of Staging's change fingerprint.
+Watching (`dj_agent/soulseek_watch.py`): only wishes the user marks Watch, one
+search every 3 minutes, each wish at most once a day, searches removed from
+slskd afterwards; same cut, same artist, lossless or MP3 320. A find keeps its
+first date (`found_at`), which the window announces once (`useSoulseekFinds`).
+When the user downloads a result that wasn't recognised as the wish (an "other
+result"), its parsed name is learnt as an alias for that wish
+(`FoundStore.aliases`): later searches and the daily check count it as the track.
+Each wish's matches are remembered (`remember_results`, newest 20) and come back
+in later searches as "Seen earlier" (`with_earlier`), since peers come and go and
+slow ones miss the quick search. Non-audio files are left out of results.
+
+Searching: slskd only gives a search's files once it has finished (15s+), so
+the window's "Find on Soulseek" (`SoulseekSearch.tsx`) shows live counts and
+stops it after ~4s (`/api/soulseek/search/{id}/finish`), the track first
+(`ranked_results`), then automatically runs a full-length search (15s; slskd
+refuses two searches for the same words at once) and merges its results in. Search words are the first
+artist, title and the version's distinctive words (`search_text`): Soulseek
+needs every word in the file name. Never remove a running search from slskd
+(stop it first: `delete_search` does). Sharing: `PUT /api/soulseek/share`;
+many peers refuse people who share nothing, so the app offers to share until
+the user does.
+
+## Deezer: the catalogue
+
+Every track lookup (search, artist and release pages, tracklist matching, the
+metadata scan, Import) goes to Deezer's public API (`dj_agent/deezer.py`,
+`server.catalogue`), asked from each user's own computer: no key, no shared
+quota (about 50 requests / 5 s per user; its "quota" error is waited out).
+Answers use the app's Spotify-shaped track/release dicts with
+`uri: "deezer:track:<id>"`, Deezer links and `source: "deezer"`, cached on disk
+(`SpotifyCache`). Spotify is only for the user's playlists, and for matching a
+set's tracklist into a Spotify playlist (`service: "spotify"`), which needs
+Spotify ids. Why: Spotify's Personal tier caps an app at 5 users and one shared
+quota, and its Business tier needs a registered business (Dec 2026). The window
+labels links by service (`ServiceIcon`, `serviceOf(uri)`); wishes take
+`deezer:track:` and `spotify:track:` uris (`_is_catalogue_track`); main.cjs opens only
+well-formed Spotify and Deezer links. Wishes match a track by title, version and
+any shared credited artist.
+
+Spotify itself is behind the `spotify` feature flag (off for now, Settings →
+Experimental): without it the Discover page is "Search" (Deezer), and the
+playlists, Spotify sign-in (Settings, onboarding step) and "Make playlist" on
+sets are hidden. Deezer covers: main.cjs redirects the window's dzcdn.net image
+requests to the sidecar (`/api/cover`, `dj_agent/covers.py`: two at a time,
+refusals retried, kept on disk), since Deezer's image server refuses VPN and
+datacenter addresses. Known covers (wishlist, metadata matches) are saved ahead
+in the background (`prefetch`, at launch and every 30 min, stopping at the
+first refusal), so they still show on a VPN.
+Never dress requests up as Deezer's own site to get round a refusal.
 
 ## Search without connecting (worker/)
 

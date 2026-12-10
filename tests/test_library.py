@@ -3,7 +3,7 @@ from 'Artist - Title (Version).ext' filenames."""
 
 import pytest
 
-from dj_agent.library import FilesystemLibrary, count_audio_files
+from dj_agent.library import FilesystemLibrary, _parse_filename, count_audio_files
 from dj_agent.track import Track
 
 
@@ -177,3 +177,30 @@ def test_non_audio_files_dont_count(tmp_path):
 
 def test_a_missing_folder_has_no_fingerprint(tmp_path):
     assert folder_fingerprint(tmp_path / "gone") is None
+
+
+def test_a_spotify_style_version_after_a_dash_is_read_as_the_version():
+    t = _parse_filename(
+        "Tiga, Chris Lake, AYYBO, Aatig - Party Time (feat. Aatig) - AYYBO Remix (AYYBO Extended Remix)"
+    )
+    assert (t.artist, t.title, t.version) == (
+        "Tiga, Chris Lake, AYYBO, Aatig",
+        "Party Time",
+        "AYYBO Extended Remix",
+    )
+    plain = _parse_filename("Bicep - Glue - Four Tet Remix")
+    assert (plain.title, plain.version) == ("Glue", "Four Tet Remix")
+    # A dash that isn't a version stays in the title.
+    assert _parse_filename("A - Title - Part Two").title == "Title - Part Two"
+
+
+def test_a_bare_featured_credit_at_the_end_of_a_title_is_dropped():
+    from dj_agent.library import _parse_filename
+    from dj_agent.spotify import parse_title
+
+    t = _parse_filename("Dixon, Trikk, Tri_xon - MAD_NESS feat. Umar Bin Hassan of The Last Poets")
+    assert t.title == "MAD_NESS"
+    t = _parse_filename("Bicep - Glue ft. Someone (Extended Mix)")
+    assert (t.title, t.version) == ("Glue", "Extended Mix")
+    assert parse_title("Heartbeat featuring X") == ("Heartbeat", "")
+    assert _parse_filename("Daft Punk - Left Right").title == "Left Right"  # not a credit

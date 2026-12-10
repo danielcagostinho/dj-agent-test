@@ -27,6 +27,9 @@ class Config:
     # Spotify playlist ids the user hid from the app (e.g. a Christmas playlist).
     # Only the app's own view: nothing changes on Spotify.
     hidden_playlists: list[str] = field(default_factory=list)
+    # Feature flags for unfinished or optional features (e.g. "soulseek"):
+    # off unless turned on in Settings → Experimental.
+    features: dict[str, bool] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -35,6 +38,7 @@ class Config:
             "history_enabled": self.history_enabled,
             "onboarding_completed": list(self.onboarding_completed),
             "hidden_playlists": list(self.hidden_playlists),
+            "features": dict(self.features),
         }
 
     @classmethod
@@ -50,6 +54,7 @@ class Config:
             history_enabled=bool(d.get("history_enabled", False)),
             onboarding_completed=[str(s) for s in completed],
             hidden_playlists=[str(p) for p in d.get("hidden_playlists") or []],
+            features={str(k): bool(v) for k, v in (d.get("features") or {}).items()},
         )
 
 
@@ -121,5 +126,18 @@ def set_playlist_hidden(
     if hidden:
         ids.append(playlist_id)
     config.hidden_playlists = ids
+    save_config(config, config_path)
+    return config
+
+
+FEATURES = {"soulseek", "spotify"}  # the flags that exist (all off by default)
+
+
+def set_feature(name: str, on: bool, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:
+    """Turn a feature flag on or off."""
+    if name not in FEATURES:
+        raise ValueError(f"no such feature: {name}")
+    config = load_config(config_path)
+    config.features[name] = bool(on)
     save_config(config, config_path)
     return config

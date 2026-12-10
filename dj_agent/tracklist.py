@@ -22,6 +22,11 @@ _NUMBERED = re.compile(r"^(?:#\s*\d{1,3}|\d{1,3}[.)])\s*")
 _BARE_NUMBER = re.compile(r"^\d{1,3}\s+")
 _TIMESTAMP = re.compile(r"^\[?(\d{1,2}):(\d{2})(?::(\d{2}))?\]?\s*")
 _PLAYED_WITH = re.compile(r"^w/\s*", re.IGNORECASE)
+# A list bullet in front of the line: hyphen, bullet, asterisk, en or em dash.
+_BULLET = re.compile("^[-*\u2022\u2013\u2014]\\s+")
+# A featured artist written without brackets ("Title ft. X"): not part of the
+# title (bracketed ones are dropped by the filename parser).
+_LOOSE_FEAT = re.compile(r"\s+(?:ft|feat|featuring)\.?\s+[^()\[\]]*", re.IGNORECASE)
 _MID_WITH = re.compile(r"\s+w/\s+", re.IGNORECASE)
 _LABEL = re.compile(r"\s*\[[^\]]*\]\s*$")
 _URL = re.compile(r"https?://[^\s<>\"']+")
@@ -36,6 +41,26 @@ def find_url(text: str) -> str | None:
 _TRAILING_TIME = re.compile(r"\s+[(\[]?(\d{1,2}):(\d{2})(?::(\d{2}))?[)\]]?$")
 _NUMBER_IN = re.compile(r"^#?\s*(\d{1,3})")
 _ID_VERSION = re.compile(r"\bID\b")  # "(ID Remix)", "(ID Edit)": an unknown cut
+
+
+_X_MASHUP = re.compile(r"\s+x\s+(?=.+?\s[-\u2013\u2014]\s)", re.IGNORECASE)
+
+
+def _pieces(line: str) -> list[str]:
+    """The tracks on one line: "A - X w/ B - Y" and "A - X x B - Y" are two
+    played together. An "x" only splits after the first track's title has
+    started (so "Dabin x Trella - Song" stays one artist)."""
+    out = []
+    for part in _MID_WITH.split(line):
+        m = _DASH.search(part)
+        if not m:
+            out.append(part)
+            continue
+        head, tail = part[: m.end()], part[m.end() :]
+        bits = _X_MASHUP.split(tail)
+        out.append(head + bits[0])
+        out.extend(bits[1:])
+    return out
 
 
 def tracklist_title(text: str) -> str | None:
@@ -61,7 +86,7 @@ def _clean(line: str, bare_numbers: bool) -> tuple[str, int | None, bool, int | 
     """The line without decoration, the set's own number for it (if any),
     whether it was played with the previous track ("w/"), and when it starts
     (seconds into the set) if the line has a timestamp."""
-    line = line.strip()
+    line = _BULLET.sub("", line.strip())
     at = None
     if m := _TIMESTAMP.match(line):
         at = _seconds(m)
@@ -76,6 +101,7 @@ def _clean(line: str, bare_numbers: bool) -> tuple[str, int | None, bool, int | 
     if m := _TIMESTAMP.match(line):  # "01. [12:34] …"
         at = _seconds(m)
         line = line[m.end() :]
+    line = _BULLET.sub("", line)  # "0:00 - Artist - Title"
     with_previous = bool(_PLAYED_WITH.match(line))
     line = _PLAYED_WITH.sub("", line)
     if at is None and (m := _TRAILING_TIME.search(line)):  # "Artist - Title 12:34"
@@ -102,13 +128,13 @@ def parse_tracklist(text: str) -> list[dict]:
     for line in lines:
         cleaned, number, with_previous, at = _clean(line, bare_numbers)
         # "A - X w/ B - Y" on one line: a mashup, each part its own track.
-        for k, piece in enumerate(_MID_WITH.split(cleaned)):
+        for k, piece in enumerate(_pieces(cleaned)):
             parts = _DASH.split(_LABEL.sub("", piece).strip(), maxsplit=1)
             if len(parts) != 2 or not parts[0] or not parts[1]:
                 continue
             together = with_previous or k > 0
             n = number if number is not None and k == 0 else (n if together and n else n + 1)
-            left, right = parts[0].strip(), parts[1].strip()
+            left, right = parts[0].strip(), _LOOSE_FEAT.sub("", parts[1]).strip()
             # Normalise the dash so the filename parser splits it.
             parsed = _parse_filename(f"{left} - {right}")
             artist, title = parsed.artist.strip(), parsed.title.strip()

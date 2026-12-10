@@ -14,6 +14,10 @@ interface PlayerApi {
   /** Play a track. Pass the surrounding list as a queue to enable prev/next. */
   play: (row: LibraryRow, queue?: LibraryRow[]) => void;
   toggle: () => void;
+  /** Pause. */
+  pause: () => void;
+  /** Stop and close the player bar (e.g. when a set starts: one player). */
+  close: () => void;
 }
 
 const PlayerContext = createContext<PlayerApi | null>(null);
@@ -70,6 +74,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         isPlaying,
         play,
         toggle: () => playerRef.current?.toggle(),
+        pause: () => playerRef.current?.pause(),
+        close: () => {
+          setCurrent(null);
+          setIsPlaying(false);
+        },
       }}
     >
       <div className="flex h-full flex-col">

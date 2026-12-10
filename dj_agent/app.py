@@ -24,6 +24,7 @@ def settings_status(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> dict:
         "staging_path": cfg.staging_path,
         "history_enabled": cfg.history_enabled,
         "onboarding_completed": cfg.onboarding_completed,
+        "features": cfg.features,
     }
 
 
@@ -141,3 +142,80 @@ def staging_view(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> dict:
         )
     rows.sort(key=lambda r: r["mtime"], reverse=True)
     return {"staging": config.staging_path, "count": len(rows), "rows": rows}
+
+
+_LOSSLESS = {"flac", "wav", "aiff", "aif"}
+
+
+def duplicates_view(
+    *, config_path: str | Path = DEFAULT_CONFIG_PATH, quality: dict[str, dict] | None = None
+) -> dict:
+    """Groups of library files that are the same cut of a track (same artist,
+    title and version, ignoring case, punctuation and "Original Mix"): the same
+    song downloaded twice, or an MP3 and a FLAC of it. A remix and its original
+    are never grouped. Each group lists the best copy first and suggests keeping
+    it: a genuine lossless file, then the larger one; a copy the quality check
+    found to be fake lossless is never suggested (`quality`: path → report).
+    Read-only: the user decides what to remove."""
+    from dj_agent.match import _version, normalize, same_artists
+
+    config = load_config(config_path)
+    if not config.library_path:
+        raise RuntimeError("no library configured")
+    quality = quality or {}
+    groups: dict[tuple[str, str, str], list[dict]] = {}
+    for lt in FilesystemLibrary(config.library_path).owned():
+        p = Path(lt.path)
+        try:
+            size_mb: float | None = round(p.stat().st_size / 1_048_576, 2)
+        except OSError:
+            size_mb = None
+        fmt = p.suffix.lower().lstrip(".")
+        key = (normalize(lt.track.title), _version(lt.track.version))
+        groups.setdefault(key, []).append(
+            {
+                "path": lt.path,
+                "file": p.name,
+                "format": fmt,
+                "size_mb": size_mb,
+                "lossless": fmt in _LOSSLESS,
+                "fake_lossless": bool(quality.get(lt.path, {}).get("suspect")) and fmt in _LOSSLESS,
+                "artist": lt.track.artist,
+                "title": lt.track.title,
+                "version": lt.track.version or "",
+            }
+        )
+
+    # Within a song (title + version), the same cut is a shared credited
+    # artist: "Illenium, Dabin" and "13 ILLENIUM, Bastille & Dabin" are one.
+    clusters: list[list[dict]] = []
+    for files in groups.values():
+        found: list[list[dict]] = []
+        for f in files:
+            joined = [c for c in found if any(same_artists(f["artist"], g["artist"]) for g in c)]
+            merged = [f] + [g for c in joined for g in c]
+            found = [c for c in found if c not in joined] + [merged]
+        clusters += found
+
+    out = []
+    for files in clusters:
+        if len(files) < 2:
+            continue
+        ranked = sorted(
+            files,
+            key=lambda f: (f["fake_lossless"], not f["lossless"], -(f["size_mb"] or 0)),
+        )
+        for i, f in enumerate(ranked):
+            f["recommended_keep"] = i == 0
+        first = ranked[0]
+        out.append(
+            {
+                "artist": first["artist"],
+                "title": first["title"],
+                "version": first["version"],
+                "count": len(files),
+                "files": ranked,
+            }
+        )
+    out.sort(key=lambda g: (-g["count"], g["artist"].lower(), g["title"].lower()))
+    return {"count": len(out), "groups": out}

@@ -1,7 +1,8 @@
+import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
+import { useEscape } from "@/lib/useEscape";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Loader2, Search, Square, X } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -193,7 +194,7 @@ function Row({
             />
           ) : (
             <span className="text-sm text-muted-foreground">
-              No match on Spotify
+              No match found
             </span>
           )}
         </div>
@@ -236,7 +237,7 @@ function Row({
           className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
           onClick={() => setPanel(panel === "search" ? "none" : "search")}
         >
-          <Search className="h-3 w-3" /> Search Spotify
+          <Search className="h-3 w-3" /> Search
         </button>
         {entry.spotify?.url && (
           <button
@@ -245,7 +246,8 @@ function Row({
               openInSpotify(entry.spotify!.uri, entry.spotify!.url)
             }
           >
-            <SpotifyIcon className="h-3 w-3" /> Open in Spotify
+            <ServiceIcon uri={entry.spotify.uri} className="h-3 w-3" /> Open in{" "}
+            {SERVICE_NAME[serviceOf(entry.spotify.uri)]}
           </button>
         )}
       </div>
@@ -414,7 +416,7 @@ export function MetadataScanButtons({
             : "Connect Spotify in Settings first"
         }
       >
-        <SpotifyIcon /> Find metadata
+        <Search className="h-4 w-4" /> Find metadata
       </Button>
       <Button
         size="sm"
@@ -439,7 +441,7 @@ export function MetadataScanStatus({ md }: { md: Metadata }) {
       {scan?.running && (
         <div className="px-8 pt-4">
           <div className="mb-1 flex justify-between text-xs text-muted-foreground">
-            <span>Looking up tracks on Spotify…</span>
+            <span>Looking up tracks on Deezer…</span>
             <span>
               {scan.done} / {scan.total || "…"}
             </span>
@@ -459,7 +461,7 @@ export function MetadataScanStatus({ md }: { md: Metadata }) {
               ? "Every track has already been looked up. Use Rescan all to check them again."
               : `Looked up ${md.finished.done} ${md.finished.done === 1 ? "track" : "tracks"}: ${
                   md.finished.results?.suggested ?? 0
-                } found on Spotify (waiting for your review), ${
+                } found (waiting for your review), ${
                   md.finished.results?.not_found ?? 0
                 } not found${
                   md.finished.results?.genres
@@ -529,7 +531,7 @@ export function MetadataMark({
           : [
               "Not found",
               "bg-muted text-muted-foreground hover:bg-accent",
-              "Not found on Spotify",
+              "Not found",
             ];
   return (
     <button
@@ -537,7 +539,9 @@ export function MetadataMark({
       className={cn(pill, look)}
       title={`${hint ? `${hint}. ` : ""}Click to edit.`}
     >
-      {entry.status === "confirmed" && <SpotifyIcon className="h-3 w-3" />}
+      {entry.status === "confirmed" && (
+        <ServiceIcon uri={entry.spotify?.uri} className="h-3 w-3" />
+      )}
       {label}
     </button>
   );
@@ -570,6 +574,7 @@ export function MetadataDialog({
   md: Metadata;
   onClose: () => void;
 }) {
+  useEscape(onClose);
   const fromSpotify = (k: keyof MetadataEdits): string =>
     (k === "genre"
       ? currentGenres(entry).join(", ")

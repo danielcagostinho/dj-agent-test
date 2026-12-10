@@ -113,6 +113,7 @@ def _wire(monkeypatch, *, connected=True, tmp_path=None):
     auth, sp = FakeAuth(connected), FakeSpotify()
     monkeypatch.setattr(server, "spotify_auth", auth)
     monkeypatch.setattr(server, "spotify_client", lambda: sp)
+    monkeypatch.setattr(server, "catalogue", sp)  # track lookups (Deezer)
     monkeypatch.setattr(server, "_signin_problem", None)
     if tmp_path is not None:
         monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(tmp_path)))
@@ -364,34 +365,14 @@ def test_an_exhausted_quota_has_its_own_code(monkeypatch):
     assert res.json()["code"] == "quota_exceeded"
 
 
-def test_search_without_a_spotify_connection_uses_the_proxy(monkeypatch):
-    _wire(monkeypatch, connected=False)
-    proxy = FakeSpotify()
-    monkeypatch.setattr(server, "proxy_client", lambda: proxy)
+def test_search_works_without_a_spotify_connection(monkeypatch):
+    # Track lookups are Deezer's, from the user's own computer: no Spotify needed.
+    _, sp = _wire(monkeypatch, connected=False)
 
     res = _client().get("/api/spotify/search", params={"q": "pulse"})
 
     assert res.status_code == 200
-    assert proxy.calls == [("search", "pulse", 0)]
-
-
-def test_a_connected_user_searches_with_their_own_sign_in(monkeypatch):
-    _, sp = _wire(monkeypatch, connected=True)
-    monkeypatch.setattr(server, "proxy_client", lambda: (_ for _ in ()).throw(AssertionError))
-
-    _client().get("/api/spotify/search", params={"q": "pulse"})
-
     assert sp.calls == [("search", "pulse", 0)]
-
-
-def test_without_a_connection_or_a_proxy_search_needs_spotify(monkeypatch):
-    _wire(monkeypatch, connected=False)
-    monkeypatch.setattr(server, "proxy_client", lambda: None)
-
-    res = _client().get("/api/spotify/search", params={"q": "pulse"})
-
-    assert res.status_code == 401
-    assert res.json()["code"] == "not_connected"
 
 
 def test_playlists_still_need_a_connection(monkeypatch):
@@ -457,3 +438,15 @@ def test_a_playlist_can_be_made_with_tracks_and_a_description(monkeypatch):
     assert res.status_code == 200
     assert ("create", "SUBJOHNICS", False, "From a set") in sp.calls
     assert sp.added == [("new", ["spotify:track:1", "spotify:track:2"])]
+
+
+def test_a_search_for_a_spotify_playlist_uses_spotify(monkeypatch):
+    # Tracks added to a Spotify playlist need Spotify ids.
+    _, sp = _wire(monkeypatch, connected=True)
+    deezer = FakeSpotify()
+    monkeypatch.setattr(server, "catalogue", deezer)
+
+    _client().get("/api/spotify/search", params={"q": "pulse", "service": "spotify"})
+
+    assert sp.calls == [("search", "pulse", 0)]
+    assert deezer.calls == []

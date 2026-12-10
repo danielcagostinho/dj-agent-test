@@ -2,7 +2,8 @@ import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-/** A search box with a leading magnifier and a trailing clear (✕) button. */
+/** A search box with a leading magnifier and a trailing clear (✕) button.
+    `size="sm"` matches a small Button's height. */
 export function SearchInput({
   value,
   onChange,
@@ -11,7 +12,9 @@ export function SearchInput({
   onFocus,
   onBlur,
   disabled,
+  size = "default",
 }: {
+  size?: "default" | "sm";
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -30,7 +33,7 @@ export function SearchInput({
         onBlur={onBlur}
         placeholder={placeholder}
         disabled={disabled}
-        className="px-8"
+        className={cn("px-8", size === "sm" && "h-8 text-xs")}
       />
       {value && (
         <button

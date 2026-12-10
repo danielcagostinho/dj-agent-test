@@ -182,3 +182,47 @@ def test_a_mashup_on_one_line_is_split_into_its_tracks():
         ("Said The Sky & William Black", "All Falls Down", 1, 0),
         ("William Black & Afinity", "Let Me Go", 1, 0),
     ]
+
+
+def test_list_bullets_are_not_part_of_the_artist():
+    text = "- Odd Mob - Never Alone\n• Bicep - Glue\n* Four Tet - Baby"
+    assert _ids(text) == [
+        ("Odd Mob", "Never Alone", ""),
+        ("Bicep", "Glue", ""),
+        ("Four Tet", "Baby", ""),
+    ]
+
+
+def test_a_featured_artist_without_brackets_is_left_out_of_the_title():
+    text = (
+        "Odd Mob - Never Alone Ft. Lizzy Land\n"
+        "A - Song feat. Someone (Extended Mix)\n"
+        "B - Tune featuring C"
+    )
+    assert _ids(text) == [
+        ("Odd Mob", "Never Alone", ""),
+        ("A", "Song", "Extended Mix"),
+        ("B", "Tune", ""),
+    ]
+
+
+def test_a_dash_after_the_timestamp_is_not_part_of_the_artist():
+    tracks = parse_tracklist(
+        "0:00 - Dabin - EDC Intro\n1:28 - Dabin, Said the Sky - In the End (Roy Knox Remix)"
+    )
+    assert [(t["artist"], t["title"], t["at"]) for t in tracks] == [
+        ("Dabin", "EDC Intro", 0),
+        ("Dabin, Said the Sky", "In the End", 88),
+    ]
+
+
+def test_an_x_mashup_of_two_tracks_is_split():
+    tracks = parse_tracklist(
+        "6:09 - Yeah Yeah Yeahs - Heads Will Roll x Afrojack, Eva Simons - Take Over Control\n"
+        "7:23 - Dabin x Trella - Worlds Away"
+    )
+    assert [(t["artist"], t["title"], t["n"], t["at"]) for t in tracks] == [
+        ("Yeah Yeah Yeahs", "Heads Will Roll", 1, 369),
+        ("Afrojack, Eva Simons", "Take Over Control", 1, 369),
+        ("Dabin x Trella", "Worlds Away", 2, 443),
+    ]
