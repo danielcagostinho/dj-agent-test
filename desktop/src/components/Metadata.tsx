@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, Loader2, Search, Square, X } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
@@ -607,7 +608,8 @@ export function MetadataDialog({
     }
   }
 
-  return (
+  // Rendered at the top of the page so it sits above the set player.
+  return createPortal(
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
@@ -688,7 +690,8 @@ export function MetadataDialog({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
