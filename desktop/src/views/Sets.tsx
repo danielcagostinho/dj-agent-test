@@ -344,7 +344,7 @@ function SetDetail({
                     {together ? "" : t.n}
                   </span>
                   {together ? (
-                    <span className="w-16 shrink-0 px-1 text-xs text-muted-foreground">
+                    <span className="w-[4.5rem] shrink-0 px-2 text-xs text-muted-foreground">
                       w/
                     </span>
                   ) : t.at !== null && canSeek ? (
@@ -359,12 +359,12 @@ function SetDetail({
                         );
                       }}
                       title="Play from here"
-                      className="w-16 shrink-0 rounded px-1 text-left text-xs tabular-nums text-sky-300 hover:bg-accent"
+                      className="-my-1 w-[4.5rem] shrink-0 rounded-md px-2 py-1 text-left text-xs tabular-nums text-sky-300 hover:bg-accent hover:text-sky-200"
                     >
                       {clock(t.at)}
                     </button>
                   ) : (
-                    <span className="w-16 shrink-0 text-xs tabular-nums text-muted-foreground">
+                    <span className="w-[4.5rem] shrink-0 px-2 text-xs tabular-nums text-muted-foreground">
                       {t.at !== null ? clock(t.at) : ""}
                     </span>
                   )}
