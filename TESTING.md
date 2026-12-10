@@ -75,6 +75,20 @@ sign-in. If it doesn't work, use **Let the developer know** under the error.
 "Remove playlist" takes it out of your Spotify library (Spotify has no true
 delete).
 
+### New in 0.5
+
+- **1001Tracklists inside the app:** **Find on 1001Tracklists** on a set, or
+  **Search 1001Tracklists** on the Wishlist, opens the site in the app. Sign in
+  once (a free account; you stay signed in), open a set's tracklist, and click
+  **Import to this set** / **Import to wishlist**. Copying tracklists needs an
+  account.
+- **More tracklists by themselves:** YouTube sets without chapters use the top
+  comment that lists the tracks.
+- **Listen before saving:** search results and pasted links have **Play**; the
+  player bar has **Save**.
+- **IDs:** click **ID · check** in a set, or **Check** on the Wishlist, to see
+  whether the tracklist has been updated.
+
 ### New in 0.4
 
 - **Folders update by themselves:** add a track to your Library or Staging
