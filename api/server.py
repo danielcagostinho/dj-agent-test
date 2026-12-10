@@ -30,7 +30,12 @@ from dj_agent.config import (
     set_history,
 )
 from dj_agent.feedback import FeedbackThrottle
-from dj_agent.library import FilesystemLibrary, _parse_filename, count_audio_files
+from dj_agent.library import (
+    FilesystemLibrary,
+    _parse_filename,
+    count_audio_files,
+    folder_fingerprint,
+)
 from dj_agent.match import LibraryIndex
 from dj_agent.metadata import MetadataScanner, MetadataStore
 from dj_agent.musicbrainz import MusicBrainz
@@ -162,6 +167,17 @@ def library() -> dict:
     except RuntimeError:
         return {"configured": False, "total": 0, "rows": []}
     return {"configured": True, "total": len(rows), "rows": rows}
+
+
+@api.get("/api/folders/changes")
+def folder_changes() -> dict:
+    """A fingerprint of each configured folder. The window polls this and reloads
+    the Library or Staging view only when its folder's fingerprint changes."""
+    cfg = load_config()
+    return {
+        "library": folder_fingerprint(cfg.library_path) if cfg.library_path else None,
+        "staging": folder_fingerprint(cfg.staging_path) if cfg.staging_path else None,
+    }
 
 
 @api.get("/api/staging")

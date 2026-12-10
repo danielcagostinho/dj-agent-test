@@ -129,3 +129,51 @@ def test_count_audio_files_counts_supported_audio_in_subfolders(tmp_path):
 def test_count_audio_files_rejects_a_missing_folder(tmp_path):
     with pytest.raises(NotADirectoryError):
         count_audio_files(tmp_path / "nope")
+
+
+# --- folder fingerprints: how the app notices files added or removed --------
+
+from dj_agent.library import folder_fingerprint  # noqa: E402
+
+
+def test_a_fingerprint_is_stable_while_nothing_changes(tmp_path):
+    (tmp_path / "A - One.mp3").write_bytes(b"x")
+    assert folder_fingerprint(tmp_path) == folder_fingerprint(tmp_path)
+
+
+def test_adding_a_track_changes_the_fingerprint_even_in_a_subfolder(tmp_path):
+    (tmp_path / "A - One.mp3").write_bytes(b"x")
+    before = folder_fingerprint(tmp_path)
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "B - Two.flac").write_bytes(b"y")
+    assert folder_fingerprint(tmp_path) != before
+
+
+def test_removing_or_renaming_a_track_changes_the_fingerprint(tmp_path):
+    song = tmp_path / "A - One.mp3"
+    song.write_bytes(b"x")
+    before = folder_fingerprint(tmp_path)
+    song.rename(tmp_path / "A - Uno.mp3")
+    renamed = folder_fingerprint(tmp_path)
+    (tmp_path / "A - Uno.mp3").unlink()
+    assert len({before, renamed, folder_fingerprint(tmp_path)}) == 3
+
+
+def test_a_file_still_copying_in_changes_the_fingerprint_as_it_grows(tmp_path):
+    song = tmp_path / "A - One.wav"
+    song.write_bytes(b"x")
+    before = folder_fingerprint(tmp_path)
+    song.write_bytes(b"x" * 1000)
+    assert folder_fingerprint(tmp_path) != before
+
+
+def test_non_audio_files_dont_count(tmp_path):
+    (tmp_path / "A - One.mp3").write_bytes(b"x")
+    before = folder_fingerprint(tmp_path)
+    (tmp_path / "cover.jpg").write_bytes(b"img")
+    (tmp_path / ".DS_Store").write_bytes(b"")
+    assert folder_fingerprint(tmp_path) == before
+
+
+def test_a_missing_folder_has_no_fingerprint(tmp_path):
+    assert folder_fingerprint(tmp_path / "gone") is None

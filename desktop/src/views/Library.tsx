@@ -6,7 +6,8 @@ import {
   Play,
   RefreshCw,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrivedNote, useArrived } from "@/components/ArrivedNote";
 import { FolderNotSet } from "@/components/FolderNotSet";
 import {
   currentGenres,
@@ -23,6 +24,7 @@ import { Select } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { type LibraryResponse, type LibraryRow, api } from "@/lib/api";
+import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useSpotify } from "@/lib/useSpotify";
 import { cn } from "@/lib/utils";
 
@@ -141,21 +143,30 @@ export function LibraryView({
   };
   const [editing, setEditing] = useState<string | null>(null);
 
-  async function load() {
-    setLoading(true);
+  const arrived = useArrived();
+  const shown = useRef<string[] | null>(null);
+
+  // `quiet` reloads (the folder changed on its own) keep the list on screen.
+  async function load(quiet = false) {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
-      setData(await api.library());
+      const res = await api.library();
+      const paths = res.rows.map((r) => r.path);
+      if (quiet) arrived.compare(shown.current, paths);
+      shown.current = paths;
+      setData(res);
     } catch (e) {
-      setError(String(e));
+      if (!quiet) setError(String(e));
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }
 
   useEffect(() => {
     void load();
   }, []);
+  useFolderChanges("library", () => void load(true));
 
   const formats = useMemo(() => {
     const counts = new Map<string, number>();
@@ -197,7 +208,9 @@ export function LibraryView({
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between px-8 pt-7">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
+          <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
+            Library <ArrivedNote count={arrived.count} />
+          </h1>
           <p className="text-sm text-muted-foreground">Everything you own.</p>
         </div>
         <div className="flex gap-2">

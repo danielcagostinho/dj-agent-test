@@ -6,6 +6,9 @@ Identity is parsed from the filename, which follows the convention
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,6 +77,29 @@ def count_audio_files(folder: str | Path) -> int:
     if not root.is_dir():
         raise NotADirectoryError(f"not a folder: {root}")
     return sum(1 for p in root.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS)
+
+
+def folder_fingerprint(folder: str | Path) -> str | None:
+    """A short hash of the audio files under a folder (names, sizes, modified
+    times), or None if the folder isn't there. The app polls it to notice tracks
+    being added, removed, renamed or still copying in, without reloading the
+    whole library. Stats files only; never opens them."""
+    root = Path(folder)
+    if not root.is_dir():
+        return None
+    entries: list[str] = []
+    stack = [str(root)]
+    while stack:
+        with contextlib.suppress(OSError), os.scandir(stack.pop()) as it:
+            for e in it:
+                with contextlib.suppress(OSError):
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(e.path)
+                    elif os.path.splitext(e.name)[1].lower() in AUDIO_EXTENSIONS:
+                        st = e.stat()
+                        entries.append(f"{e.path}\0{st.st_size}\0{st.st_mtime_ns}")
+    entries.sort()
+    return hashlib.sha1("\n".join(entries).encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 class FilesystemLibrary:

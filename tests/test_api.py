@@ -209,3 +209,24 @@ def test_completed_onboarding_steps_are_saved(monkeypatch):
 
     assert res.status_code == 200
     assert calls == [["privacy"]]
+
+
+def test_folder_changes_reports_a_fingerprint_per_configured_folder(tmp_path, monkeypatch):
+    lib, stg = tmp_path / "lib", tmp_path / "stg"
+    lib.mkdir()
+    stg.mkdir()
+    monkeypatch.setattr(
+        server, "load_config", lambda: Config(library_path=str(lib), staging_path=str(stg))
+    )
+    first = _client().get("/api/folders/changes").json()
+
+    (stg / "A - New.mp3").write_bytes(b"x")
+    second = _client().get("/api/folders/changes").json()
+
+    assert first["library"] == second["library"]
+    assert first["staging"] != second["staging"]
+
+
+def test_folder_changes_is_null_for_folders_not_set(monkeypatch):
+    monkeypatch.setattr(server, "load_config", lambda: Config())
+    assert _client().get("/api/folders/changes").json() == {"library": None, "staging": None}

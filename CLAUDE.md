@@ -16,6 +16,11 @@ See README.md for the layout and commands.
   (`Config.history_enabled`, default off; set in onboarding or Settings): nothing is
   recorded until the user ticks the box. It never leaves the machine; it's the
   record a future year-in-review is built from.
+- **Folder changes:** Library and Staging reload by themselves when tracks are
+  added, removed or renamed. The window polls `GET /api/folders/changes` every 3s
+  while visible (and on focus); it returns `folder_fingerprint()` per folder, a
+  hash of audio file names/sizes/mtimes (stats only, ~75 ms for 20k files).
+  Polling rather than OS watchers so external and network drives work too.
 - **Filename convention:** `Artist - Title (Version).ext`. A trailing parenthetical
   is a version only if it reads like one (mix/remix/edit/extended/vip/dub/…);
   other parens stay in the title. `feat.` credits are stripped.

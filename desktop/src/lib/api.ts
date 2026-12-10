@@ -327,6 +327,11 @@ export const api = {
     getJSON<{ low: number[]; mid: number[]; high: number[] }>(
       `/api/waveform?path=${encodeURIComponent(path)}`,
     ),
+  /** A fingerprint per folder that changes when tracks are added or removed. */
+  folderChanges: () =>
+    getJSON<{ library: string | null; staging: string | null }>(
+      "/api/folders/changes",
+    ),
   settings: () => getJSON<SettingsStatus>("/api/settings"),
   saveFolders: (folders: { library_path?: string; staging_path?: string }) =>
     sendJSON<SettingsStatus>("PUT", "/api/settings/folders", folders),
