@@ -20,6 +20,8 @@ import {
   type LibraryRow,
   type WishItem,
   awaitingReview,
+  isTracklistsUrl,
+  open1001,
   openInSpotify,
   wishlistApi,
 } from "@/lib/api";
@@ -36,6 +38,13 @@ function addedOn(ts: number): string {
 }
 
 const FOLDER = { staging: "Staging", library: "Library" } as const;
+
+/** A tracklist page: 1001Tracklists ones in the app (signed in), others in
+ *  the browser. */
+function checkTracklist(url: string) {
+  if (isTracklistsUrl(url)) open1001({ url });
+  else window.open(url, "_blank");
+}
 const PAGE_SIZE = 20;
 
 /** The arrived file, as the player wants it. */
@@ -369,16 +378,16 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
                       {ids[0].source.tracklist || "Pasted tracklist"}
                     </div>
                     {url && (
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
-                        title={url}
-                        className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-sky-300 hover:bg-accent"
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => checkTracklist(url)}
+                        title={`See if these have been identified: ${url}`}
+                        className="shrink-0 text-sky-300 hover:text-sky-200"
                       >
                         Check the tracklist{" "}
                         <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
+                      </Button>
                     )}
                   </div>
                   <ul className="space-y-0.5">
@@ -402,6 +411,17 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
                         <span className="shrink-0 text-xs text-muted-foreground">
                           {addedOn(i.added_at)}
                         </span>
+                        {i.source.tracklist_url && (
+                          <button
+                            onClick={() =>
+                              checkTracklist(i.source.tracklist_url!)
+                            }
+                            title="Check the tracklist: has this been identified?"
+                            className="shrink-0 rounded px-2 py-1 text-xs text-sky-300 opacity-0 hover:bg-accent hover:text-sky-200 focus-visible:opacity-100 group-hover:opacity-100"
+                          >
+                            Check
+                          </button>
+                        )}
                         <button
                           onClick={() => void w.remove(i.uri)}
                           title="Stop tracking this ID"

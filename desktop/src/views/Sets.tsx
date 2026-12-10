@@ -403,9 +403,17 @@ function SetDetail({
                     )}
                   </span>
                   {t.id && (
-                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold uppercase text-amber-300">
-                      ID
-                    </span>
+                    <button
+                      onClick={() =>
+                        isTracklistsUrl(set.tracklist_url)
+                          ? open1001({ url: set.tracklist_url! })
+                          : open1001({ query: findQuery })
+                      }
+                      title="Check 1001Tracklists: has this been identified?"
+                      className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300 hover:bg-amber-500/25"
+                    >
+                      ID · check
+                    </button>
                   )}
                 </li>
               );
