@@ -425,24 +425,35 @@ export function SetPlayerProvider({
                 onExpand();
               }}
               title="Open the set"
-              className="w-56 shrink-0 text-left"
+              className="w-80 min-w-0 shrink text-left"
             >
+              {/* The set first; the track playing in it underneath. */}
               <div
                 className="truncate text-sm font-medium"
                 title={current.title}
               >
-                {playingTrack
-                  ? `${playingTrack.title}${playingTrack.version ? ` (${playingTrack.version})` : ""}`
-                  : current.title}
+                {current.title}
               </div>
-              <div className="truncate text-xs text-muted-foreground">
-                <PlatformIcon
-                  platform={current.platform}
-                  className="mr-1 inline h-3 w-3 align-[-1px]"
-                />
-                {playingTrack
-                  ? `${playingTrack.artist} · ${current.title}`
-                  : (current.author ?? "")}
+              <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                <PlatformIcon platform={current.platform} className="h-3 w-3" />
+                <span
+                  className="truncate"
+                  title={
+                    playingTrack
+                      ? `${playingTrack.artist} - ${playingTrack.title}`
+                      : undefined
+                  }
+                >
+                  {playingTrack ? (
+                    <>
+                      <span className="text-foreground/80">▸ </span>
+                      {playingTrack.artist} - {playingTrack.title}
+                      {playingTrack.version ? ` (${playingTrack.version})` : ""}
+                    </>
+                  ) : (
+                    (current.author ?? "")
+                  )}
+                </span>
               </div>
             </button>
 
