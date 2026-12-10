@@ -2,7 +2,9 @@
 
 Thanks for trying this. It's an early build: a desktop app that browses and plays
 your DJ library. **It only reads your music.** Nothing is renamed, retagged, moved
-or deleted. The only thing it writes is its own settings, in `~/.dj-agent-test-app/`.
+or deleted. It writes only its own files, in `~/.dj-agent-test-app/`: your settings,
+and, only if you tick the box during setup, a history of tracks you add and play,
+kept on your computer for future features. Nothing is sent anywhere.
 
 ## 1. Download
 
@@ -35,6 +37,9 @@ The app isn't code-signed yet, so your computer will warn you the first time.
    **More info → Run anyway**.
 2. Follow the installer.
 
+**Updating to a new version:** install it the same way, over the old one. Your
+folders and choices are kept, and setup only shows you what's new.
+
 **Optional: check the download.** `SHA256SUMS.txt` on the release lists each
 file's checksum. Compare with `shasum -a 256 <file>` (Mac) or
 `certutil -hashfile <file> SHA256` (Windows).
@@ -52,6 +57,30 @@ file's checksum. Compare with `shasum -a 256 <file>` (Mac) or
 
 Supported formats: MP3, FLAC, WAV, AIFF. Filenames are expected to look like
 `Artist - Title (Version).mp3`; tell us about files that come out wrong.
+
+### Spotify (optional)
+
+Connect Spotify during setup or in **Settings** to see your playlists in the
+**Spotify** tab. Tracks you already have show **In library**. You can create
+playlists, remove them, and add (via search) or remove tracks in playlists you
+own.
+
+This test build can only connect a handful of Spotify accounts: send Daniel the
+email address of your Spotify account first, or Spotify will refuse the
+sign-in. If it doesn't work, use **Let the developer know** under the error.
+"Remove playlist" takes it out of your Spotify library (Spotify has no true
+delete).
+
+### Metadata (needs Spotify)
+
+In **Library**, click **Find metadata**. The app looks each track up on Spotify
+(album, artwork, release date, label) and MusicBrainz (genre). Matches wait in
+**Review metadata** until you accept them; **Accept all exact matches** does the
+easy ones at once. If your file is a remix or edit Spotify doesn't have, it
+suggests the original, marked **Original version only**. Click a track's status
+(**Synced**, **Review**, **Not found**) to fix the match or edit details by hand.
+Nothing is written to your files. A big library takes a while: it goes gently to
+stay within Spotify's and MusicBrainz's limits, and you can stop and resume.
 
 ## 4. Reporting problems
 

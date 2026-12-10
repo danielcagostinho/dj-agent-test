@@ -7,8 +7,20 @@ any track with a frequency-coloured waveform.
 
 **Testers:** start with [TESTING.md](TESTING.md). It covers download, install and how to report bugs.
 
-It only reads your files — nothing is renamed, retagged, moved or deleted. The
-one thing it writes is its own settings, in `~/.dj-agent-test-app/`.
+It only reads your files — nothing is renamed, retagged, moved or deleted. It
+writes only its own files, in `~/.dj-agent-test-app/`: settings, caches, and, if
+the user opts in during setup, a local history of tracks added and played
+(`history.jsonl`) that never leaves the machine.
+
+Optionally, it connects to **Spotify** (sign-in in the browser, PKCE, no client
+secret) to show the user's playlists, mark tracks already in the library, and
+add or remove tracks and playlists; and it looks library tracks up on Spotify
+and **MusicBrainz** (by ISRC, for genre) to suggest metadata the user reviews.
+Metadata is stored only in the app's own `metadata.json`, never in the files.
+
+Network access, all user-initiated: Spotify, MusicBrainz, and **Web3Forms** when
+a tester sends a problem report (throttled by the sidecar). The Spotify token is
+stored in `~/.dj-agent-test-app/spotify.json`, readable only by the user.
 
 ## How it works
 
