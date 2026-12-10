@@ -541,3 +541,95 @@ export const wishlistApi = {
 
 /** A wish whose track has turned up and hasn't been reviewed yet. */
 export const awaitingReview = (i: WishItem) => !!i.arrival && !i.got_at;
+
+/** A saved YouTube / SoundCloud set (see dj_agent/sets.py). */
+export interface SavedSet {
+  id: string;
+  platform: "youtube" | "soundcloud";
+  key: string;
+  url: string;
+  title: string;
+  author: string | null;
+  image: string | null;
+  /** The site's own embeddable player, or null if it can't be embedded. */
+  embed: string | null;
+  added_at: number;
+  tracklist: (TracklistLine & { at: number | null })[] | null;
+  tracklist_text: string | null;
+  tracklist_url: string | null;
+  /** Where the tracklist came from: pasted, or the YouTube video's chapters. */
+  tracklist_source?: "pasted" | "youtube" | "soundcloud" | null;
+  favorite?: boolean;
+  /** Where the user got to (seconds), to resume from. */
+  position?: number;
+}
+
+/** A YouTube video found by searching (to save as a set). */
+export interface YouTubeResult {
+  id: string;
+  title: string;
+  channel: string | null;
+  image: string | null;
+  published: string | null;
+  url: string;
+}
+
+export const setsApi = {
+  /** YouTube videos for a search; throws with the reason (busy, offline…). */
+  search: async (q: string) => {
+    const res = await fetch(
+      `${API_BASE}/api/sets/search?q=${encodeURIComponent(q)}`,
+      { headers: AUTH },
+    );
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok)
+      throw new Error(
+        res.status === 429
+          ? "YouTube search is busy right now (it has a small daily allowance). Try again later, or paste a link."
+          : (body.detail ?? `search failed (${res.status})`),
+      );
+    return (body as { items: YouTubeResult[] }).items;
+  },
+  all: () => getJSON<{ sets: SavedSet[] }>("/api/sets").then((r) => r.sets),
+  /** Save a set; throws with the server's reason (not a set link, private…). */
+  add: async (url: string) => {
+    const res = await fetch(`${API_BASE}/api/sets`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...AUTH },
+      body: JSON.stringify({ url }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok)
+      throw new Error(body.detail ?? `couldn't save (${res.status})`);
+    return body as { set: SavedSet; added: boolean };
+  },
+  setTracklist: (id: string, text: string, url: string | null) =>
+    sendJSON<{ set: SavedSet }>(
+      "PUT",
+      `/api/sets/${encodeURIComponent(id)}/tracklist`,
+      { text, url },
+    ).then((r) => r.set),
+  remove: (id: string) =>
+    sendJSON<void>("DELETE", `/api/sets/${encodeURIComponent(id)}`),
+  savePosition: (id: string, at: number) =>
+    sendJSON<void>("PUT", `/api/sets/${encodeURIComponent(id)}/position`, {
+      at,
+    }),
+  favorite: (id: string, favorite: boolean) =>
+    sendJSON<{ set: SavedSet }>(
+      "PUT",
+      `/api/sets/${encodeURIComponent(id)}/favorite`,
+      { favorite },
+    ).then((r) => r.set),
+  /** Fill a YouTube set's tracklist from its chapters; throws with the reason. */
+  chapters: async (id: string) => {
+    const res = await fetch(
+      `${API_BASE}/api/sets/${encodeURIComponent(id)}/chapters`,
+      { method: "POST", headers: AUTH },
+    );
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok)
+      throw new Error(body.detail ?? `couldn't get chapters (${res.status})`);
+    return (body as { set: SavedSet }).set;
+  },
+};

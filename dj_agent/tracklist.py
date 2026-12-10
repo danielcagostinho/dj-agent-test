@@ -20,8 +20,9 @@ from dj_agent.match import _version, normalize
 _DASH = re.compile("\\s+[-\u2013\u2014]\\s+")  # hyphen, en dash, em dash
 _NUMBERED = re.compile(r"^(?:#\s*\d{1,3}|\d{1,3}[.)])\s*")
 _BARE_NUMBER = re.compile(r"^\d{1,3}\s+")
-_TIMESTAMP = re.compile(r"^\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*")
+_TIMESTAMP = re.compile(r"^\[?(\d{1,2}):(\d{2})(?::(\d{2}))?\]?\s*")
 _PLAYED_WITH = re.compile(r"^w/\s*", re.IGNORECASE)
+_MID_WITH = re.compile(r"\s+w/\s+", re.IGNORECASE)
 _LABEL = re.compile(r"\s*\[[^\]]*\]\s*$")
 _URL = re.compile(r"https?://[^\s<>\"']+")
 
@@ -32,6 +33,7 @@ def find_url(text: str) -> str | None:
     return m.group(0).rstrip(".,)") if m else None
 
 
+_TRAILING_TIME = re.compile(r"\s+[(\[]?(\d{1,2}):(\d{2})(?::(\d{2}))?[)\]]?$")
 _NUMBER_IN = re.compile(r"^#?\s*(\d{1,3})")
 _ID_VERSION = re.compile(r"\bID\b")  # "(ID Remix)", "(ID Edit)": an unknown cut
 
@@ -50,10 +52,20 @@ def tracklist_title(text: str) -> str | None:
     return None
 
 
-def _clean(line: str, bare_numbers: bool) -> tuple[str, int | None, bool]:
-    """The line without decoration, the set's own number for it (if any), and
-    whether it was played with the previous track ("w/")."""
-    line = _TIMESTAMP.sub("", line.strip())
+def _seconds(m: re.Match) -> int:
+    a, b, c = m.group(1), m.group(2), m.group(3)
+    return int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b)
+
+
+def _clean(line: str, bare_numbers: bool) -> tuple[str, int | None, bool, int | None]:
+    """The line without decoration, the set's own number for it (if any),
+    whether it was played with the previous track ("w/"), and when it starts
+    (seconds into the set) if the line has a timestamp."""
+    line = line.strip()
+    at = None
+    if m := _TIMESTAMP.match(line):
+        at = _seconds(m)
+        line = line[m.end() :]
     number = None
     if m := _NUMBERED.match(line):
         number = int(_NUMBER_IN.match(m.group(0)).group(1))
@@ -61,19 +73,26 @@ def _clean(line: str, bare_numbers: bool) -> tuple[str, int | None, bool]:
     elif bare_numbers and (m := _BARE_NUMBER.match(line)):
         number = int(m.group(0))
         line = line[m.end() :]
-    line = _TIMESTAMP.sub("", line)  # "01. [12:34] …"
+    if m := _TIMESTAMP.match(line):  # "01. [12:34] …"
+        at = _seconds(m)
+        line = line[m.end() :]
     with_previous = bool(_PLAYED_WITH.match(line))
     line = _PLAYED_WITH.sub("", line)
-    return _LABEL.sub("", line).strip(), number, with_previous
+    if at is None and (m := _TRAILING_TIME.search(line)):  # "Artist - Title 12:34"
+        at = _seconds(m)
+        line = line[: m.start()]
+    return _LABEL.sub("", line).strip(), number, with_previous, at
 
 
 def parse_tracklist(text: str) -> list[dict]:
     """The tracks in a pasted list, in order: n (its number in the set: the
     list's own numbering if it has one, and a "w/" track shares the number of
     the one it was played with), line (as pasted), artist, title, version, and
-    id (an unidentified track, or an unidentified remix/edit of a known one).
+    id (an unidentified track, or an unidentified remix/edit of a known one),
+    and at (seconds into the set, when the line has a timestamp).
     Repeats are listed once; IDs never count as repeats."""
-    lines = [ln.strip() for ln in text.splitlines() if _DASH.search(ln)]
+    # Lines with a link are never tracks (e.g. "Follow us: https://… - socials").
+    lines = [ln.strip() for ln in text.splitlines() if _DASH.search(ln) and not _URL.search(ln)]
     # "01 Artist - Title": only a numbered list's leading numbers are numbering;
     # otherwise "2 Unlimited" keeps its 2.
     bare = sum(bool(_BARE_NUMBER.match(_TIMESTAMP.sub("", ln))) for ln in lines)
@@ -81,33 +100,38 @@ def parse_tracklist(text: str) -> list[dict]:
 
     out, seen, n = [], set(), 0
     for line in lines:
-        cleaned, number, with_previous = _clean(line, bare_numbers)
-        parts = _DASH.split(cleaned, maxsplit=1)
-        if len(parts) != 2 or not parts[0] or not parts[1]:
-            continue
-        n = number if number is not None else (n if with_previous and n else n + 1)
-        # Normalise the dash so the filename parser splits it.
-        parsed = _parse_filename(f"{parts[0].strip()} - {parts[1].strip()}")
-        artist, title = parsed.artist.strip(), parsed.title.strip()
-        version = parsed.version or ""
-        unidentified = (
-            normalize(title) == "id"
-            or normalize(artist) == "id"
-            or bool(_ID_VERSION.search(version))
-        )
-        if not unidentified:
-            key = (normalize(artist), normalize(title), _version(version))
-            if key in seen:
+        cleaned, number, with_previous, at = _clean(line, bare_numbers)
+        # "A - X w/ B - Y" on one line: a mashup, each part its own track.
+        for k, piece in enumerate(_MID_WITH.split(cleaned)):
+            parts = _DASH.split(_LABEL.sub("", piece).strip(), maxsplit=1)
+            if len(parts) != 2 or not parts[0] or not parts[1]:
                 continue
-            seen.add(key)
-        out.append(
-            {
-                "n": n,
-                "line": line,
-                "artist": artist,
-                "title": title,
-                "version": version,
-                "id": unidentified,
-            }
-        )
+            together = with_previous or k > 0
+            n = number if number is not None and k == 0 else (n if together and n else n + 1)
+            left, right = parts[0].strip(), parts[1].strip()
+            # Normalise the dash so the filename parser splits it.
+            parsed = _parse_filename(f"{left} - {right}")
+            artist, title = parsed.artist.strip(), parsed.title.strip()
+            version = parsed.version or ""
+            unidentified = (
+                normalize(title) == "id"
+                or normalize(artist) == "id"
+                or bool(_ID_VERSION.search(version))
+            )
+            if not unidentified:
+                key = (normalize(artist), normalize(title), _version(version))
+                if key in seen:
+                    continue
+                seen.add(key)
+            out.append(
+                {
+                    "n": n,
+                    "line": line,
+                    "artist": artist,
+                    "title": title,
+                    "version": version,
+                    "id": unidentified,
+                    "at": at,
+                }
+            )
     return out

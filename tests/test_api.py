@@ -113,13 +113,15 @@ def test_there_is_no_way_to_write_to_the_users_files():
     # The app is read-only over the user's music: the only non-GET routes write the
     # app's own files (the folder setting, and the local play history).
     # Spotify routes write to the user's Spotify account and metadata routes to the
-    # app's own metadata.json / wishlist.json; none touch the user's files.
+    # app's own metadata.json / wishlist.json / sets.json; none touch the user's files.
     writes = {
         (method, route.path)
         for route in server.api.routes
         for method in getattr(route, "methods", set())
         if method not in {"GET", "HEAD"}
-        and not route.path.startswith(("/api/spotify/", "/api/metadata", "/api/wishlist"))
+        and not route.path.startswith(
+            ("/api/spotify/", "/api/metadata", "/api/wishlist", "/api/sets")
+        )
     }
     assert writes == {
         ("PUT", "/api/settings/folders"),

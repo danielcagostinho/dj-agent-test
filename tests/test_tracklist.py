@@ -145,3 +145,40 @@ def test_a_title_with_two_parentheticals_keeps_the_subtitle():
     still = next(t for t in parse_tracklist(TL1001) if t["n"] == 32)
     assert still["title"] == "Still Here (With The Ones That I Came With)"
     assert still["version"] == "ID Remix"
+
+
+def test_timestamps_are_kept_in_seconds_for_jumping_to_a_track():
+    tracks = parse_tracklist(
+        "0:00 Bicep - Glue\n[12:34] Overmono - So U Kno\n1:02:03 Four Tet - Baby\nA - B"
+    )
+    assert [t["at"] for t in tracks] == [0, 754, 3723, None]
+
+
+def test_a_youtube_description_with_chapters():
+    desc = """Recorded live at Printworks.
+
+Tracklist:
+00:00 Intro
+02:15 Bicep - Glue
+1. 07:40 Overmono - So U Kno
+Four Tet - Baby (12:05)
+Fred again.. \u2013 Delilah 1:01:30
+
+Follow us: https://instagram.com/x - socials"""
+    tracks = parse_tracklist(desc)
+    assert [(t["title"], t["at"]) for t in tracks] == [
+        ("Glue", 135),
+        ("So U Kno", 460),
+        ("Baby", 725),
+        ("Delilah", 3690),
+    ]
+
+
+def test_a_mashup_on_one_line_is_split_into_its_tracks():
+    tracks = parse_tracklist(
+        "0:00 Said The Sky & William Black - All Falls Down w/ William Black & Afinity - Let Me Go"
+    )
+    assert [(t["artist"], t["title"], t["n"], t["at"]) for t in tracks] == [
+        ("Said The Sky & William Black", "All Falls Down", 1, 0),
+        ("William Black & Afinity", "Let Me Go", 1, 0),
+    ]

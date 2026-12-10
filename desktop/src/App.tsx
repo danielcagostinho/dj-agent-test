@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { ArrivalToast } from "@/components/ArrivalToast";
 import { PlayerProvider } from "@/components/PlayerProvider";
+import { SetPlayerProvider } from "@/components/SetPlayer";
 import { Sidebar, type ViewId } from "@/components/Sidebar";
 import { api } from "@/lib/api";
 import { useWishlistArrivals } from "@/lib/useWishlistArrivals";
@@ -10,6 +11,7 @@ import {
   OnboardingView,
   type StepId,
 } from "@/views/Onboarding";
+import { SetsView } from "@/views/Sets";
 import { SettingsView } from "@/views/Settings";
 import { SpotifyView } from "@/views/Spotify";
 import { WishlistView } from "@/views/Wishlist";
@@ -17,6 +19,7 @@ import { StagingView } from "@/views/Staging";
 
 const VIEWS: ViewId[] = [
   "spotify",
+  "sets",
   "wishlist",
   "library",
   "staging",
@@ -109,49 +112,52 @@ export default function App() {
 
   return (
     <PlayerProvider>
-      <div className="flex h-full w-full motion-safe:animate-appear">
-        {/* The window is frameless (titleBarStyle: hiddenInset), so it can only be
+      <SetPlayerProvider onExpand={() => pushView("sets")}>
+        <div className="flex h-full w-full motion-safe:animate-appear">
+          {/* The window is frameless (titleBarStyle: hiddenInset), so it can only be
             moved by an -webkit-app-region: drag zone. This slim top strip is that
             handle; it sits above every view's header (titles start at pt-7) and
             below any overlay, so it never blocks a control. */}
-        <div className="fixed inset-x-0 top-0 z-30 h-7 [-webkit-app-region:drag]" />
-        <Sidebar
-          active={view}
-          onSelect={pushView}
-          onBack={goBack}
-          onForward={goForward}
-          canBack={hiRef.current > 0}
-          canForward={hiRef.current < histRef.current.length - 1}
-          badges={{ wishlist: arrivals.waiting.length }}
-        />
-        <main className="min-w-0 flex-1">
-          {view === "settings" && (
-            <SettingsView onDone={() => pushView("library")} />
-          )}
-          {view === "library" && (
-            <LibraryView
-              query={libraryQuery}
-              onQueryChange={setLibraryQuery}
-              onOpenSettings={() => pushView("settings")}
-            />
-          )}
-          {view === "staging" && (
-            <StagingView onOpenSettings={() => pushView("settings")} />
-          )}
-          {view === "spotify" && <SpotifyView />}
-          {view === "wishlist" && (
-            <WishlistView onReviewed={() => void arrivals.check()} />
-          )}
-        </main>
-        <ArrivalToast
-          items={arrivals.fresh}
-          onReview={() => {
-            arrivals.dismiss();
-            pushView("wishlist");
-          }}
-          onDismiss={arrivals.dismiss}
-        />
-      </div>
+          <div className="fixed inset-x-0 top-0 z-30 h-7 [-webkit-app-region:drag]" />
+          <Sidebar
+            active={view}
+            onSelect={pushView}
+            onBack={goBack}
+            onForward={goForward}
+            canBack={hiRef.current > 0}
+            canForward={hiRef.current < histRef.current.length - 1}
+            badges={{ wishlist: arrivals.waiting.length }}
+          />
+          <main className="min-w-0 flex-1">
+            {view === "settings" && (
+              <SettingsView onDone={() => pushView("library")} />
+            )}
+            {view === "library" && (
+              <LibraryView
+                query={libraryQuery}
+                onQueryChange={setLibraryQuery}
+                onOpenSettings={() => pushView("settings")}
+              />
+            )}
+            {view === "staging" && (
+              <StagingView onOpenSettings={() => pushView("settings")} />
+            )}
+            {view === "spotify" && <SpotifyView />}
+            {view === "sets" && <SetsView />}
+            {view === "wishlist" && (
+              <WishlistView onReviewed={() => void arrivals.check()} />
+            )}
+          </main>
+          <ArrivalToast
+            items={arrivals.fresh}
+            onReview={() => {
+              arrivals.dismiss();
+              pushView("wishlist");
+            }}
+            onDismiss={arrivals.dismiss}
+          />
+        </div>
+      </SetPlayerProvider>
     </PlayerProvider>
   );
 }

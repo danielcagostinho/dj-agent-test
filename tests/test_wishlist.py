@@ -432,3 +432,26 @@ def test_the_api_returns_the_link_found_in_a_paste(monkeypatch, tmp_path):
         "/api/wishlist/tracklist/parse", json={"text": f"Bicep @ Boiler Room\n{URL}\n01. A - B"}
     ).json()
     assert named["title"] == "Bicep @ Boiler Room"
+
+
+def test_a_line_written_title_first_is_tried_the_other_way_round(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+
+    class Search:
+        def __init__(self):
+            self.queries = []
+
+        def search_tracks(self, q, offset=0):
+            self.queries.append(q)
+            return [_track(title="Allenora", artists=("YTIGAF",))] if "YTIGAF" in q else []
+
+    fake = Search()
+    monkeypatch.setattr(server, "public_client", lambda: fake)
+    monkeypatch.setattr(server, "load_config", lambda: Config())
+
+    res = client.post(
+        "/api/wishlist/tracklist/match", json={"artist": "Allenora", "title": "YTIGAF"}
+    ).json()
+
+    assert res["match"]["title"] == "Allenora"
+    assert res["swapped"] is True

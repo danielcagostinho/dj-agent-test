@@ -9,7 +9,7 @@ export default {
       return await proxy(request, env);
     } catch {
       return Response.json(
-        { error: { status: 502, reason: "UPSTREAM", message: "Spotify didn't answer" } },
+        { error: { status: 502, reason: "UPSTREAM", message: "the upstream service didn't answer" } },
         { status: 502 },
       );
     }

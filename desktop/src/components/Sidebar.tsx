@@ -5,6 +5,7 @@ import {
   Heart,
   Inbox,
   Library,
+  Radio,
   Settings,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { cn } from "@/lib/utils";
 
 export type ViewId =
-  "spotify" | "wishlist" | "library" | "staging" | "settings";
+  "spotify" | "sets" | "wishlist" | "library" | "staging" | "settings";
 
 type NavItem = {
   id: ViewId;
@@ -27,6 +28,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Discover",
     items: [
       { id: "spotify", label: "Spotify", icon: SpotifyIcon },
+      { id: "sets", label: "Sets", icon: Radio },
       { id: "wishlist", label: "Wishlist", icon: Heart },
     ],
   },

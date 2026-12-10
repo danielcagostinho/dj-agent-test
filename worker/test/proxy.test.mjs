@@ -228,3 +228,137 @@ test("an artist bundle still answers if only the releases are rate-limited, unca
   await proxy(req(`/dj/artist/${ID}`), env);
   assert.ok(calls.spotify.length > before); // not served from cache: tried again
 });
+
+// --- YouTube video details (for a saved set's chapters) ----------------------
+
+const VIDEO = "dQw4w9WgXcQ";
+
+function ytFakes(answer) {
+  const f = fakes();
+  f.env.YOUTUBE_API_KEY = "yt-key";
+  const calls = [];
+  f.deps.fetch = async (url) => {
+    calls.push(url);
+    return answer(url);
+  };
+  return { ...f, ytCalls: calls };
+}
+
+test("a video's title and description come from the YouTube Data API", async () => {
+  const { deps, env, ytCalls } = ytFakes(() =>
+    Response.json({
+      items: [{ snippet: { title: "Set", channelTitle: "Ch", description: "0:00 A - B" } }],
+    }),
+  );
+  const res = await createProxy(deps)(req(`/yt/video/${VIDEO}`), env);
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    id: VIDEO,
+    title: "Set",
+    channel: "Ch",
+    description: "0:00 A - B",
+  });
+  assert.match(ytCalls[0], /^https:\/\/www\.googleapis\.com\/youtube\/v3\/videos\?/);
+  assert.match(ytCalls[0], /key=yt-key/);
+  assert.match(res.headers.get("Cache-Control"), /max-age=86400/);
+});
+
+test("a repeat lookup is answered from the cache, and the key never is", async () => {
+  const { deps, env, ytCalls, store } = ytFakes(() =>
+    Response.json({ items: [{ snippet: { title: "Set", description: "" } }] }),
+  );
+  const proxy = createProxy(deps);
+  await proxy(req(`/yt/video/${VIDEO}`), env);
+  await proxy(req(`/yt/video/${VIDEO}`), env);
+
+  assert.equal(ytCalls.length, 1);
+  assert.ok([...store.keys()].every((k) => !k.includes("yt-key")));
+});
+
+test("an unknown video is a 404; a bad id never reaches YouTube", async () => {
+  const { deps, env, ytCalls } = ytFakes(() => Response.json({ items: [] }));
+  const proxy = createProxy(deps);
+  assert.equal((await proxy(req(`/yt/video/${VIDEO}`), env)).status, 404);
+  assert.equal((await proxy(req("/yt/video/bad"), env)).status, 404);
+  assert.equal(ytCalls.length, 1);
+});
+
+test("without a YouTube key the route says it isn't set up", async () => {
+  const { deps, env } = fakes();
+  const res = await createProxy(deps)(req(`/yt/video/${VIDEO}`), env);
+  assert.equal(res.status, 503);
+});
+
+// --- YouTube search (saving sets) --------------------------------------------
+
+function searchFakes(answer, { limitOk = true } = {}) {
+  const f = ytFakes(answer);
+  f.env.YT_SEARCH = { limit: async () => ({ success: limitOk }) };
+  return f;
+}
+
+const ytItem = (id, title) => ({
+  id: { videoId: id },
+  snippet: {
+    title,
+    channelTitle: "Boiler Room",
+    publishedAt: "2024-05-01T00:00:00Z",
+    thumbnails: { medium: { url: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` } },
+  },
+});
+
+test("YouTube search returns videos, cached for a day under the normalised query", async () => {
+  const { deps, env, ytCalls } = searchFakes(() =>
+    Response.json({ items: [ytItem("dQw4w9WgXcQ", "Bicep &amp; Hammer @ Boiler Room")] }),
+  );
+  const proxy = createProxy(deps);
+
+  const res = await proxy(req("/yt/search?q=Bicep%20Boiler%20Room"), env);
+  await proxy(req("/yt/search?q=%20bicep%20boiler%20room%20"), env);
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    items: [
+      {
+        id: "dQw4w9WgXcQ",
+        title: "Bicep & Hammer @ Boiler Room",
+        channel: "Boiler Room",
+        image: "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
+        published: "2024-05-01T00:00:00Z",
+      },
+    ],
+  });
+  assert.equal(ytCalls.length, 1); // the second search was the same, from the cache
+  assert.match(ytCalls[0], /search\?/);
+  assert.match(ytCalls[0], /type=video/);
+});
+
+test("YouTube searches have their own per-person limit", async () => {
+  const { deps, env, ytCalls } = searchFakes(() => Response.json({ items: [] }), {
+    limitOk: false,
+  });
+  const res = await createProxy(deps)(req("/yt/search?q=bicep"), env);
+  assert.equal(res.status, 429);
+  assert.equal(ytCalls.length, 0);
+});
+
+test("when YouTube's daily allowance runs out, searching pauses", async () => {
+  const { deps, env, ytCalls } = searchFakes(() =>
+    Response.json({ error: { errors: [{ reason: "quotaExceeded" }] } }, { status: 403 }),
+  );
+  const proxy = createProxy(deps);
+  const first = await proxy(req("/yt/search?q=a"), env);
+  const second = await proxy(req("/yt/search?q=b"), env);
+
+  assert.equal(first.status, 429);
+  assert.equal((await first.json()).error.reason, "QUOTA_EXCEEDED");
+  assert.equal(second.status, 429);
+  assert.equal(ytCalls.length, 1);
+});
+
+test("an empty search is refused without reaching YouTube", async () => {
+  const { deps, env, ytCalls } = searchFakes(() => Response.json({ items: [] }));
+  assert.equal((await createProxy(deps)(req("/yt/search?q=%20"), env)).status, 400);
+  assert.equal(ytCalls.length, 0);
+});

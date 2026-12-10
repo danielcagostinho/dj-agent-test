@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronLeft,
   ChevronRight,
   ExternalLink,
   Heart,
@@ -35,6 +36,7 @@ function addedOn(ts: number): string {
 }
 
 const FOLDER = { staging: "Staging", library: "Library" } as const;
+const PAGE_SIZE = 20;
 
 /** The arrived file, as the player wants it. */
 function arrivalRow(i: WishItem): LibraryRow {
@@ -148,6 +150,7 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
   const w = useWishlist();
   const [busy, setBusy] = useState<string | null>(null);
   const [showGot, setShowGot] = useState(false);
+  const [page, setPage] = useState(0);
   const [importing, setImporting] = useState(false);
   const [added, setAdded] = useState<number | null>(null);
   // New files may be wished-for tracks: re-check while this view is open.
@@ -157,6 +160,9 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
   const review = w.items?.filter(awaitingReview) ?? [];
   const wanted =
     w.items?.filter((i) => !i.arrival && !i.got_at && i.kind !== "id") ?? [];
+  // Long wishlists page, so the IDs and Got it sections stay in reach.
+  const pages = Math.max(1, Math.ceil(wanted.length / PAGE_SIZE));
+  const shown = Math.min(page, pages - 1); // e.g. after removing the last on a page
   // Unidentified tracks, grouped by the tracklist they came from.
   const idGroups = new Map<string, WishItem[]>();
   for (const i of w.items ?? []) {
@@ -303,10 +309,44 @@ export function WishlistView({ onReviewed }: { onReviewed?: () => void }) {
             </div>
           </div>
         )}
-        {review.length > 0 && wanted.length > 0 && (
-          <h2 className="mb-1 text-sm font-semibold">Still looking</h2>
-        )}
-        <ul className="space-y-1">{wanted.map((i) => row(i))}</ul>
+        {(review.length > 0 || idGroups.size > 0 || pages > 1) &&
+          wanted.length > 0 && (
+            <div className="mb-1 flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold">Still looking</h2>
+              {pages > 1 && (
+                <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <button
+                    onClick={() => setPage(shown - 1)}
+                    disabled={shown === 0}
+                    title="Previous page"
+                    aria-label="Previous page"
+                    className="rounded p-1 hover:bg-accent hover:text-foreground disabled:opacity-30"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <span className="tabular-nums">
+                    {shown * PAGE_SIZE + 1}–
+                    {Math.min((shown + 1) * PAGE_SIZE, wanted.length)} of{" "}
+                    {wanted.length}
+                  </span>
+                  <button
+                    onClick={() => setPage(shown + 1)}
+                    disabled={shown >= pages - 1}
+                    title="Next page"
+                    aria-label="Next page"
+                    className="rounded p-1 hover:bg-accent hover:text-foreground disabled:opacity-30"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        <ul className="space-y-1">
+          {wanted
+            .slice(shown * PAGE_SIZE, (shown + 1) * PAGE_SIZE)
+            .map((i) => row(i))}
+        </ul>
 
         {idGroups.size > 0 && (
           <section className="mt-6">

@@ -1,0 +1,351 @@
+"""Tests for saved sets (dj_agent.sets): YouTube and SoundCloud mixes the user
+keeps to go back to, with their details from the sites' oEmbed and an
+optional tracklist."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api import server
+from dj_agent.sets import SetsStore, fetch_details, parse_set_url
+
+T0 = 1_700_000_000.0
+
+
+@pytest.mark.parametrize(
+    ("url", "platform", "key"),
+    [
+        ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "youtube", "dQw4w9WgXcQ"),
+        ("https://youtube.com/watch?v=dQw4w9WgXcQ&t=120s", "youtube", "dQw4w9WgXcQ"),
+        ("https://m.youtube.com/watch?v=dQw4w9WgXcQ", "youtube", "dQw4w9WgXcQ"),
+        ("https://youtu.be/dQw4w9WgXcQ?si=abc", "youtube", "dQw4w9WgXcQ"),
+        ("https://www.youtube.com/live/dQw4w9WgXcQ", "youtube", "dQw4w9WgXcQ"),
+        ("youtube.com/watch?v=dQw4w9WgXcQ", "youtube", "dQw4w9WgXcQ"),
+        ("https://soundcloud.com/bicep/glue-live", "soundcloud", "bicep/glue-live"),
+        ("https://m.soundcloud.com/bicep/glue-live?utm_source=x", "soundcloud", "bicep/glue-live"),
+    ],
+)
+def test_youtube_and_soundcloud_links_are_recognised(url, platform, key):
+    s = parse_set_url(url)
+    assert (s["platform"], s["key"]) == (platform, key)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evil.example/watch?v=dQw4w9WgXcQ",
+        "https://youtube.com.evil.example/watch?v=dQw4w9WgXcQ",
+        "https://www.youtube.com/watch?v=short",
+        "https://soundcloud.com/bicep",  # a profile, not a set
+        "javascript:alert(1)",
+        "",
+    ],
+)
+def test_other_links_are_refused(url):
+    assert parse_set_url(url) is None
+
+
+def test_details_come_from_youtube_oembed():
+    calls = []
+
+    def http(url):
+        calls.append(url)
+        return {
+            "title": "Bicep @ Boiler Room",
+            "author_name": "Boiler Room",
+            "thumbnail_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+        }
+
+    d = fetch_details(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), http=http)
+
+    assert calls[0].startswith("https://www.youtube.com/oembed?")
+    assert d == {
+        "title": "Bicep @ Boiler Room",
+        "description": "",
+        "author": "Boiler Room",
+        "image": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+        "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?enablejsapi=1",
+    }
+
+
+def test_details_come_from_soundcloud_oembed_with_its_player():
+    def http(url):
+        assert url.startswith("https://soundcloud.com/oembed?")
+        return {
+            "title": "Glue (Live)",
+            "author_name": "Bicep",
+            "thumbnail_url": "https://i1.sndcdn.com/artworks-x.jpg",
+            "html": '<iframe width="100%" src="https://w.soundcloud.com/player/?visual=true&url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F123&show_artwork=true"></iframe>',
+        }
+
+    d = fetch_details(parse_set_url("https://soundcloud.com/bicep/glue-live"), http=http)
+
+    assert d["embed"].startswith("https://w.soundcloud.com/player/?")
+    assert d["author"] == "Bicep"
+
+
+def test_a_soundcloud_player_from_anywhere_else_is_not_trusted():
+    def http(url):
+        return {"title": "x", "html": '<iframe src="https://evil.example/player"></iframe>'}
+
+    d = fetch_details(parse_set_url("https://soundcloud.com/bicep/glue-live"), http=http)
+    assert d["embed"] is None
+
+
+def test_saving_a_set_once_and_listing_newest_first(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    link = parse_set_url("https://youtu.be/dQw4w9WgXcQ")
+    first, new = store.add(link, {"title": "A"}, now=T0)
+    again, new_again = store.add(
+        parse_set_url("https://youtube.com/watch?v=dQw4w9WgXcQ"), {}, now=T0 + 1
+    )
+    store.add(parse_set_url("https://soundcloud.com/bicep/glue-live"), {"title": "B"}, now=T0 + 2)
+
+    assert (new, new_again, again["id"]) == (True, False, first["id"])
+    assert [s["title"] for s in SetsStore(tmp_path / "sets.json").all()] == ["B", "A"]
+
+
+def test_a_set_keeps_its_tracklist_and_can_be_removed(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "A"}, now=T0)
+
+    updated = store.set_tracklist(
+        s["id"], text="0:00 Bicep - Glue\n4:10 ID - ID", url="https://1001.tl/abc"
+    )
+
+    assert [(t["title"], t["at"]) for t in updated["tracklist"]] == [("Glue", 0), ("ID", 250)]
+    assert updated["tracklist_url"] == "https://1001.tl/abc"
+    assert store.remove(s["id"]) is True
+    assert store.all() == []
+
+
+def test_the_api_saves_a_set_and_its_tracklist(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(
+        server,
+        "fetch_details",
+        lambda link: {"title": "Set", "author": "Me", "image": None, "embed": None},
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})
+    assert made.status_code == 201
+    sid = made.json()["set"]["id"]
+
+    assert client.post("/api/sets", json={"url": "https://evil.example/x"}).status_code == 400
+    res = client.put(f"/api/sets/{sid}/tracklist", json={"text": "Bicep - Glue", "url": None})
+    assert res.json()["set"]["tracklist"][0]["title"] == "Glue"
+    bad = client.put(f"/api/sets/{sid}/tracklist", json={"text": "x", "url": "file:///etc"})
+    assert bad.status_code == 400
+
+    assert [s["title"] for s in client.get("/api/sets").json()["sets"]] == ["Set"]
+    assert client.delete(f"/api/sets/{sid}").status_code == 204
+    assert client.delete(f"/api/sets/{sid}").status_code == 404
+
+
+def test_the_api_says_when_a_set_cant_be_found(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+
+    def gone(link):
+        raise LookupError("not found")
+
+    monkeypatch.setattr(server, "fetch_details", gone)
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    res = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})
+    assert res.status_code == 404
+
+
+def test_chapters_are_read_from_the_videos_description():
+    from dj_agent.sets import fetch_chapters
+
+    def http(url):
+        assert url.endswith("/yt/video/dQw4w9WgXcQ")
+        return {"description": "Great set!\n00:00 Intro\n02:15 Bicep - Glue\nBicep - No time"}
+
+    assert fetch_chapters("dQw4w9WgXcQ", http=http) == "02:15 Bicep - Glue"
+
+
+def test_the_api_fills_a_youtube_sets_tracklist_from_its_chapters(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid: "02:15 Bicep - Glue\n05:00 ID - ID")
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
+
+    # Saving a YouTube set looks for chapters straight away.
+    assert [t["at"] for t in made["tracklist"]] == [135, 300]
+    assert made["tracklist_source"] == "youtube"
+    again = client.post(f"/api/sets/{made['id']}/chapters").json()["set"]
+    assert len(again["tracklist"]) == 2
+
+
+def test_no_chapters_is_not_an_error_when_saving(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid: "")
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})
+    assert made.status_code == 201
+    assert made.json()["set"]["tracklist"] is None
+    res = client.post(f"/api/sets/{made.json()['set']['id']}/chapters")
+    assert res.status_code == 404
+
+
+def test_favourite_sets_come_first(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    old, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "Old"}, now=T0)
+    store.add(parse_set_url("https://soundcloud.com/bicep/glue-live"), {"title": "New"}, now=T0 + 1)
+
+    store.set_favorite(old["id"], True)
+    assert [s["title"] for s in store.all()] == ["Old", "New"]
+    assert store.all()[0]["favorite"] is True
+
+    store.set_favorite(old["id"], False)
+    assert [s["title"] for s in SetsStore(tmp_path / "sets.json").all()] == ["New", "Old"]
+    assert store.set_favorite("nope", True) is None
+
+
+def test_saved_tracklists_are_read_again_with_the_current_rules(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "A"}, now=T0)
+    store.set_tracklist(s["id"], text="0:00 A - B w/ C - D", url=None)
+    # Simulate a tracklist stored by an older version (mashup not split).
+    store._sets[0]["tracklist"] = [{"title": "B w/ C - D"}]
+
+    assert [t["title"] for t in store.all()[0]["tracklist"]] == ["B", "D"]
+
+
+def test_the_api_favourites_a_set(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid: "")
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
+
+    res = client.put(f"/api/sets/{sid}/favorite", json={"favorite": True})
+    assert res.json()["set"]["favorite"] is True
+    assert client.put("/api/sets/nope/favorite", json={"favorite": True}).status_code == 404
+
+
+def test_a_set_remembers_where_you_left_off(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "A"}, now=T0)
+    assert store.all()[0]["position"] == 0
+
+    store.set_position(s["id"], 2054.7)
+    assert SetsStore(tmp_path / "sets.json").all()[0]["position"] == 2054
+    store.set_position(s["id"], -5)
+    assert store.all()[0]["position"] == 0
+    assert store.set_position("nope", 10) is False
+
+
+def test_the_api_saves_a_position(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(server, "fetch_chapters", lambda vid: "")
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
+
+    assert client.put(f"/api/sets/{sid}/position", json={"at": 754}).status_code == 204
+    assert client.get("/api/sets").json()["sets"][0]["position"] == 754
+    assert client.put("/api/sets/nope/position", json={"at": 1}).status_code == 404
+
+
+SC_DESCRIPTION = """By far my favourite set.
+
+FOLLOW TINY TEAZE:
+Instagram: www.instagram.com/tinyteaze/
+
+Tracklist:
+YTIGAF \u2013 Allenora
+RUSH \u2013 Tanfa
+HIGHER \u2013 Juelz
+Propaganda (Kill The Noise Remix)
+"""
+
+
+def test_soundcloud_details_include_the_description():
+    def http(url):
+        return {"title": "Mix", "description": SC_DESCRIPTION, "html": ""}
+
+    d = fetch_details(parse_set_url("https://soundcloud.com/tinyteaze/graveyard-mix"), http=http)
+    assert d["description"] == SC_DESCRIPTION
+
+
+def test_a_soundcloud_sets_tracklist_comes_from_its_description(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(
+        server, "fetch_details", lambda link: {"title": "Mix", "description": SC_DESCRIPTION}
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    made = client.post(
+        "/api/sets", json={"url": "https://soundcloud.com/tinyteaze/graveyard-mix"}
+    ).json()["set"]
+
+    assert [t["artist"] for t in made["tracklist"]] == ["YTIGAF", "RUSH", "HIGHER"]
+    assert made["tracklist_source"] == "soundcloud"
+
+    # Fetching again from SoundCloud works the same way as YouTube chapters.
+    again = client.post(f"/api/sets/{made['id']}/chapters").json()["set"]
+    assert len(again["tracklist"]) == 3
+
+
+def test_a_description_without_a_tracklist_leaves_it_empty(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(
+        server, "fetch_details", lambda link: {"title": "Mix", "description": "Enjoy - x"}
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    made = client.post("/api/sets", json={"url": "https://soundcloud.com/a/b"}).json()["set"]
+    assert made["tracklist"] is None
+
+
+def test_youtube_search_goes_through_the_proxy():
+    from dj_agent.sets import search_youtube
+
+    def http(url):
+        assert "/yt/search?q=bicep+boiler+room" in url
+        return {"items": [{"id": "dQw4w9WgXcQ", "title": "Bicep", "channel": "BR"}]}
+
+    assert search_youtube("bicep boiler room", http=http)[0]["id"] == "dQw4w9WgXcQ"
+
+
+def test_the_api_searches_youtube_and_remembers_the_answer(monkeypatch, tmp_path):
+    from dj_agent.spotify_cache import SpotifyCache
+
+    calls = []
+
+    def search(q):
+        calls.append(q)
+        return [{"id": "dQw4w9WgXcQ", "title": "Bicep", "channel": "BR", "image": None}]
+
+    monkeypatch.setattr(server, "search_youtube", search)
+    monkeypatch.setattr(server, "spotify_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    first = client.get("/api/sets/search", params={"q": "Bicep  Boiler Room"}).json()
+    client.get("/api/sets/search", params={"q": "bicep boiler room"})
+
+    assert first["items"][0]["url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert calls == ["bicep boiler room"]
+    assert client.get("/api/sets/search", params={"q": " "}).status_code == 400
+
+
+def test_a_busy_youtube_search_says_so(monkeypatch, tmp_path):
+    from dj_agent.sets import SearchBusy
+    from dj_agent.spotify_cache import SpotifyCache
+
+    def busy(q):
+        raise SearchBusy(3600)
+
+    monkeypatch.setattr(server, "search_youtube", busy)
+    monkeypatch.setattr(server, "spotify_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    res = TestClient(server.api, base_url="http://127.0.0.1").get(
+        "/api/sets/search", params={"q": "x"}
+    )
+    assert res.status_code == 429
+    assert res.headers["Retry-After"] == "3600"

@@ -6,7 +6,10 @@
 // (client credentials), so the 5-user allowlist doesn't apply.
 //
 // Only public, read-only catalogue endpoints are forwarded, plus one composed
-// route (/dj/artist/{id}) that gathers a whole artist page in one request.
+// route (/dj/artist/{id}) that gathers a whole artist page in one request, and
+// /yt/video/{id}: a YouTube video's description (for a saved set's chapters),
+// and /yt/search: finding YouTube videos to save as sets. The YouTube Data API
+// key is also a Cloudflare secret.
 // Rate-limited per IP and overall; answers are cached at the edge so repeats
 // cost no Spotify quota (and one tester's lookup serves everyone's); if Spotify
 // reports the quota is used up, calls stop until it resets. Stores nothing
@@ -24,6 +27,25 @@ const ROUTES = [
   [new RegExp(`^/v1/albums/${ID}$`), 86_400],
 ];
 const ARTIST_BUNDLE = new RegExp(`^/dj/artist/(${ID})$`);
+// A YouTube video's title and description (where its chapters are), for a
+// saved set's tracklist. Needs YOUTUBE_API_KEY (a Cloudflare secret).
+const YT_VIDEO = /^\/yt\/video\/([A-Za-z0-9_-]{11})$/;
+const YT_API = "https://www.googleapis.com/youtube/v3/videos";
+// Searching videos (to save a set). Costs YouTube 100 units of a 10,000/day
+// allowance, so answers are cached for a day under the normalised query and
+// each person has their own limit (YT_SEARCH).
+const YT_SEARCH = "https://www.googleapis.com/youtube/v3/search";
+const SEARCH_TTL = 86_400;
+const QUOTA_PAUSE = 3600; // retry YouTube an hour after it says the allowance is used up
+
+/** YouTube sends titles HTML-escaped. */
+const unescape = (s) =>
+  (s ?? "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
 const BUNDLE_TTL = 86_400;
 const MAX_PAGE = 10; // Spotify's page limit for these endpoints on this tier
 const LIMITED_FOR = 60; // seconds a rate-limited client is told to wait
@@ -144,13 +166,96 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     return out;
   }
 
+  async function youtubeVideo(id, env) {
+    if (!env.YOUTUBE_API_KEY) return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
+    const key = `${YT_API}?id=${id}&part=snippet`; // the cache key never holds the API key
+    const hit = await cacheGet(key);
+    if (hit) return hit;
+    const res = await fetch(`${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`);
+    if (!res.ok) return refuse(502, "YOUTUBE", `YouTube answered ${res.status}`);
+    const snippet = (await res.json())?.items?.[0]?.snippet;
+    if (!snippet) return refuse(404, "NOT_FOUND", "no such video (or it's private)");
+    const out = json(
+      {
+        id,
+        title: snippet.title ?? "",
+        channel: snippet.channelTitle ?? null,
+        description: snippet.description ?? "",
+      },
+      200,
+      { "Cache-Control": `public, max-age=${BUNDLE_TTL}` },
+    );
+    await cachePut(key, out.clone());
+    return out;
+  }
+
+  let ytPausedUntil = 0;
+
+  async function youtubeSearch(query, env, ip) {
+    const q = (query ?? "").trim().replace(/\s+/g, " ").toLowerCase().slice(0, 200);
+    if (!q) return refuse(400, "EMPTY", "search for something");
+    if (!env.YOUTUBE_API_KEY) return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
+    const params = new URLSearchParams({
+      part: "snippet",
+      type: "video",
+      maxResults: "10",
+      q,
+    });
+    params.sort();
+    const key = `${YT_SEARCH}?${params}`; // never holds the API key
+    const hit = await cacheGet(key);
+    if (hit) return hit;
+
+    if (now() < ytPausedUntil) {
+      const wait = Math.ceil((ytPausedUntil - now()) / 1000);
+      return refuse(429, "QUOTA_EXCEEDED", "YouTube search allowance used up", {
+        "Retry-After": String(wait),
+      });
+    }
+    if (env.YT_SEARCH && !(await env.YT_SEARCH.limit({ key: ip })).success) {
+      return refuse(429, "PROXY_RATE_LIMIT", "too many searches; slow down", {
+        "Retry-After": String(LIMITED_FOR),
+      });
+    }
+
+    const res = await fetch(`${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const reasons = (body?.error?.errors ?? []).map((e) => e.reason);
+      if (res.status === 403 && reasons.some((r) => /quota|rateLimit/i.test(r))) {
+        ytPausedUntil = now() + QUOTA_PAUSE * 1000;
+        return refuse(429, "QUOTA_EXCEEDED", "YouTube search allowance used up", {
+          "Retry-After": String(QUOTA_PAUSE),
+        });
+      }
+      return refuse(502, "YOUTUBE", `YouTube answered ${res.status}`);
+    }
+    const items = ((await res.json())?.items ?? [])
+      .filter((it) => it?.id?.videoId)
+      .map((it) => ({
+        id: it.id.videoId,
+        title: unescape(it.snippet?.title),
+        channel: unescape(it.snippet?.channelTitle) || null,
+        image:
+          it.snippet?.thumbnails?.medium?.url ?? it.snippet?.thumbnails?.default?.url ?? null,
+        published: it.snippet?.publishedAt ?? null,
+      }));
+    const out = json({ items }, 200, { "Cache-Control": `public, max-age=${SEARCH_TTL}` });
+    await cachePut(key, out.clone());
+    return out;
+  }
+
   return async function proxy(request, env) {
     if (request.method !== "GET") return refuse(405, "METHOD", "only GET is allowed");
 
     const url = new URL(request.url);
     const bundle = url.pathname.match(ARTIST_BUNDLE);
+    const video = url.pathname.match(YT_VIDEO);
+    const ytSearch = url.pathname === "/yt/search";
     const route = ROUTES.find(([re]) => re.test(url.pathname));
-    if (!route && !bundle) return refuse(404, "NOT_ALLOWED", "not a public catalogue endpoint");
+    if (!route && !bundle && !video && !ytSearch) {
+      return refuse(404, "NOT_ALLOWED", "not a public catalogue endpoint");
+    }
     // Not a secret (the app is open source): it only keeps out casual scripts.
     if (!request.headers.get("X-DJ-Agent-Client")) {
       return refuse(403, "CLIENT", "dj-agent-test only");
@@ -168,6 +273,8 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     }
 
     if (bundle) return artistBundle(bundle[1], env);
+    if (video) return youtubeVideo(video[1], env);
+    if (ytSearch) return youtubeSearch(url.searchParams.get("q"), env, ip);
     const params = Object.fromEntries(url.searchParams);
     return upstream(spotifyUrl(url.pathname, params), route[1], env);
   };

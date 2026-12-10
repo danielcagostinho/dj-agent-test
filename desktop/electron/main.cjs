@@ -1,7 +1,7 @@
 // Electron main process. Spawns the Python sidecar (the FastAPI core) on a
 // loopback port and loads the React app — Vite dev server in dev, the built
 // files in production. CommonJS (.cjs) so it stays simple despite "type":"module".
-const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -183,7 +183,23 @@ ipcMain.handle("pick-folder", async (event) => {
   return firstPath(win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts));
 });
 
+// YouTube's embedded player refuses pages that don't say where they're
+// embedded (its "Error 153"), and the app's page is a file:// URL with no
+// referrer. Identify the app on just the player's requests.
+const PLAYER_REFERRER = "https://github.com/danielcagostinho/dj-agent-test";
+function identifyToYouTube() {
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ["https://www.youtube-nocookie.com/*"] },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders };
+      if (!headers.Referer) headers.Referer = PLAYER_REFERRER;
+      callback({ requestHeaders: headers });
+    },
+  );
+}
+
 app.whenReady().then(async () => {
+  identifyToYouTube();
   await startSidecar(); // before the window, whose preload reads the port
   createWindow();
   app.on("activate", () => {

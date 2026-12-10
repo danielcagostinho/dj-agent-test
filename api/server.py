@@ -10,6 +10,7 @@ Run standalone:  ./.venv/bin/python -m api.server --port 8766
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hmac
 import html
 import os
@@ -41,6 +42,15 @@ from dj_agent.library import (
 from dj_agent.match import LibraryIndex
 from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
+from dj_agent.sets import (
+    SearchBusy,
+    SetsStore,
+    fetch_chapters,
+    fetch_details,
+    parse_set_url,
+    search_youtube,
+    tracklist_from_description,
+)
 from dj_agent.spotify import (
     PROXY_URL,
     FileStore,
@@ -804,8 +814,14 @@ def wishlist_tracklist_match(req: TracklistLineIn) -> dict:
             raise
 
     row = {"artist": req.artist, "title": req.title, "version": req.version}
+    swapped = False
     try:
         entry = lookup(row, search)
+        if not entry["spotify"]:
+            # Many lists write "Title - Artist": try it the other way round.
+            flipped = lookup({**row, "artist": req.title, "title": req.artist}, search)
+            if flipped["spotify"]:
+                entry, swapped = flipped, True
     except _LongWait as wait:
         raise wait.err from None
     match = entry["spotify"]
@@ -815,6 +831,7 @@ def wishlist_tracklist_match(req: TracklistLineIn) -> dict:
         "kind": entry["match"],
         "owned": owned,
         "wished": bool(match) and wishlist.wished(match),
+        "swapped": swapped,
     }
 
 
@@ -823,6 +840,158 @@ def wishlist_remove(req: UriIn) -> dict:
     if not wishlist.remove(req.uri):
         raise HTTPException(status_code=404, detail="not on the wishlist")
     return {"removed": req.uri}
+
+
+# ---- Saved sets ----------------------------------------------------------------
+# YouTube / SoundCloud mixes the user keeps to listen back to; the app's own
+# sets.json. Details come from the sites' public oEmbed.
+
+sets = SetsStore()
+
+
+@api.get("/api/sets")
+def sets_all() -> dict:
+    return {"sets": sets.all()}
+
+
+YT_SEARCH_TTL = 86_400  # YouTube searches are expensive: keep answers a day
+
+
+@api.get("/api/sets/search")
+def sets_search(q: str) -> JSONResponse:
+    """YouTube videos to save as sets. Cached on disk for a day (as well as at
+    the proxy): each YouTube search costs a lot of the shared daily allowance."""
+    query = " ".join(q.split()).lower()[:200]
+    if not query:
+        raise HTTPException(status_code=400, detail="search for something")
+    key = f"/yt/search?q={query}"
+    items = (spotify_cache.get(key) or {}).get("items")
+    if items is None:
+        try:
+            items = search_youtube(query)
+        except SearchBusy as busy:
+            return JSONResponse(
+                {"detail": "YouTube search is busy; try again later", "code": "rate_limited"},
+                status_code=429,
+                headers={"Retry-After": str(busy.retry_after)},
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="couldn't reach YouTube") from exc
+        spotify_cache.put(key, {"items": items}, YT_SEARCH_TTL)
+    for it in items:
+        it["url"] = f"https://www.youtube.com/watch?v={it['id']}"
+    return JSONResponse({"items": items})
+
+
+class SetIn(BaseModel):
+    url: str
+
+
+@api.post("/api/sets")
+def sets_add(req: SetIn) -> JSONResponse:
+    link = parse_set_url(req.url)
+    if not link:
+        raise HTTPException(status_code=400, detail="paste a YouTube or SoundCloud link to a set")
+    existing = next(
+        (s for s in sets.all() if (s["platform"], s["key"]) == (link["platform"], link["key"])),
+        None,
+    )
+    if existing:
+        return JSONResponse({"set": existing, "added": False})
+    try:
+        details = fetch_details(link)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:  # the site is down or unreachable
+        raise HTTPException(status_code=502, detail="couldn't reach the site; try again") from exc
+    s, added = sets.add(link, details)
+    if added:
+        # The video's chapters, or the SoundCloud description's tracklist, are
+        # often the set's tracklist. Best effort: never fails a save.
+        with contextlib.suppress(Exception):
+            text, source = _description_tracklist(link, details)
+            if text:
+                s = sets.set_tracklist(s["id"], text=text, url=None, source=source) or s
+    return JSONResponse({"set": s, "added": added}, status_code=201 if added else 200)
+
+
+def _description_tracklist(link: dict, details: dict | None = None) -> tuple[str, str]:
+    """A set's tracklist from its page: a YouTube video's chapters, or the
+    tracklist in a SoundCloud upload's description. ("", source) if none."""
+    if link["platform"] == "youtube":
+        return fetch_chapters(link["key"]), "youtube"
+    details = details if details is not None else fetch_details(link)
+    return tracklist_from_description(details.get("description") or ""), "soundcloud"
+
+
+@api.post("/api/sets/{set_id}/chapters")
+def sets_chapters(set_id: str) -> dict:
+    """Fill a set's tracklist from its page (replacing it): a YouTube video's
+    chapters, or a SoundCloud upload's description."""
+    s = next((x for x in sets.all() if x["id"] == set_id), None)
+    if not s:
+        raise HTTPException(status_code=404, detail="no such set")
+    try:
+        text, source = _description_tracklist(s)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail="couldn't reach the site; try again later"
+        ) from exc
+    if not text:
+        where = (
+            "video has no track chapters" if source == "youtube" else "description has no tracklist"
+        )
+        raise HTTPException(status_code=404, detail=f"this {where}")
+    return {"set": sets.set_tracklist(set_id, text=text, url=s.get("tracklist_url"), source=source)}
+
+
+class SetTracklistIn(BaseModel):
+    text: str
+    url: str | None = None
+
+
+@api.put("/api/sets/{set_id}/tracklist")
+def sets_tracklist(set_id: str, req: SetTracklistIn) -> dict:
+    url = (req.url or "").strip() or None
+    if url and not re.match(r"^https?://\S+$", url):
+        raise HTTPException(status_code=400, detail="the tracklist link must be a web address")
+    s = sets.set_tracklist(set_id, text=req.text, url=url)
+    if not s:
+        raise HTTPException(status_code=404, detail="no such set")
+    return {"set": s}
+
+
+class FavoriteIn(BaseModel):
+    favorite: bool
+
+
+@api.put("/api/sets/{set_id}/favorite")
+def sets_favorite(set_id: str, req: FavoriteIn) -> dict:
+    s = sets.set_favorite(set_id, req.favorite)
+    if not s:
+        raise HTTPException(status_code=404, detail="no such set")
+    return {"set": s}
+
+
+class PositionIn(BaseModel):
+    at: float
+
+
+@api.put("/api/sets/{set_id}/position")
+def sets_position(set_id: str, req: PositionIn) -> Response:
+    """Remember where the user got to, so the set resumes there."""
+    if not sets.set_position(set_id, req.at):
+        raise HTTPException(status_code=404, detail="no such set")
+    return Response(status_code=204)
+
+
+@api.delete("/api/sets/{set_id}")
+def sets_remove(set_id: str) -> Response:
+    if not sets.remove(set_id):
+        raise HTTPException(status_code=404, detail="no such set")
+    return Response(status_code=204)
 
 
 # ---- Feedback ------------------------------------------------------------------

@@ -1,0 +1,691 @@
+import {
+  ExternalLink,
+  ListMusic,
+  ListPlus,
+  Loader2,
+  Minimize2,
+  Pencil,
+  Plus,
+  Radio,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
+import { PlatformIcon } from "@/components/PlatformIcon";
+import { SetPlayerSlot, clock, useSetPlayer } from "@/components/SetPlayer";
+import { TracklistImport } from "@/components/TracklistImport";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ListSkeleton } from "@/components/ui/skeleton";
+import { type SavedSet, type YouTubeResult, setsApi } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+const PLATFORM = { youtube: "YouTube", soundcloud: "SoundCloud" } as const;
+
+/** Paste (or edit) a set's tracklist and its page link. */
+function TracklistEditor({
+  set,
+  onSaved,
+  onCancel,
+}: {
+  set: SavedSet;
+  onSaved: (s: SavedSet) => void;
+  onCancel?: () => void;
+}) {
+  const [text, setText] = useState(set.tracklist_text ?? "");
+  const [url, setUrl] = useState(set.tracklist_url ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const link = url.trim() || /https?:\/\/\S+/.exec(text)?.[0] || null;
+      onSaved(await setsApi.setTracklist(set.id, text, link));
+    } catch (e) {
+      setError(String(e));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={
+          "Paste the set's tracklist: from 1001Tracklists (Tracklist Actions → export tracklist), the video description, or your own notes.\n\n0:00 Bicep - Glue\n4:12 Overmono - So U Kno\n8:30 ID - ID"
+        }
+        className="min-h-[12rem] w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <Input
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        placeholder="Link to the tracklist page (optional; found in a 1001Tracklists paste)"
+      />
+      {error && <p className="text-sm text-red-300">{error}</p>}
+      <div className="flex justify-end gap-2">
+        {onCancel && (
+          <Button variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        <Button size="sm" onClick={() => void save()} disabled={saving}>
+          {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save
+          tracklist
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function SetDetail({
+  set,
+  onChanged,
+  onRemoved,
+}: {
+  set: SavedSet;
+  onChanged: (s: SavedSet) => void;
+  onRemoved: () => void;
+}) {
+  const player = useSetPlayer();
+  const [editing, setEditing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [added, setAdded] = useState<number | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const tracks = set.tracklist ?? [];
+  const [fetching, setFetching] = useState(false);
+  const [chapterNote, setChapterNote] = useState<string | null>(null);
+
+  async function getChapters() {
+    setFetching(true);
+    setChapterNote(null);
+    try {
+      onChanged(await setsApi.chapters(set.id));
+      setEditing(false);
+    } catch (e) {
+      setChapterNote(e instanceof Error ? e.message : String(e));
+    } finally {
+      setFetching(false);
+    }
+  }
+  const yt = set.platform === "youtube";
+  const chaptersButton = (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() => void getChapters()}
+      disabled={fetching}
+      title={
+        yt
+          ? "Read the tracks from the video's chapters (its description's timestamps)"
+          : "Read the tracklist from the SoundCloud description"
+      }
+    >
+      {fetching ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <ListMusic className="h-3.5 w-3.5" />
+      )}
+      {tracks.length
+        ? yt
+          ? "Refresh from chapters"
+          : "Refresh from SoundCloud"
+        : yt
+          ? "Get chapters from YouTube"
+          : "Get tracklist from SoundCloud"}
+    </Button>
+  );
+  const canSeek = !!set.embed;
+
+  return (
+    <div className="min-h-0 flex-1 overflow-auto pb-8">
+      <SetPlayerSlot set={set} />
+      <div className="mt-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold leading-snug">{set.title}</h2>
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <PlatformIcon platform={set.platform} />
+            {set.author ?? "Unknown"} · {PLATFORM[set.platform]}
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-1">
+          {player.current?.id === set.id && !player.minimized && set.embed && (
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Keep playing in a small player while you use the app"
+              onClick={player.minimize}
+            >
+              <Minimize2 className="h-4 w-4" /> Minimize
+            </Button>
+          )}
+          <a
+            href={set.url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <PlatformIcon platform={set.platform} className="h-3.5 w-3.5" />
+            Open on {PLATFORM[set.platform]}{" "}
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          {confirming ? (
+            <span className="flex items-center gap-1">
+              <Button
+                size="sm"
+                className="bg-red-600 text-white hover:bg-red-600/90"
+                onClick={onRemoved}
+              >
+                Remove
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setConfirming(false)}
+              >
+                Cancel
+              </Button>
+            </span>
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Remove from your sets"
+              onClick={() => setConfirming(true)}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <section className="mt-6">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <ListMusic className="h-4 w-4" /> Tracklist
+            </h3>
+            {tracks.length > 0 && (
+              <p className="whitespace-nowrap pl-6 text-xs text-muted-foreground">
+                {tracks.length} tracks
+                {set.tracklist_source === "youtube" &&
+                  " · from the video's chapters"}
+                {set.tracklist_source === "soundcloud" &&
+                  " · from the SoundCloud description"}
+              </p>
+            )}
+          </div>
+          {tracks.length > 0 && !editing && (
+            <div className="flex shrink-0 items-center gap-1">
+              {set.tracklist_url && (
+                <a
+                  href={set.tracklist_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-sky-300 hover:bg-accent"
+                >
+                  Tracklist page <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+              {chaptersButton}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setEditing(true)}
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setImporting(true)}
+              >
+                <ListPlus className="h-4 w-4" /> Add to wishlist
+              </Button>
+            </div>
+          )}
+        </div>
+        {(tracks.length === 0 || editing) && chaptersButton && (
+          <div className="mb-2">{chaptersButton}</div>
+        )}
+        {chapterNote && (
+          <p className="mb-2 text-xs text-amber-300">{chapterNote}</p>
+        )}
+        {added !== null && (
+          <p className="mb-2 text-xs text-sky-300">
+            Added {added} to your wishlist.
+          </p>
+        )}
+
+        {tracks.length === 0 || editing ? (
+          <TracklistEditor
+            set={set}
+            onSaved={(s) => {
+              onChanged(s);
+              setEditing(false);
+            }}
+            onCancel={editing ? () => setEditing(false) : undefined}
+          />
+        ) : (
+          <ol className="space-y-0.5">
+            {tracks.map((t, i) => {
+              // Played together with the track before it (a mashup, a "w/"):
+              // one number and one timestamp for the moment, shown once.
+              const prev = tracks[i - 1];
+              const together = !!prev && prev.n === t.n && prev.at === t.at;
+              const playingAt =
+                player.current?.id === set.id && player.trackIndex >= 0
+                  ? tracks[player.trackIndex]
+                  : null;
+              const playing =
+                !!playingAt && playingAt.n === t.n && playingAt.at === t.at;
+              return (
+                <li
+                  key={`${t.n}-${i}`}
+                  className={cn(
+                    "flex items-center gap-3 rounded-md px-2 text-sm",
+                    together ? "pb-1.5 pt-0" : "py-1.5",
+                    playing && "bg-accent/60",
+                    playing &&
+                      tracks[i + 1]?.n === t.n &&
+                      tracks[i + 1]?.at === t.at &&
+                      "rounded-b-none",
+                    playing && together && "rounded-t-none",
+                  )}
+                >
+                  <span className="w-6 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                    {together ? "" : t.n}
+                  </span>
+                  {together ? (
+                    <span className="w-16 shrink-0 px-1 text-xs text-muted-foreground">
+                      w/
+                    </span>
+                  ) : t.at !== null && canSeek ? (
+                    <button
+                      onClick={() => {
+                        if (player.current?.id !== set.id)
+                          player.load(set, { play: true });
+                        // A just-loaded player needs a moment before it listens.
+                        window.setTimeout(
+                          () => player.seek(t.at!),
+                          player.current?.id === set.id ? 0 : 1500,
+                        );
+                      }}
+                      title="Play from here"
+                      className="w-16 shrink-0 rounded px-1 text-left text-xs tabular-nums text-sky-300 hover:bg-accent"
+                    >
+                      {clock(t.at)}
+                    </button>
+                  ) : (
+                    <span className="w-16 shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {t.at !== null ? clock(t.at) : ""}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="text-muted-foreground">{t.artist}</span> -{" "}
+                    {t.title}
+                    {t.version && (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        ({t.version})
+                      </span>
+                    )}
+                  </span>
+                  {t.id && (
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold uppercase text-amber-300">
+                      ID
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+
+      {importing && set.tracklist_text && (
+        <TracklistImport
+          initial={{
+            text: set.tracklist_text,
+            name: set.title,
+            // IDs point back to the tracklist page, else the set itself.
+            url: set.tracklist_url ?? set.url,
+          }}
+          onClose={() => setImporting(false)}
+          onAdded={setAdded}
+        />
+      )}
+    </div>
+  );
+}
+
+/** YouTube and SoundCloud sets the user keeps to listen back to. */
+export function SetsView() {
+  const [sets, setSets] = useState<SavedSet[] | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [link, setLink] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setsApi
+      .all()
+      .then((all) => {
+        setSets(all);
+        setSelected((cur) => cur ?? player.current?.id ?? all[0]?.id ?? null);
+      })
+      .catch((e) => setError(String(e)));
+  }, []);
+
+  const [results, setResults] = useState<YouTubeResult[] | null>(null);
+  const [searched, setSearched] = useState("");
+  const isLink = (text: string) =>
+    /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be|soundcloud\.com)\//i.test(
+      text.trim(),
+    ) || /^https?:\/\//i.test(text.trim());
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    if (!link.trim()) return;
+    if (!isLink(link)) return void search(link);
+    await save(link);
+  }
+
+  async function search(q: string) {
+    setAdding(true);
+    setError(null);
+    try {
+      setResults(await setsApi.search(q));
+      setSearched(q.trim());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function save(url: string) {
+    setAdding(true);
+    setError(null);
+    try {
+      const { set } = await setsApi.add(url);
+      setSets((cur) =>
+        cur?.some((s) => s.id === set.id) ? cur : [set, ...(cur ?? [])],
+      );
+      setSelected(set.id);
+      setLink("");
+      setResults(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  const player = useSetPlayer();
+
+  async function remove(id: string) {
+    if (player.current?.id === id) player.close();
+    try {
+      await setsApi.remove(id);
+      setSets((cur) => cur?.filter((s) => s.id !== id) ?? null);
+      setSelected((cur) => (cur === id ? null : cur));
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  const current = sets?.find((s) => s.id === selected) ?? null;
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  async function favorite(set: SavedSet) {
+    try {
+      const updated = await setsApi.favorite(set.id, !set.favorite);
+      // Favourites first, then newest: keep the list in that order.
+      setSets(
+        (cur) =>
+          (cur?.map((x) => (x.id === updated.id ? updated : x)) ?? null)?.sort(
+            (a, b) =>
+              Number(!!b.favorite) - Number(!!a.favorite) ||
+              b.added_at - a.added_at,
+          ) ?? null,
+      );
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  const favorites = sets?.filter((s) => s.favorite) ?? [];
+  const others = sets?.filter((s) => !s.favorite) ?? [];
+
+  const setRow = (s: SavedSet) => (
+    <li key={s.id} className="group relative">
+      <button
+        onClick={() => setSelected(s.id)}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-md p-2 pr-16 text-left",
+          s.id === selected ? "bg-accent" : "hover:bg-accent/50",
+        )}
+      >
+        <span className="relative shrink-0">
+          {s.image ? (
+            <img
+              src={s.image}
+              alt=""
+              // One size for every set (YouTube 16:9, SoundCloud square art
+              // cropped to fit), so the list lines up.
+              className="h-10 w-[4.5rem] rounded object-cover"
+            />
+          ) : (
+            <span className="block h-10 w-[4.5rem] rounded bg-muted" />
+          )}
+          <span className="absolute -bottom-1 -right-1 rounded bg-background p-0.5">
+            <PlatformIcon platform={s.platform} className="h-3 w-3" />
+          </span>
+        </span>
+        <div className="min-w-0">
+          <div className="line-clamp-2 text-sm leading-snug">{s.title}</div>
+          <div className="truncate text-xs text-muted-foreground">
+            {s.author ?? PLATFORM[s.platform]}
+            {s.tracklist ? ` · ${s.tracklist.length} tracks` : ""}
+          </div>
+        </div>
+      </button>
+      <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+        {confirmId === s.id ? (
+          <>
+            <button
+              onClick={() => {
+                setConfirmId(null);
+                void remove(s.id);
+              }}
+              className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-red-600/90"
+            >
+              Delete
+            </button>
+            <button
+              onClick={() => setConfirmId(null)}
+              aria-label="Cancel"
+              title="Keep it"
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              onClick={() => void favorite(s)}
+              title={s.favorite ? "Remove from favourites" : "Favourite"}
+              aria-label={s.favorite ? "Unfavourite" : "Favourite"}
+              className={cn(
+                "rounded p-1 hover:bg-accent",
+                s.favorite
+                  ? "text-amber-300"
+                  : "text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100",
+              )}
+            >
+              <Star className={cn("h-4 w-4", s.favorite && "fill-current")} />
+            </button>
+            <button
+              onClick={() => setConfirmId(s.id)}
+              title="Delete this set"
+              aria-label="Delete"
+              className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </>
+        )}
+      </div>
+    </li>
+  );
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex items-start justify-between gap-6 px-8 pb-4 pt-8">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Sets</h1>
+          <p className="text-sm text-muted-foreground">
+            Mixes and live sets to come back to.
+          </p>
+        </div>
+        <form onSubmit={add} className="flex w-full max-w-md gap-2">
+          <Input
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            placeholder="Search YouTube, or paste a YouTube / SoundCloud link"
+          />
+          <Button type="submit" disabled={adding || !link.trim()}>
+            {adding ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : isLink(link) ? (
+              <Plus className="h-4 w-4" />
+            ) : (
+              <Search className="h-4 w-4" />
+            )}
+            {isLink(link) || !link.trim() ? "Save" : "Search"}
+          </Button>
+        </form>
+      </header>
+      {results && (
+        <section className="mx-8 mb-4 max-h-[22rem] overflow-auto rounded-lg border border-border bg-card/60 p-2">
+          <div className="mb-1 flex items-center justify-between px-2 pt-1">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <PlatformIcon platform="youtube" /> YouTube results for “
+              {searched}”
+            </h2>
+            <button
+              onClick={() => setResults(null)}
+              title="Close the results"
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {results.length === 0 && (
+            <p className="px-2 py-3 text-sm text-muted-foreground">
+              Nothing found.
+            </p>
+          )}
+          <ul className="space-y-0.5">
+            {results.map((r) => {
+              const saved = sets?.find(
+                (s) => s.platform === "youtube" && s.key === r.id,
+              );
+              return (
+                <li key={r.id}>
+                  <button
+                    onClick={() =>
+                      saved ? setSelected(saved.id) : void save(r.url)
+                    }
+                    disabled={adding}
+                    className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-accent/50"
+                  >
+                    {r.image ? (
+                      <img
+                        src={r.image}
+                        alt=""
+                        className="h-10 w-[4.5rem] shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <span className="h-10 w-[4.5rem] shrink-0 rounded bg-muted" />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-1 text-sm">{r.title}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {r.channel}
+                        {r.published &&
+                          ` · ${new Date(r.published).getFullYear()}`}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {saved ? (
+                        "Saved"
+                      ) : (
+                        <span className="flex items-center gap-1 text-sky-300">
+                          <Plus className="h-3.5 w-3.5" /> Save
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {error && <p className="px-8 pb-2 text-sm text-red-300">{error}</p>}
+
+      <div className="flex min-h-0 flex-1 gap-6 px-8">
+        <aside className="w-72 shrink-0 overflow-auto pb-6">
+          {sets === null && !error && <ListSkeleton rows={5} />}
+          {sets?.length === 0 && (
+            <div className="flex flex-col items-center gap-2 pt-16 text-center text-sm text-muted-foreground">
+              <Radio className="h-8 w-8" />
+              Paste a link to a set on YouTube or SoundCloud to keep it here.
+            </div>
+          )}
+          {favorites.length > 0 && (
+            <>
+              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+                Favourites
+              </div>
+              <ul className="mb-3 space-y-1">{favorites.map(setRow)}</ul>
+              {others.length > 0 && (
+                <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+                  All sets
+                </div>
+              )}
+            </>
+          )}
+          <ul className="space-y-1">{others.map(setRow)}</ul>
+        </aside>
+        <section className="flex min-w-0 flex-1 flex-col">
+          {current ? (
+            <SetDetail
+              key={current.id}
+              set={current}
+              onChanged={(s) =>
+                setSets(
+                  (cur) => cur?.map((x) => (x.id === s.id ? s : x)) ?? null,
+                )
+              }
+              onRemoved={() => void remove(current.id)}
+            />
+          ) : (
+            sets &&
+            sets.length > 0 && (
+              <p className="pt-10 text-center text-sm text-muted-foreground">
+                Pick a set to listen to it.
+              </p>
+            )
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

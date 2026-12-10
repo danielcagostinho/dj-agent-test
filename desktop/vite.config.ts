@@ -10,8 +10,11 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  // Spotify cover art. Images only: Spotify API calls go through the sidecar.
-  "img-src 'self' data: blob: http://127.0.0.1:* https://*.scdn.co https://*.spotifycdn.com",
+  // Cover art (Spotify; YouTube/SoundCloud set artwork). Images only: API calls
+  // go through the sidecar.
+  "img-src 'self' data: blob: http://127.0.0.1:* https://*.scdn.co https://*.spotifycdn.com https://i.ytimg.com https://*.sndcdn.com",
+  // Saved sets: only YouTube's and SoundCloud's own embedded players.
+  "frame-src https://www.youtube-nocookie.com https://w.soundcloud.com",
   "media-src 'self' blob: http://127.0.0.1:*",
   // Tester problem reports go straight to the form service (free tier: browser only).
   "connect-src 'self' http://127.0.0.1:* https://api.web3forms.com",

@@ -93,6 +93,22 @@ asks for confirmation first.
   (`VITE_WEB3FORMS_KEY`, optional `VITE_FEEDBACK_EMAIL`); never hard-code the
   developer's email in source.
 
+## Saved sets
+
+`dj_agent/sets.py`: YouTube/SoundCloud mixes in `sets.json` (title, artwork and
+the site's own embeddable player from its public oEmbed; tracklist, favourite,
+resume position). A YouTube set's tracklist comes from its chapters (the
+description, via the Worker's `/yt/video/{id}`), a SoundCloud set's from its
+oEmbed description; tracklists are re-read from their saved text on every read.
+YouTube search (`/api/sets/search` → Worker `/yt/search`) costs 100 of YouTube's
+10,000 units a day: cached a day at the edge and on disk, 5/min per IP.
+
+In the window, `SetPlayer` is one app-level `<iframe>` moved with CSS (never
+re-mounted): docked over the Sets page's slot, else in a full-width bar driven
+by the players' postMessage APIs. The CSP allows only those two players
+(`frame-src`); YouTube's embed needs a Referer, which `main.cjs` adds on
+youtube-nocookie.com requests only.
+
 ## Search without connecting (worker/)
 
 `worker/` is a Cloudflare Worker (`dj-agent-test-spotify`) that holds the

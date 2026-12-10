@@ -1,6 +1,7 @@
 import { Heart, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePlayer } from "@/components/PlayerProvider";
+import { useSetPlayer } from "@/components/SetPlayer";
 import type { WishItem } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +19,9 @@ export function ArrivalToast({
   onDismiss: () => void;
 }) {
   const [hover, setHover] = useState(false);
-  const { current } = usePlayer(); // sit above the player bar when it's open
+  // Sit above the player bars (library track, saved set) when they're open.
+  const { current } = usePlayer();
+  const bars = (current ? 1 : 0) + (useSetPlayer().barShown ? 1 : 0);
   useEffect(() => {
     if (!items.length || hover) return;
     const t = window.setTimeout(onDismiss, 15_000);
@@ -35,7 +38,7 @@ export function ArrivalToast({
       onMouseLeave={() => setHover(false)}
       className={cn(
         "fixed right-6 z-40 w-80 animate-fade-in rounded-lg border border-border bg-card shadow-xl shadow-black/40",
-        current ? "bottom-28" : "bottom-6",
+        ["bottom-6", "bottom-28", "bottom-[11rem]"][bars],
       )}
     >
       <button

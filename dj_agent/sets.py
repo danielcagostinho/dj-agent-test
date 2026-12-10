@@ -1,0 +1,260 @@
+"""Saved sets: YouTube and SoundCloud mixes the user keeps to go back to.
+
+A set is a link the user pasted, its title/uploader/artwork from the site's
+own oEmbed (public, keyless), the site's embeddable player, and optionally a
+tracklist (`dj_agent.tracklist`) with the tracklist page's link. Kept in the
+app's own sets.json. Only youtube.com/youtu.be and soundcloud.com links are
+accepted, and only those sites' players are embedded.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+
+from dj_agent.config import DEFAULT_CONFIG_PATH
+from dj_agent.spotify import PROXY_URL
+from dj_agent.tracklist import parse_tracklist
+
+DEFAULT_SETS_PATH = Path(DEFAULT_CONFIG_PATH).parent / "sets.json"
+
+_YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
+_SC_HOSTS = {"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"}
+_YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_SC_PATH = re.compile(r"^/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/s-[A-Za-z0-9]+)?/?$")
+_IFRAME_SRC = re.compile(r'src="([^"]+)"')
+USER_AGENT = "dj-agent-test/0.4 (+https://github.com/danielcagostinho/dj-agent-test)"
+
+
+def parse_set_url(url: str) -> dict | None:
+    """{platform, key, url} for a YouTube video or SoundCloud track link, else
+    None. `key` identifies the set (the video ID, or the SoundCloud path)."""
+    url = (url or "").strip()
+    if not url:
+        return None
+    if not re.match(r"^https?://", url, re.IGNORECASE):
+        if ":" in url.split("/", 1)[0]:
+            return None  # another scheme (javascript:, file:, …)
+        url = "https://" + url
+    p = urllib.parse.urlparse(url)
+    host = (p.hostname or "").lower()
+    if host in _YT_HOSTS or host == "youtu.be":
+        if host == "youtu.be":
+            vid = p.path.strip("/").split("/")[0]
+        elif p.path in ("/watch", "/watch/"):
+            vid = (urllib.parse.parse_qs(p.query).get("v") or [""])[0]
+        else:
+            m = re.match(r"^/(?:live|embed|shorts|v)/([^/?]+)", p.path)
+            vid = m.group(1) if m else ""
+        if not _YT_ID.match(vid):
+            return None
+        return {"platform": "youtube", "key": vid, "url": f"https://www.youtube.com/watch?v={vid}"}
+    if host in _SC_HOSTS:
+        m = _SC_PATH.match(p.path)
+        if not m or m.group(2) in {"sets", "tracks", "likes", "reposts", "albums"}:
+            return None
+        key = f"{m.group(1)}/{m.group(2)}"
+        return {"platform": "soundcloud", "key": key, "url": f"https://soundcloud.com/{key}"}
+    return None
+
+
+def _get_json(url: str) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as res:
+            return json.loads(res.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        if err.code in (400, 401, 403, 404):
+            raise LookupError("that set couldn't be found (or it's private)") from err
+        raise
+
+
+def fetch_details(link: dict, *, http: Callable[[str], dict] = _get_json) -> dict:
+    """Title, author, artwork and the embeddable player for a set, from the
+    site's oEmbed. Raises LookupError if the site doesn't know it."""
+    q = urllib.parse.urlencode({"url": link["url"], "format": "json"})
+    if link["platform"] == "youtube":
+        data = http(f"https://www.youtube.com/oembed?{q}")
+        embed = f"https://www.youtube-nocookie.com/embed/{link['key']}?enablejsapi=1"
+    else:
+        data = http(f"https://soundcloud.com/oembed?{q}")
+        m = _IFRAME_SRC.search(data.get("html") or "")
+        src = m.group(1).replace("&amp;", "&") if m else ""
+        embed = src if src.startswith("https://w.soundcloud.com/player/") else None
+    return {
+        "title": data.get("title") or link["url"],
+        # SoundCloud's oEmbed includes the description (often the tracklist).
+        "description": data.get("description") or "",
+        "author": data.get("author_name"),
+        "image": data.get("thumbnail_url"),
+        "embed": embed,
+    }
+
+
+def _proxy_json(url: str) -> dict:
+    """GET from the app's proxy (the Cloudflare Worker), which holds the YouTube
+    API key. It wants the app's header and a non-default User-Agent."""
+    req = urllib.request.Request(
+        url, headers={"User-Agent": USER_AGENT, "X-DJ-Agent-Client": USER_AGENT}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as res:
+            return json.loads(res.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            raise LookupError("YouTube doesn't know that video") from err
+        raise
+
+
+class SearchBusy(Exception):
+    """YouTube search is limited for now (per person, or the day's allowance)."""
+
+    def __init__(self, retry_after: int):
+        super().__init__(f"YouTube search is busy; try again in {retry_after}s")
+        self.retry_after = retry_after
+
+
+def _proxy_search(url: str) -> dict:
+    try:
+        return _proxy_json(url)
+    except urllib.error.HTTPError as err:
+        if err.code == 429:
+            raise SearchBusy(int(err.headers.get("Retry-After") or 60)) from err
+        raise
+
+
+def search_youtube(query: str, *, http: Callable[[str], dict] = _proxy_search) -> list[dict]:
+    """YouTube videos for a search (id, title, channel, image, published), via
+    the proxy, which holds the key, caches for a day and limits searches."""
+    base = PROXY_URL.rstrip("/").removesuffix("/v1")
+    q = urllib.parse.urlencode({"q": query})
+    return http(f"{base}/yt/search?{q}").get("items") or []
+
+
+def fetch_chapters(video_id: str, *, http: Callable[[str], dict] = _proxy_json) -> str:
+    """The track lines of a YouTube video's chapters: the timestamped "Artist -
+    Title" lines of its description (YouTube builds chapters from those), as
+    text ready to store as the set's tracklist. "" if it has none."""
+    base = PROXY_URL.rstrip("/").removesuffix("/v1")
+    description = http(f"{base}/yt/video/{video_id}").get("description") or ""
+    tracks = [t for t in parse_tracklist(description) if t["at"] is not None]
+    return "\n".join(t["line"] for t in tracks)
+
+
+class SetsStore:
+    def __init__(self, path: str | Path = DEFAULT_SETS_PATH):
+        self._path = Path(path)
+        self._lock = threading.Lock()
+        self._sets = self._load()
+
+    def _load(self) -> list[dict]:
+        try:
+            sets = json.loads(self._path.read_text(encoding="utf-8"))["sets"]
+            return [s for s in sets if isinstance(s, dict) and s.get("id")]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+
+    def _save(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"sets": self._sets}), encoding="utf-8")
+        tmp.replace(self._path)
+
+    def all(self) -> list[dict]:
+        """Favourites first, then newest first. Tracklists are read again from
+        their saved text, so improvements to the reader reach saved sets."""
+        with self._lock:
+            out = []
+            for s in self._sets:
+                s = dict(s)
+                if s.get("tracklist_text"):
+                    s["tracklist"] = parse_tracklist(s["tracklist_text"]) or None
+                s["favorite"] = bool(s.get("favorite"))
+                s["position"] = int(s.get("position") or 0)
+                out.append(s)
+            return sorted(out, key=lambda s: (s["favorite"], s.get("added_at", 0)), reverse=True)
+
+    def set_favorite(self, set_id: str, favorite: bool) -> dict | None:
+        with self._lock:
+            s = next((x for x in self._sets if x["id"] == set_id), None)
+            if not s:
+                return None
+            s["favorite"] = bool(favorite)
+            self._save()
+        return next(x for x in self.all() if x["id"] == set_id)
+
+    def add(self, link: dict, details: dict, *, now: float | None = None):
+        """Save a set (once per video/track). Returns (the set, whether new)."""
+        with self._lock:
+            for s in self._sets:
+                if (s["platform"], s["key"]) == (link["platform"], link["key"]):
+                    return s, False
+            s = {
+                "id": uuid.uuid4().hex[:12],
+                **link,
+                "title": details.get("title") or link["url"],
+                "author": details.get("author"),
+                "image": details.get("image"),
+                "embed": details.get("embed"),
+                "added_at": time.time() if now is None else now,
+                "tracklist": None,
+                "tracklist_text": None,
+                "tracklist_url": None,
+                "tracklist_source": None,
+            }
+            self._sets.append(s)
+            self._save()
+            return s, True
+
+    def set_tracklist(
+        self, set_id: str, *, text: str, url: str | None, source: str = "pasted"
+    ) -> dict | None:
+        """Attach (or replace) a set's tracklist, its page link, and where it came
+        from ("pasted", or "youtube" for the video's chapters)."""
+        with self._lock:
+            s = next((x for x in self._sets if x["id"] == set_id), None)
+            if not s:
+                return None
+            text = text[:100_000]
+            s["tracklist_text"] = text
+            s["tracklist"] = parse_tracklist(text) if text.strip() else None
+            s["tracklist_url"] = url or None
+            s["tracklist_source"] = source if s["tracklist"] else None
+            self._save()
+        return next(x for x in self.all() if x["id"] == set_id)
+
+    def set_position(self, set_id: str, at: float) -> bool:
+        """Where the user got to in the set (whole seconds), to resume from."""
+        with self._lock:
+            s = next((x for x in self._sets if x["id"] == set_id), None)
+            if not s:
+                return False
+            s["position"] = max(0, int(at))
+            self._save()
+            return True
+
+    def remove(self, set_id: str) -> bool:
+        with self._lock:
+            kept = [s for s in self._sets if s["id"] != set_id]
+            if len(kept) == len(self._sets):
+                return False
+            self._sets = kept
+            self._save()
+            return True
+
+
+def tracklist_from_description(description: str) -> str:
+    """The track lines of a set's description (e.g. a SoundCloud upload's
+    "Tracklist:" section), as text to store as its tracklist. "" if fewer than
+    three tracks: a stray "x - y" line isn't a tracklist."""
+    tracks = parse_tracklist(description or "")
+    if len(tracks) < 3:
+        return ""
+    return "\n".join(dict.fromkeys(t["line"] for t in tracks))
