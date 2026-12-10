@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   ArrowLeftRight,
   Check,
@@ -228,7 +229,8 @@ export function TracklistImport({
     }
   }
 
-  return (
+  // Rendered at the top of the page so it sits above the set player.
+  return createPortal(
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
@@ -434,7 +436,8 @@ export function TracklistImport({
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
