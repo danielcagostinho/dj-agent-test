@@ -7,6 +7,7 @@ import {
   Library,
   Settings,
 } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { cn } from "@/lib/utils";
 
@@ -46,7 +47,9 @@ export function Sidebar({
   onForward,
   canBack,
   canForward,
+  badges = {},
 }: {
+  badges?: Partial<Record<ViewId, number>>;
   active: ViewId;
   onSelect: (id: ViewId) => void;
   onBack: () => void;
@@ -54,24 +57,88 @@ export function Sidebar({
   canBack: boolean;
   canForward: boolean;
 }) {
+  // One highlight behind the nav that slides to the selected item, rather
+  // than each item drawing its own background.
+  const aside = useRef<HTMLElement>(null);
+  const buttons = useRef(new Map<ViewId, HTMLButtonElement>());
+  const [mark, setMark] = useState<{
+    top: number;
+    height: number;
+    animate: boolean;
+  } | null>(null);
+
+  // Slide between the main items only: Settings is too far down, so moving
+  // to or from it jumps instead.
+  const previous = useRef(active);
+
+  useLayoutEffect(() => {
+    const slide = previous.current !== "settings" && active !== "settings";
+    previous.current = active;
+    const place = (animate: boolean) => {
+      const el = buttons.current.get(active);
+      const box = aside.current;
+      if (!el || !box) return;
+      const top =
+        el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      setMark((m) => ({
+        top,
+        height: el.offsetHeight,
+        animate: animate && !!m,
+      }));
+    };
+    place(slide);
+    const onResize = () => place(false);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [active]);
+
   const item = (id: ViewId, label: string, Icon: NavItem["icon"]) => (
     <button
       key={id}
+      ref={(el) => {
+        if (el) buttons.current.set(id, el);
+        else buttons.current.delete(id);
+      }}
       onClick={() => onSelect(id)}
       className={cn(
-        "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+        "relative z-10 flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors duration-200",
         active === id
-          ? "bg-primary/15 text-primary"
-          : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+          ? "text-primary"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-accent-foreground",
       )}
     >
       <Icon className="h-4 w-4" />
       {label}
+      {!!badges[id] && (
+        <span
+          className="ml-auto rounded-full bg-sky-500/20 px-1.5 text-[11px] font-semibold text-sky-300"
+          title="Arrived and waiting for you to check"
+        >
+          {badges[id]}
+        </span>
+      )}
     </button>
   );
 
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-card/40">
+    <aside
+      ref={aside}
+      className="relative flex h-full w-56 shrink-0 flex-col border-r border-border bg-card/40"
+    >
+      {mark && (
+        <div
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute left-3 right-3 top-0 rounded-md bg-primary/15 shadow-sm shadow-primary/10",
+            mark.animate &&
+              "transition-[transform,height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          )}
+          style={{
+            transform: `translateY(${mark.top}px)`,
+            height: mark.height,
+          }}
+        />
+      )}
       {/* Draggable handle for the frameless window. The extra top padding clears
           the macOS traffic-light buttons (hiddenInset parks them in the top ~28px),
           so the logo sits below them. Interactive controls sit further down. */}

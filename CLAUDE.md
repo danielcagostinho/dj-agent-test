@@ -25,6 +25,12 @@ See README.md for the layout and commands.
   in memory only): until a metadata scan has looked at them (Library) or the app
   restarts; the Library lists them first when no column sort is set. Desktop unit
   tests: `npm --prefix desktop test` (`node --test`, plain-TS modules only).
+- **Wishlist arrivals** (`WishlistStore.check`): on every wishlist read the
+  sidecar matches wishes against staging + library filenames (strict versions,
+  library copy preferred). A match is the wish's `arrival`; the window announces
+  each once per launch (notification + Wishlist badge) and the user reviews it:
+  confirm sets `got_at`, reject adds the path to `rejected` so it never matches
+  that wish again. A file moving staging → library is followed, not re-announced.
 - **Filename convention:** `Artist - Title (Version).ext`. A trailing parenthetical
   is a version only if it reads like one (mix/remix/edit/extended/vip/dub/…);
   other parens stay in the title. `feat.` credits are stripped.

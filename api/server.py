@@ -666,9 +666,55 @@ def metadata_reject(req: PathIn) -> dict:
 wishlist = WishlistStore()
 
 
+class UriIn(BaseModel):
+    uri: str
+
+
+def _wishlist_files() -> list[dict]:
+    """Every audio file in the staging and library folders, identified by its
+    filename, for matching wishes against."""
+    cfg = load_config()
+    files = []
+    for folder, base in (("library", cfg.library_path), ("staging", cfg.staging_path)):
+        if not base or not Path(base).is_dir():
+            continue
+        for t in FilesystemLibrary(base).owned():
+            files.append(
+                {
+                    "folder": folder,
+                    "artist": t.track.artist,
+                    "title": t.track.title,
+                    "version": t.track.version or "",
+                    "path": t.path,
+                    "name": Path(t.path).name,
+                }
+            )
+    return files
+
+
 @api.get("/api/wishlist")
 def wishlist_items() -> dict:
+    """The wishlist, after checking the folders for wished-for tracks that have
+    arrived (each wish's `arrival`, until the user reviews it)."""
+    wishlist.check(_wishlist_files())
     return {"items": wishlist.all()}
+
+
+@api.post("/api/wishlist/confirm")
+def wishlist_confirm(req: UriIn) -> dict:
+    item = wishlist.confirm(req.uri)
+    if not item:
+        raise HTTPException(status_code=404, detail="nothing to confirm")
+    return {"item": item}
+
+
+@api.post("/api/wishlist/reject")
+def wishlist_reject(req: UriIn) -> dict:
+    item = wishlist.reject(req.uri)
+    if not item:
+        raise HTTPException(status_code=404, detail="nothing to reject")
+    wishlist.check(_wishlist_files())  # another file may be the right one
+    return {"item": item}
 
 
 class WishIn(BaseModel):
@@ -683,10 +729,6 @@ def wishlist_add(req: WishIn) -> JSONResponse:
         raise HTTPException(status_code=400, detail="a wish needs a Spotify track")
     item, added = wishlist.add(req.track, source=req.source)
     return JSONResponse({"item": item, "added": added}, status_code=201 if added else 200)
-
-
-class UriIn(BaseModel):
-    uri: str
 
 
 @api.post("/api/wishlist/remove")

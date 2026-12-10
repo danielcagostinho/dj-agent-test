@@ -34,18 +34,31 @@ def _contains(haystack: str, needle: str) -> bool:
 
 class LibraryIndex:
     def __init__(self, rows: list[dict]):
-        """`rows` have artist, title and version, as the library view returns."""
-        self._by_key: dict[tuple[str, str], list[str]] = {}
+        """`rows` have artist, title and version, as the library view returns
+        (and anything else, e.g. a path, which `find` hands back)."""
+        self._by_key: dict[tuple[str, str], list[dict]] = {}
         for r in rows:
             key = (normalize(r.get("title")), _version(r.get("version")))
-            self._by_key.setdefault(key, []).append(normalize(r.get("artist")))
+            self._by_key.setdefault(key, []).append(r)
 
-    def owns(self, track: dict) -> bool:
-        """`track` has artists (a list), title and version."""
+    def find(self, track: dict) -> list[dict]:
+        """The rows that are this track. `track` has artists (a list), title
+        and version."""
         candidates = self._by_key.get(
             (normalize(track.get("title")), _version(track.get("version")))
         )
         if not candidates:
-            return False
+            return []
         names = [normalize(a) for a in track.get("artists") or [track.get("artist")]]
-        return any(_contains(lib, n) or _contains(n, lib) for lib in candidates for n in names)
+        return [
+            r
+            for r in candidates
+            if any(
+                _contains(lib, n) or _contains(n, lib)
+                for lib in [normalize(r.get("artist"))]
+                for n in names
+            )
+        ]
+
+    def owns(self, track: dict) -> bool:
+        return bool(self.find(track))

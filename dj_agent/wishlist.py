@@ -4,6 +4,11 @@ Added from Spotify (for now, from playlist tracks). Kept in the app's own
 wishlist.json, newest first. A wish is a specific cut: the same artist, title
 and version is one wish even if Spotify has it under several IDs (single,
 album, compilation); a different version is a different wish.
+
+Arrivals: `check` looks for each wish in the staging and library folders (by
+filename, strict versions, as `dj_agent.match`). A match becomes the wish's
+`arrival`, for the user to review: `confirm` marks the wish got (`got_at`),
+`reject` stops that file matching it again.
 """
 
 from __future__ import annotations
@@ -14,7 +19,7 @@ import time
 from pathlib import Path
 
 from dj_agent.config import DEFAULT_CONFIG_PATH
-from dj_agent.match import _version, normalize
+from dj_agent.match import LibraryIndex, _version, normalize
 
 DEFAULT_WISHLIST_PATH = Path(DEFAULT_CONFIG_PATH).parent / "wishlist.json"
 
@@ -72,3 +77,66 @@ class WishlistStore:
             self._items = kept
             self._save()
             return True
+
+    # --- arrivals -----------------------------------------------------------
+
+    def check(self, files: list[dict], *, now: float | None = None) -> list[dict]:
+        """Match wishes against the files now in staging and the library.
+        `files` have folder ("staging"/"library"), artist, title, version, path
+        and name. Returns the wishes that have just arrived (each announced once;
+        a file moving from staging to the library is followed, not re-announced)."""
+        index = LibraryIndex(files)
+        stamp = time.time() if now is None else now
+        arrived, changed = [], False
+        with self._lock:
+            for item in self._items:
+                if item.get("got_at"):
+                    continue  # reviewed and confirmed: settled
+                rejected = set(item.get("rejected") or [])
+                found = [f for f in index.find(item) if f["path"] not in rejected]
+                # Prefer the library copy: that's where the track ends up.
+                found.sort(key=lambda f: (f["folder"] != "library", f["path"]))
+                old = item.get("arrival")
+                if not found:
+                    if old:
+                        del item["arrival"]
+                        changed = True
+                    continue
+                best = found[0]
+                new = {
+                    "folder": best["folder"],
+                    "path": best["path"],
+                    "name": best["name"],
+                    "found_at": old["found_at"] if old else stamp,
+                }
+                if new != old:
+                    item["arrival"] = new
+                    changed = True
+                    if not old:
+                        arrived.append(item)
+            if changed:
+                self._save()
+            return [dict(i) for i in arrived]
+
+    def confirm(self, uri: str, *, now: float | None = None) -> dict | None:
+        """The arrived file is the right track: the wish is got."""
+        with self._lock:
+            item = self._find(uri)
+            if not item or not item.get("arrival"):
+                return None
+            item["got_at"] = time.time() if now is None else now
+            self._save()
+            return dict(item)
+
+    def reject(self, uri: str) -> dict | None:
+        """The arrived file isn't the right track: never match it to this wish."""
+        with self._lock:
+            item = self._find(uri)
+            if not item or not item.get("arrival") or item.get("got_at"):
+                return None
+            item.setdefault("rejected", []).append(item.pop("arrival")["path"])
+            self._save()
+            return dict(item)
+
+    def _find(self, uri: str) -> dict | None:
+        return next((i for i in self._items if i["uri"] == uri), None)

@@ -48,3 +48,12 @@ def test_a_different_artist_with_the_same_title_is_not_owned():
 
 def test_an_empty_library_owns_nothing():
     assert not LibraryIndex([]).owns(_sp(["Bicep"], "Glue"))
+
+
+def test_find_returns_the_matching_rows_themselves():
+    rows = [
+        {"artist": "Bicep", "title": "Glue", "version": "", "path": "/m/a.mp3"},
+        {"artist": "Bicep", "title": "Glue", "version": "Extended Mix", "path": "/m/b.mp3"},
+    ]
+    found = LibraryIndex(rows).find(_sp(["Bicep"], "Glue", "Original Mix"))
+    assert [r["path"] for r in found] == ["/m/a.mp3"]

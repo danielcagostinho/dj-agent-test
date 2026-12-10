@@ -1,7 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
+import { ArrivalToast } from "@/components/ArrivalToast";
 import { PlayerProvider } from "@/components/PlayerProvider";
 import { Sidebar, type ViewId } from "@/components/Sidebar";
 import { api } from "@/lib/api";
+import { useWishlistArrivals } from "@/lib/useWishlistArrivals";
 import { LibraryView } from "@/views/Library";
 import {
   ONBOARDING_STEPS,
@@ -27,6 +29,8 @@ export default function App() {
   // Onboarding steps still to show: all of them on a first run, only new ones after
   // an upgrade (settings survive reinstalls; see onboarding_completed). Empty = none.
   const [pending, setPending] = useState<StepId[]>([]);
+  // Wished-for tracks that turned up in staging or the library.
+  const arrivals = useWishlistArrivals();
 
   // Browser-style view history for the back/forward buttons. Refs (not state) so
   // the closures always see the latest; `bump` re-renders for the enabled state.
@@ -82,6 +86,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Looking at the wishlist is seeing the arrivals: no need to announce them.
+  useEffect(() => {
+    if (view === "wishlist" && arrivals.fresh.length) arrivals.dismiss();
+  }, [view, arrivals.fresh.length, arrivals.dismiss]);
+
   // Remember the current view across refreshes/restarts.
   useEffect(() => {
     if (view) localStorage.setItem("dj-view", view);
@@ -113,6 +122,7 @@ export default function App() {
           onForward={goForward}
           canBack={hiRef.current > 0}
           canForward={hiRef.current < histRef.current.length - 1}
+          badges={{ wishlist: arrivals.waiting.length }}
         />
         <main className="min-w-0 flex-1">
           {view === "settings" && (
@@ -129,8 +139,18 @@ export default function App() {
             <StagingView onOpenSettings={() => pushView("settings")} />
           )}
           {view === "spotify" && <SpotifyView />}
-          {view === "wishlist" && <WishlistView />}
+          {view === "wishlist" && (
+            <WishlistView onReviewed={() => void arrivals.check()} />
+          )}
         </main>
+        <ArrivalToast
+          items={arrivals.fresh}
+          onReview={() => {
+            arrivals.dismiss();
+            pushView("wishlist");
+          }}
+          onDismiss={arrivals.dismiss}
+        />
       </div>
     </PlayerProvider>
   );

@@ -6,6 +6,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from api import server
+from dj_agent.config import Config
 from dj_agent.wishlist import WishlistStore
 
 T0 = 1_700_000_000.0
@@ -128,3 +129,138 @@ def test_removing_something_not_on_the_wishlist_is_a_404(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
 
     assert client.post("/api/wishlist/remove", json={"uri": "spotify:track:x"}).status_code == 404
+
+
+# --- arrivals: a wished-for track turns up in staging or the library ----------
+
+
+def _file(folder, artist, title, version="", path=None):
+    name = f"{artist} - {title}{f' ({version})' if version else ''}.mp3"
+    return {
+        "folder": folder,
+        "artist": artist,
+        "title": title,
+        "version": version,
+        "path": path or f"/{folder}/{name}",
+        "name": name,
+    }
+
+
+def test_a_wish_whose_track_lands_in_staging_is_flagged_for_review(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+
+    arrived = store.check([_file("staging", "Bicep", "Glue")], now=T0 + 5)
+
+    assert [i["uri"] for i in arrived] == ["spotify:track:1"]
+    arrival = store.all()[0]["arrival"]
+    assert arrival == {
+        "folder": "staging",
+        "path": "/staging/Bicep - Glue.mp3",
+        "name": "Bicep - Glue.mp3",
+        "found_at": T0 + 5,
+    }
+
+
+def test_a_different_version_does_not_count_as_arrived(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(version="Extended Mix"), now=T0)
+
+    assert store.check([_file("staging", "Bicep", "Glue")]) == []
+    assert "arrival" not in store.all()[0]
+
+
+def test_an_arrival_is_only_announced_once(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+    files = [_file("staging", "Bicep", "Glue")]
+    store.check(files)
+
+    assert store.check(files) == []
+    assert WishlistStore(tmp_path / "w.json").all()[0]["arrival"]["folder"] == "staging"
+
+
+def test_moving_the_file_into_the_library_follows_it_without_announcing_again(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+    store.check([_file("staging", "Bicep", "Glue")], now=T0 + 1)
+
+    again = store.check([_file("library", "Bicep", "Glue")], now=T0 + 2)
+
+    assert again == []
+    arrival = store.all()[0]["arrival"]
+    assert (arrival["folder"], arrival["found_at"]) == ("library", T0 + 1)
+
+
+def test_the_library_copy_is_preferred_over_staging(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+    store.check([_file("staging", "Bicep", "Glue"), _file("library", "Bicep", "Glue")])
+    assert store.all()[0]["arrival"]["folder"] == "library"
+
+
+def test_if_the_file_goes_away_the_arrival_is_withdrawn(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+    store.check([_file("staging", "Bicep", "Glue")])
+
+    store.check([])
+
+    assert "arrival" not in store.all()[0]
+
+
+def test_confirming_marks_the_wish_as_got(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+    store.check([_file("library", "Bicep", "Glue")])
+
+    item = store.confirm("spotify:track:1", now=T0 + 9)
+
+    assert item["got_at"] == T0 + 9
+    # A got wish isn't matched again, even if the file later moves or goes.
+    store.check([])
+    assert store.all()[0]["arrival"]["folder"] == "library"
+
+
+def test_saying_not_this_one_stops_that_file_matching(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+    wrong = _file("staging", "Bicep", "Glue", path="/staging/wrong.mp3")
+    store.check([wrong])
+
+    store.reject("spotify:track:1")
+
+    assert store.check([wrong]) == []
+    assert "arrival" not in store.all()[0]
+    right = _file("library", "Bicep", "Glue")
+    assert [i["uri"] for i in store.check([wrong, right])] == ["spotify:track:1"]
+
+
+def test_confirm_and_reject_need_an_arrival(tmp_path):
+    store = WishlistStore(tmp_path / "w.json")
+    store.add(_track(), now=T0)
+    assert store.confirm("spotify:track:1") is None
+    assert store.reject("spotify:track:1") is None
+
+
+def test_the_api_checks_the_folders_and_reviews_arrivals(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    (staging / "Bicep - Glue.mp3").write_bytes(b"x")
+    monkeypatch.setattr(server, "load_config", lambda: Config(staging_path=str(staging)))
+    client.post("/api/wishlist", json={"track": _track()})
+
+    items = client.get("/api/wishlist").json()["items"]
+    assert items[0]["arrival"]["folder"] == "staging"
+
+    res = client.post("/api/wishlist/reject", json={"uri": "spotify:track:1"})
+    assert res.status_code == 200
+    # Rejected: the same file no longer matches.
+    assert "arrival" not in client.get("/api/wishlist").json()["items"][0]
+
+    (staging / "Bicep - Glue (Original Mix).flac").write_bytes(b"y")
+    client.get("/api/wishlist")
+    got = client.post("/api/wishlist/confirm", json={"uri": "spotify:track:1"}).json()
+    assert got["item"]["got_at"]
+    assert client.post("/api/wishlist/confirm", json={"uri": "nope"}).status_code == 404

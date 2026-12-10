@@ -433,6 +433,13 @@ export function openInSpotify(
 
 // ---- Wishlist ----------------------------------------------------------------------
 
+export interface WishArrival {
+  folder: "staging" | "library";
+  path: string;
+  name: string;
+  found_at: number;
+}
+
 export interface WishItem {
   uri: string;
   id: string;
@@ -444,6 +451,11 @@ export interface WishItem {
   image: string | null;
   url: string | null;
   added_at: number;
+  /** A file in staging or the library that matches, waiting for the user to
+   *  check it's the right track (or, once `got_at` is set, the confirmed one). */
+  arrival?: WishArrival;
+  /** When the user confirmed the arrival: they have it now. */
+  got_at?: number;
   /** Where it was added from, e.g. a Spotify playlist. */
   source: {
     playlist_id?: string;
@@ -466,4 +478,13 @@ export const wishlistApi = {
     }),
   remove: (uri: string) =>
     spotifyJSON<{ removed: string }>("POST", "/api/wishlist/remove", { uri }),
+  /** The arrived file is the right track. */
+  confirm: (uri: string) =>
+    spotifyJSON<{ item: WishItem }>("POST", "/api/wishlist/confirm", { uri }),
+  /** The arrived file isn't the right track; it won't be matched again. */
+  reject: (uri: string) =>
+    spotifyJSON<{ item: WishItem }>("POST", "/api/wishlist/reject", { uri }),
 };
+
+/** A wish whose track has turned up and hasn't been reviewed yet. */
+export const awaitingReview = (i: WishItem) => !!i.arrival && !i.got_at;
