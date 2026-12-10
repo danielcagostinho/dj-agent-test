@@ -526,8 +526,14 @@ class SpotifyClient:
             out.append({**_track(t), "added_at": row.get("added_at")})
         return out
 
-    def create_playlist(self, name: str, *, public: bool = False) -> dict:
-        created = self._call("POST", "/me/playlists", body={"name": name, "public": public})
+    def create_playlist(
+        self, name: str, *, public: bool = False, description: str | None = None
+    ) -> dict:
+        body: dict = {"name": name, "public": public}
+        if description:
+            # Spotify takes one line, up to 300 characters.
+            body["description"] = " ".join(description.split())[:300]
+        created = self._call("POST", "/me/playlists", body=body)
         return self._playlist(created or {}, self.me()["id"])
 
     def add_items(self, playlist_id: str, uris: list[str]) -> None:

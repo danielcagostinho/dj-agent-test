@@ -72,8 +72,8 @@ class FakeSpotify:
         self._maybe_fail()
         return [TRACK, {**TRACK, "uri": "spotify:track:2", "title": "Unknown"}]
 
-    def create_playlist(self, name, public=False):
-        self.calls.append(("create", name, public))
+    def create_playlist(self, name, public=False, description=None):
+        self.calls.append(("create", name, public, description))
         return {"id": "new", "name": name, "owned": True}
 
     def remove_playlist(self, pid):
@@ -213,7 +213,7 @@ def test_playlists_can_be_created_and_removed(monkeypatch):
     _client().delete("/api/spotify/playlists/p1")
 
     assert created["id"] == "new"
-    assert sp.calls == [("create", "Digging", False), ("remove_playlist", "p1")]
+    assert sp.calls == [("create", "Digging", False, None), ("remove_playlist", "p1")]
 
 
 def test_tracks_can_be_added_and_removed(monkeypatch):
@@ -438,3 +438,22 @@ def test_hiding_a_playlist_saves_the_apps_setting_only(monkeypatch):
     assert res.json() == {"hidden_playlists": ["p1"]}
     assert saved == [("p1", True)]
     assert sp.calls == []  # nothing is changed on Spotify
+
+
+def test_a_playlist_can_be_made_with_tracks_and_a_description(monkeypatch):
+    _, sp = _wire(monkeypatch)
+    sp.added = []
+    sp.add_items = lambda pid, uris: sp.added.append((pid, list(uris)))
+
+    res = _client().post(
+        "/api/spotify/playlists",
+        json={
+            "name": "SUBJOHNICS",
+            "description": "From a set",
+            "uris": ["spotify:track:1", "spotify:track:2"],
+        },
+    )
+
+    assert res.status_code == 200
+    assert ("create", "SUBJOHNICS", False, "From a set") in sp.calls
+    assert sp.added == [("new", ["spotify:track:1", "spotify:track:2"])]

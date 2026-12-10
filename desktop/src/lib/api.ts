@@ -270,8 +270,14 @@ export const spotify = {
       "GET",
       "/api/spotify/playlists",
     ).then((r) => r.playlists),
-  createPlaylist: (name: string) =>
-    spotifyJSON<SpotifyPlaylist>("POST", "/api/spotify/playlists", { name }),
+  createPlaylist: (
+    name: string,
+    opts: { description?: string; uris?: string[] } = {},
+  ) =>
+    spotifyJSON<SpotifyPlaylist>("POST", "/api/spotify/playlists", {
+      name,
+      ...opts,
+    }),
   removePlaylist: (id: string) =>
     spotifyJSON<void>("DELETE", `/api/spotify/playlists/${enc(id)}`),
   tracks: (id: string) =>

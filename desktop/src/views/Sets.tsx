@@ -21,6 +21,7 @@ import {
   clock,
   useSetPlayer,
 } from "@/components/SetPlayer";
+import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { TracklistImport } from "@/components/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +34,7 @@ import {
   readClipboard,
   setsApi,
 } from "@/lib/api";
+import { useSpotify } from "@/lib/useSpotify";
 import { cn } from "@/lib/utils";
 
 const PLATFORM = { youtube: "YouTube", soundcloud: "SoundCloud" } as const;
@@ -118,6 +120,8 @@ function SetDetail({
   const player = useSetPlayer();
   const [editing, setEditing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [makingPlaylist, setMakingPlaylist] = useState(false);
+  const sp = useSpotify();
   const [added, setAdded] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
   const tracks = set.tracklist ?? [];
@@ -311,6 +315,19 @@ function SetDetail({
               >
                 <ListPlus className="h-4 w-4" /> Add to wishlist
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!sp.connected}
+                onClick={() => setMakingPlaylist(true)}
+                title={
+                  sp.connected
+                    ? "Make a Spotify playlist of this set's tracks, in order"
+                    : "Connect Spotify (Settings) to make playlists"
+                }
+              >
+                <SpotifyIcon /> Make playlist
+              </Button>
             </div>
           )}
         </div>
@@ -438,6 +455,23 @@ function SetDetail({
           }}
           onClose={() => setImporting(false)}
           onAdded={setAdded}
+        />
+      )}
+      {makingPlaylist && set.tracklist_text && (
+        <TracklistImport
+          initial={{ text: set.tracklist_text, name: set.title }}
+          playlist={{
+            name: set.title,
+            description: [
+              `Tracks from ${set.title} (${PLATFORM[set.platform]}): ${set.url}`,
+              set.tracklist_url && `Tracklist: ${set.tracklist_url}`,
+              "Made with dj-agent-test.",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          }}
+          onClose={() => setMakingPlaylist(false)}
+          onAdded={() => {}}
         />
       )}
     </div>

@@ -511,14 +511,23 @@ def spotify_playlists() -> dict:
 class NewPlaylistIn(BaseModel):
     name: str
     public: bool = False
+    description: str | None = None
+    uris: list[str] = []  # tracks to start it with, in order (e.g. a set's)
 
 
 @api.post("/api/spotify/playlists")
 def spotify_create_playlist(new: NewPlaylistIn) -> dict:
-    name = new.name.strip()
+    name = new.name.strip()[:100]
     if not name:
         raise HTTPException(status_code=400, detail="a playlist needs a name")
-    return spotify_client().create_playlist(name, public=new.public)
+    if any(not u.startswith("spotify:track:") for u in new.uris):
+        raise HTTPException(status_code=400, detail="only Spotify tracks can be added")
+    client = spotify_client()
+    created = client.create_playlist(name, public=new.public, description=new.description)
+    if new.uris:
+        client.add_items(created["id"], new.uris)
+        created = {**created, "total": len(new.uris)}
+    return created
 
 
 @api.delete("/api/spotify/playlists/{playlist_id}", status_code=204)

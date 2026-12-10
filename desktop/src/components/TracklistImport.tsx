@@ -12,10 +12,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   SpotifyApiError,
+  type SpotifyPlaylist,
   open1001,
+  openInSpotify,
   readClipboard,
   type TracklistLine,
   type TracklistMatch,
+  spotify,
   spotifyLimitText,
   wishlistApi,
 } from "@/lib/api";
@@ -39,12 +42,20 @@ export function TracklistImport({
   onClose,
   onAdded,
   initial,
+  playlist,
 }: {
   onClose: () => void;
   onAdded: (count: number) => void;
   /** Start from a saved set's tracklist: looked up straight away. */
   initial?: { text: string; name?: string; url?: string | null };
+  /** Make a Spotify playlist of the tracks (in set order) instead of adding
+   *  them to the wishlist: everything found is ticked, IDs are left out. */
+  playlist?: { name: string; description: string };
 }) {
+  const forPlaylist = !!playlist;
+  const [made, setMade] = useState<SpotifyPlaylist | null>(null);
+  const startsPicked = (r: TracklistMatch) =>
+    !!r.match && (forPlaylist || !r.wished);
   const [text, setText] = useState(initial?.text ?? "");
   const [name, setName] = useState(initial?.name ?? "");
   // The tracklist's web page: needed to keep IDs, so you can check back later.
@@ -89,7 +100,7 @@ export function TracklistImport({
       line,
       state: line.id ? "done" : "waiting",
       // IDs start ticked too; they only count once there's a tracklist link.
-      picked: line.id,
+      picked: line.id && !forPlaylist,
     }));
     setRows(start);
     stopped.current = false;
@@ -103,7 +114,7 @@ export function TracklistImport({
           try {
             const result = await wishlistApi.matchLine(lines[i]);
             // Everything found starts ticked, unless it's already wished for.
-            const picked = !!result.match && !result.wished;
+            const picked = startsPicked(result);
             update(i, { state: "done", result, picked });
             break;
           } catch (e) {
@@ -166,9 +177,11 @@ export function TracklistImport({
   }
 
   const picks = rows?.filter((r) => r.picked && r.result?.match) ?? [];
-  const idPicks = link
-    ? (rows?.filter((r) => r.picked && r.line.id) ?? [])
-    : [];
+  // IDs can be kept on the wishlist (with a link); a playlist leaves them out.
+  const idPicks =
+    link && !forPlaylist
+      ? (rows?.filter((r) => r.picked && r.line.id) ?? [])
+      : [];
   const count = picks.length + idPicks.length;
   const hasIds = rows?.some((r) => r.line.id) ?? false;
   const pending =
@@ -179,6 +192,25 @@ export function TracklistImport({
   async function add() {
     setAdding(true);
     setError(null);
+    if (playlist) {
+      try {
+        // In set order; a track played twice goes in once.
+        const uris = [...new Set(picks.map((r) => r.result!.match!.uri))];
+        setMade(
+          await spotify.createPlaylist(playlist.name, {
+            description: playlist.description,
+            uris,
+          }),
+        );
+      } catch (e) {
+        setError(
+          spotifyLimitText(e) ?? (e instanceof Error ? e.message : String(e)),
+        );
+      } finally {
+        setAdding(false);
+      }
+      return;
+    }
     try {
       const { added } = await wishlistApi.addMany(
         picks.map((r) => r.result!.match!),
@@ -209,10 +241,13 @@ export function TracklistImport({
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">Add from a tracklist</h2>
+            <h2 className="text-lg font-semibold">
+              {forPlaylist ? "Make a Spotify playlist" : "Add from a tracklist"}
+            </h2>
             <p className="text-sm text-muted-foreground">
-              Paste a set’s tracklist, one track per line. Each one is looked up
-              on Spotify; pick the ones you want.
+              {forPlaylist
+                ? `Each track is looked up on Spotify; untick any you don’t want. The playlist “${playlist!.name}” is made in your Spotify, in set order.`
+                : "Paste a set’s tracklist, one track per line. Each one is looked up on Spotify; pick the ones you want."}
             </p>
           </div>
           <button
@@ -224,7 +259,26 @@ export function TracklistImport({
           </button>
         </div>
 
-        {rows === null ? (
+        {made ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+            <Check className="h-10 w-10 text-emerald-400" />
+            <p className="text-sm">
+              Made <b>{made.name}</b> in your Spotify with {made.total} tracks.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                onClick={() =>
+                  openInSpotify(`spotify:playlist:${made.id}`, made.url)
+                }
+              >
+                Open in Spotify
+              </Button>
+              <Button variant="ghost" onClick={onClose}>
+                Close
+              </Button>
+            </div>
+          </div>
+        ) : rows === null ? (
           <>
             {/* Fixed-size panel: the paste form scrolls inside it (e.g. when
                 the how-to is opened), the buttons stay put. */}
@@ -344,7 +398,8 @@ export function TracklistImport({
                 <TracklistRow
                   key={i}
                   row={r}
-                  canKeepIds={!!link}
+                  canKeepIds={!!link && !forPlaylist}
+                  forPlaylist={forPlaylist}
                   onToggle={() => update(i, { picked: !r.picked })}
                   onFix={(fix) => void relook(i, fix)}
                 />
@@ -371,7 +426,9 @@ export function TracklistImport({
                 ) : (
                   <Check className="h-4 w-4" />
                 )}
-                Add {count || ""} to wishlist
+                {forPlaylist
+                  ? `Create playlist with ${count || ""} tracks`
+                  : `Add ${count || ""} to wishlist`}
               </Button>
             </div>
           </>
@@ -383,11 +440,13 @@ export function TracklistImport({
 
 function TracklistRow({
   row,
+  forPlaylist = false,
   canKeepIds,
   onToggle,
   onFix,
 }: {
   row: Row;
+  forPlaylist?: boolean;
   canKeepIds: boolean;
   onToggle: () => void;
   onFix: (fix: Pick<TracklistLine, "artist" | "title" | "version">) => void;
@@ -407,7 +466,9 @@ function TracklistRow({
     );
   }
   const m = result?.match;
-  const pickable = line.id ? canKeepIds : !!m && !result?.wished;
+  const pickable = line.id
+    ? canKeepIds
+    : !!m && (forPlaylist || !result?.wished);
   const status = line.id
     ? canKeepIds
       ? "ID: keep it to check back later"

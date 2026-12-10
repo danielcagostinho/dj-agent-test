@@ -307,6 +307,32 @@ def test_create_playlist_posts_to_me_playlists(tmp_path):
     assert (created["id"], created["owned"]) == ("new", True)
 
 
+def test_a_new_playlist_can_have_a_description(tmp_path):
+    http = FakeHttp()
+    http.on("GET", "/v1/me", body={"id": "me"})
+    http.on(
+        "POST",
+        "/v1/me/playlists",
+        status=201,
+        body={
+            "id": "new",
+            "name": "Set",
+            "owner": {"id": "me"},
+            "images": [],
+            "items": {"total": 0},
+        },
+    )
+    client = SpotifyClient(_connected(tmp_path, http), http=http)
+
+    client.create_playlist("Set", description="From the set\non YouTube " + "x" * 400)
+
+    body = json.loads(next(c for c in http.calls if c["method"] == "POST")["body"])
+    # One line (Spotify refuses line breaks), at most 300 characters.
+    assert "\n" not in body["description"]
+    assert body["description"].startswith("From the set on YouTube")
+    assert len(body["description"]) <= 300
+
+
 def test_add_items_sends_uris_in_batches_of_100(tmp_path):
     http = FakeHttp()
     http.on("POST", "/v1/playlists/p1/items", status=201, body={"snapshot_id": "s"})
