@@ -106,3 +106,48 @@ def test_saved_and_dismissed_sets_are_left_out(tmp_path):
     out = store.suggestions(["A"], search=search, exclude={"aaaaaaaaaaa"})
 
     assert [v["id"] for v in out["rows"][0]["sets"]] == ["ccccccccccc"]
+
+
+def test_the_api_suggests_sets_for_the_users_artists(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.sets import SetsStore, parse_set_url
+    from dj_agent.wishlist import WishlistStore
+
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    for name in ("Bicep - Glue.mp3", "Bicep - Apricots.mp3", "Overmono - So U Kno.mp3"):
+        (lib / name).write_bytes(b"x")
+    monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
+    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "w.json"))
+    saved = SetsStore(tmp_path / "sets.json")
+    saved.add(parse_set_url("https://youtu.be/savedsetxxx"), {"title": "Saved"})
+    monkeypatch.setattr(server, "sets", saved)
+    monkeypatch.setattr(server, "for_you", ForYouStore(tmp_path / "for_you.json"))
+    monkeypatch.setattr(
+        server,
+        "search_youtube",
+        lambda q: [
+            {"id": "savedsetxxx", "title": f"{q} @ Boiler Room", "channel": "BR"},
+            {"id": "newsetxxxxx", "title": f"{q} DJ Set", "channel": "BR"},
+        ],
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    out = client.get("/api/sets/for-you").json()
+
+    assert [a["name"] for a in out["artists"]][:2] == ["Bicep", "Overmono"]
+    first = out["rows"][0]
+    assert first["artist"] == "Bicep"
+    assert [v["id"] for v in first["sets"]] == ["newsetxxxxx"]  # the saved one is left out
+    assert first["sets"][0]["url"] == "https://www.youtube.com/watch?v=newsetxxxxx"
+
+    client.post("/api/sets/for-you/artist", json={"name": "Bicep", "action": "hide"})
+    client.post("/api/sets/for-you/dismiss", json={"id": "newsetxxxxx"})
+    again = client.get("/api/sets/for-you").json()
+    assert "Bicep" not in [a["name"] for a in again["artists"]]
+    assert all(v["id"] != "newsetxxxxx" for r in again["rows"] for v in r["sets"])
+    bad = client.post("/api/sets/for-you/artist", json={"name": "X", "action": "nuke"})
+    assert bad.status_code == 400

@@ -61,6 +61,7 @@ from dj_agent.spotify import (
     SpotifyError,
 )
 from dj_agent.spotify_cache import SpotifyCache
+from dj_agent.suggestions import ForYouStore, rank_artists
 from dj_agent.tracklist import find_url, parse_tracklist, tracklist_title
 from dj_agent.updates import UpdateChecker, is_newer
 from dj_agent.wishlist import WishlistStore
@@ -878,6 +879,57 @@ sets = SetsStore()
 @api.get("/api/sets")
 def sets_all() -> dict:
     return {"sets": sets.all()}
+
+
+# ---- For you: sets by the user's artists -----------------------------------------
+
+for_you = ForYouStore()
+FOR_YOU_ARTISTS = 8
+
+
+@api.get("/api/sets/for-you")
+def sets_for_you() -> dict:
+    """The user's artists (library, wishlist, saved sets' tracklists; pinned
+    first, hidden never) and sets of theirs on YouTube they haven't saved."""
+    cfg = load_config()
+    library = []
+    if cfg.library_path and Path(cfg.library_path).is_dir():
+        library = [t.track.artist for t in FilesystemLibrary(cfg.library_path).owned()]
+    wished = [i.get("artist") or "" for i in wishlist.all() if i.get("kind") != "id"]
+    saved = sets.all()
+    in_sets = [t["artist"] for s in saved for t in (s.get("tracklist") or []) if not t["id"]]
+    ranked = rank_artists(library=library, wishlist=wished, sets=in_sets)
+    artists = for_you.pick(ranked, limit=FOR_YOU_ARTISTS)
+    exclude = {s["key"] for s in saved if s["platform"] == "youtube"}
+    out = for_you.suggestions([a["name"] for a in artists], search=search_youtube, exclude=exclude)
+    for row in out["rows"]:
+        for v in row["sets"]:
+            v["url"] = f"https://www.youtube.com/watch?v={v['id']}"
+    return {"artists": artists, **out, "preferences": for_you.preferences()}
+
+
+class ArtistPrefIn(BaseModel):
+    name: str
+    action: str  # pin / unpin / hide / unhide
+
+
+@api.post("/api/sets/for-you/artist")
+def sets_for_you_artist(req: ArtistPrefIn) -> dict:
+    if req.action not in {"pin", "unpin", "hide", "unhide"} or not req.name.strip():
+        raise HTTPException(status_code=400, detail="pin, unpin, hide or unhide an artist")
+    for_you.set_artist(req.name.strip()[:100], req.action)
+    return for_you.preferences()
+
+
+class DismissIn(BaseModel):
+    id: str
+
+
+@api.post("/api/sets/for-you/dismiss")
+def sets_for_you_dismiss(req: DismissIn) -> Response:
+    """Don't suggest this video again."""
+    for_you.dismiss(req.id[:20])
+    return Response(status_code=204)
 
 
 YT_SEARCH_TTL = 86_400  # YouTube searches are expensive: keep answers a day
