@@ -2,7 +2,13 @@
 
 import pytest
 
-from dj_agent.config import Config, configure, load_config
+from dj_agent.config import (
+    Config,
+    complete_onboarding_steps,
+    configure,
+    load_config,
+    set_history,
+)
 
 
 def test_load_config_missing_file_returns_default(tmp_path):
@@ -53,3 +59,47 @@ def test_configure_staging_rejects_a_nonexistent_folder(tmp_path):
 
     with pytest.raises(NotADirectoryError):
         configure_staging(str(tmp_path / "nope"), config_path=tmp_path / "config.json")
+
+
+def test_history_is_off_until_the_user_opts_in(tmp_path):
+    assert load_config(tmp_path / "config.json").history_enabled is False
+
+
+def test_set_history_persists_the_choice(tmp_path):
+    cfg = tmp_path / "config.json"
+
+    set_history(True, config_path=cfg)
+    assert load_config(cfg).history_enabled is True
+
+    set_history(False, config_path=cfg)
+    assert load_config(cfg).history_enabled is False
+
+
+def test_a_new_install_has_completed_no_onboarding_steps(tmp_path):
+    assert load_config(tmp_path / "config.json").onboarding_completed == []
+
+
+def test_an_older_config_with_a_library_counts_the_original_steps_as_done():
+    # Configs from before onboarding was tracked: the user already went through
+    # welcome + folders, so an upgrade should only show steps added since.
+    cfg = Config.from_dict({"library_path": "/lib", "staging_path": None})
+
+    assert cfg.onboarding_completed == ["welcome", "library", "staging"]
+
+
+def test_complete_onboarding_steps_adds_without_duplicates(tmp_path):
+    cfg = tmp_path / "config.json"
+
+    complete_onboarding_steps(["welcome", "library"], config_path=cfg)
+    complete_onboarding_steps(["library", "privacy"], config_path=cfg)
+
+    assert load_config(cfg).onboarding_completed == ["welcome", "library", "privacy"]
+
+
+def test_onboarding_progress_survives_other_settings_changes(tmp_path):
+    cfg = tmp_path / "config.json"
+    complete_onboarding_steps(["welcome"], config_path=cfg)
+
+    set_history(True, config_path=cfg)
+
+    assert load_config(cfg).onboarding_completed == ["welcome"]

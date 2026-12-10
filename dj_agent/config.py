@@ -1,35 +1,50 @@
 """User configuration — where the user points at their library.
 
-A small persisted config: the library folder (your music) and the staging folder
-(where new downloads land). Stored as JSON at ~/.dj-agent-test-app/config.json by default.
+A small persisted config: the library folder (your music), the staging folder
+(where new downloads land), and whether to keep the local history (opt-in). Stored as JSON at ~/.dj-agent-test-app/config.json by default.
 """
 
 from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_CONFIG_PATH = Path.home() / ".dj-agent-test-app" / "config.json"
+
+# The onboarding steps that existed before progress was recorded (v0.1.x).
+LEGACY_ONBOARDING_STEPS = ("welcome", "library", "staging")
 
 
 @dataclass
 class Config:
     library_path: str | None = None
     staging_path: str | None = None  # where new downloads land, before the library
+    history_enabled: bool = False  # local play/add history; off until the user opts in
+    # Onboarding step ids the user has been through, so an upgrade shows only new ones.
+    onboarding_completed: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
             "library_path": self.library_path,
             "staging_path": self.staging_path,
+            "history_enabled": self.history_enabled,
+            "onboarding_completed": list(self.onboarding_completed),
         }
 
     @classmethod
     def from_dict(cls, d: dict) -> Config:
+        completed = d.get("onboarding_completed")
+        if completed is None:
+            # Written before onboarding was tracked: a saved library means the
+            # user went through the original steps (welcome, library, staging).
+            completed = list(LEGACY_ONBOARDING_STEPS) if d.get("library_path") else []
         return cls(
             library_path=d.get("library_path"),
             staging_path=d.get("staging_path"),
+            history_enabled=bool(d.get("history_enabled", False)),
+            onboarding_completed=[str(s) for s in completed],
         )
 
 
@@ -66,5 +81,27 @@ def configure_staging(
         raise NotADirectoryError(f"not a staging folder: {staging_path}")
     config = load_config(config_path)
     config.staging_path = str(staging_path)
+    save_config(config, config_path)
+    return config
+
+
+def set_history(enabled: bool, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:
+    """Turn the local history on or off. Off stops recording; it doesn't delete
+    what's already recorded."""
+    config = load_config(config_path)
+    config.history_enabled = bool(enabled)
+    save_config(config, config_path)
+    return config
+
+
+def complete_onboarding_steps(
+    steps: list[str], *, config_path: str | Path = DEFAULT_CONFIG_PATH
+) -> Config:
+    """Record onboarding steps as done (kept in order, no duplicates), so later
+    versions show only steps the user hasn't seen."""
+    config = load_config(config_path)
+    for step in steps:
+        if step not in config.onboarding_completed:
+            config.onboarding_completed.append(step)
     save_config(config, config_path)
     return config

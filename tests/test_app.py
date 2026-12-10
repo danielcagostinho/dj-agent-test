@@ -6,7 +6,8 @@ import pytest
 import soundfile as sf
 
 from dj_agent.app import library_view, settings_status, staging_view
-from dj_agent.config import configure, configure_staging
+from dj_agent.config import configure, configure_staging, set_history
+from dj_agent.history import History
 
 
 def _touch(path, size=1024):
@@ -25,6 +26,8 @@ def test_settings_status_reports_both_folders(tmp_path):
     assert settings_status(config_path=cfg) == {
         "library_path": str(lib),
         "staging_path": str(stage),
+        "history_enabled": False,
+        "onboarding_completed": [],
     }
 
 
@@ -90,3 +93,40 @@ def test_staging_view_recurses_into_subfolders(tmp_path):
 def test_staging_view_requires_a_staging_folder(tmp_path):
     with pytest.raises(RuntimeError, match="no staging folder configured"):
         staging_view(config_path=tmp_path / "config.json")
+
+
+def test_loading_the_library_records_its_tracks_in_history(tmp_path):
+    lib = tmp_path / "lib"
+    _touch(lib / "Artist - First (Dub Mix).mp3")
+    cfg = tmp_path / "config.json"
+    configure(str(lib), config_path=cfg)
+    set_history(True, config_path=cfg)
+    library_view(config_path=cfg)
+
+    _touch(lib / "Artist - Second.flac")
+    library_view(config_path=cfg)
+
+    events = History(tmp_path / "history.jsonl", tmp_path / "library_snapshot.json").events()
+    assert [(e["type"], e["title"], bool(e.get("backfill"))) for e in events] == [
+        ("track_added", "First", True),
+        ("track_added", "Second", False),
+    ]
+
+
+def test_loading_the_library_records_nothing_unless_history_is_on(tmp_path):
+    lib = tmp_path / "lib"
+    _touch(lib / "Artist - First.mp3")
+    cfg = tmp_path / "config.json"
+    configure(str(lib), config_path=cfg)
+
+    library_view(config_path=cfg)
+
+    assert not (tmp_path / "history.jsonl").exists()
+    assert not (tmp_path / "library_snapshot.json").exists()
+
+
+def test_settings_status_reports_the_history_choice(tmp_path):
+    cfg = tmp_path / "config.json"
+    assert settings_status(config_path=cfg)["history_enabled"] is False
+    set_history(True, config_path=cfg)
+    assert settings_status(config_path=cfg)["history_enabled"] is True

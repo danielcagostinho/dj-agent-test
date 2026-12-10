@@ -1,7 +1,7 @@
 """The read models behind the desktop app: settings, the library, staging.
 
-Everything here only reads the user's folders; the one write is the app's own
-config (via `dj_agent.config`).
+Everything here only reads the user's folders; the writes are the app's own
+files: config (via `dj_agent.config`), caches, and the local history.
 """
 
 from __future__ import annotations
@@ -12,13 +12,25 @@ from pathlib import Path
 
 from dj_agent import tags
 from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
+from dj_agent.history import History
 from dj_agent.library import AUDIO_EXTENSIONS, FilesystemLibrary, _parse_filename
 
 
 def settings_status(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> dict:
     """What's configured — drives the setup screen."""
     cfg = load_config(config_path)
-    return {"library_path": cfg.library_path, "staging_path": cfg.staging_path}
+    return {
+        "library_path": cfg.library_path,
+        "staging_path": cfg.staging_path,
+        "history_enabled": cfg.history_enabled,
+        "onboarding_completed": cfg.onboarding_completed,
+    }
+
+
+def history_for(config_path: str | Path = DEFAULT_CONFIG_PATH) -> History:
+    """The local event history, kept next to the config."""
+    base = Path(config_path).parent
+    return History(base / "history.jsonl", base / "library_snapshot.json")
 
 
 def _album_cache_path(config_path: str | Path) -> Path:
@@ -56,6 +68,7 @@ def library_view(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> list[dict]
     album_cache = _load_album_cache(config_path)  # file album tags, memoized by mtime
     album_cache_size = len(album_cache)
     rows: list[dict] = []
+    mtimes: dict[str, float] = {}
     for lt in FilesystemLibrary(config.library_path).owned():
         p = Path(lt.path)
         try:
@@ -64,6 +77,7 @@ def library_view(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> list[dict]
             mtime = st.st_mtime
         except OSError:
             size_mb, mtime = None, 0.0
+        mtimes[lt.path] = mtime
         sub = str(p.parent.relative_to(root)) if p.parent != root else ""
         ft = _file_tags(lt.path, mtime, album_cache)
         rows.append(
@@ -83,6 +97,12 @@ def library_view(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> list[dict]
     if len(album_cache) != album_cache_size:  # new/changed files were read → persist
         with contextlib.suppress(OSError):
             _album_cache_path(config_path).write_text(json.dumps(album_cache))
+    # History is opt-in, and a side record: it must never stop the library loading.
+    if config.history_enabled:
+        with contextlib.suppress(Exception):
+            history_for(config_path).sync_library(
+                str(root), [{**r, "mtime": mtimes.get(r["path"])} for r in rows]
+            )
     return rows
 
 
