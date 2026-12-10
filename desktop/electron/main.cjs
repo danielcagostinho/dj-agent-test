@@ -230,6 +230,11 @@ function tracklistsView() {
     else if (/^https?:\/\//.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
+  // Signed in? Only which of the header's icons is there: "sign out" when
+  // signed in, "sign in"/"sign up" when not (nothing else, not the username).
+  let signedIn = null;
+  const SIGNED_IN = `document.querySelector(".fa-sign-out") ? true
+    : document.querySelector(".fa-sign-in, .fa-user-plus") ? false : null`;
   // Tell the panel's toolbar where the page is.
   const report = () =>
     win?.webContents.send("tl-state", {
@@ -238,7 +243,17 @@ function tracklistsView() {
       loading: wc.isLoading(),
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
+      signedIn,
     });
+  wc.on("did-stop-loading", async () => {
+    try {
+      const found = await wc.executeJavaScript(SIGNED_IN, true);
+      if (found !== null) signedIn = found;
+    } catch {
+      /* page went away */
+    }
+    report();
+  });
   for (const ev of ["did-start-loading", "did-stop-loading", "did-navigate", "did-navigate-in-page", "page-title-updated"])
     wc.on(ev, report);
   return tlView;
@@ -246,7 +261,7 @@ function tracklistsView() {
 
 // Open 1001Tracklists in the app: its search results for `query`, or a page of
 // the site (`url`, e.g. a set's tracklist), or where it was left (else home).
-ipcMain.handle("open-1001", async (event, { query, url } = {}) => {
+ipcMain.handle("open-1001", async (event, { query, url, signin } = {}) => {
   if (!fromApp(event)) return false;
   const wc = tracklistsView().webContents;
   const q = typeof query === "string" ? query.trim().slice(0, 200) : "";
@@ -258,6 +273,9 @@ ipcMain.handle("open-1001", async (event, { query, url } = {}) => {
     });
   } else if (typeof url === "string" && isTracklistsUrl(url)) {
     void wc.loadURL(url);
+  } else if (signin) {
+    // The site's sign-in page (its "Sign up now!" is there too).
+    void wc.loadURL("https://www.1001tracklists.com/action/login.html");
   } else if (!wc.getURL()) {
     void wc.loadURL("https://www.1001tracklists.com/");
   }

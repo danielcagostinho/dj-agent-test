@@ -1,8 +1,10 @@
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   ClipboardCopy,
   Loader2,
+  LogIn,
   RotateCw,
   X,
 } from "lucide-react";
@@ -114,6 +116,20 @@ export function TracklistsPanel({ onClose }: { onClose: () => void }) {
             </span>
           )}
         </div>
+        {state?.signedIn === false && (
+          <Button
+            size="sm"
+            onClick={() => void bridge?.open1001?.({ signin: true })}
+            title="Copying tracklists needs a free 1001Tracklists account; you stay signed in"
+          >
+            <LogIn className="h-3.5 w-3.5" /> Log in / Sign up
+          </Button>
+        )}
+        {state?.signedIn === true && (
+          <span className="flex items-center gap-1 text-xs text-emerald-300">
+            <Check className="h-3.5 w-3.5" /> Signed in
+          </span>
+        )}
         {note && (
           <span
             className={cn(
@@ -128,12 +144,14 @@ export function TracklistsPanel({ onClose }: { onClose: () => void }) {
         <Button
           size="sm"
           variant="outline"
-          disabled={!onTracklist || copying}
+          disabled={!onTracklist || copying || state?.signedIn === false}
           onClick={() => void copy()}
           title={
-            onTracklist
-              ? "Copy this set's tracklist (the site's own export) to paste into a set or the wishlist"
-              : "Open a set's tracklist page first"
+            state?.signedIn === false
+              ? "Log in to 1001Tracklists first: copying tracklists needs an account"
+              : onTracklist
+                ? "Copy this set's tracklist (the site's own export) to paste into a set or the wishlist"
+                : "Open a set's tracklist page first"
           }
           className="ml-2"
         >

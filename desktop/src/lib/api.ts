@@ -11,7 +11,11 @@ declare global {
         uri: string | null,
         url: string | null,
       ) => Promise<"app" | "web" | false>;
-      open1001?: (opts?: { query?: string; url?: string }) => Promise<boolean>;
+      open1001?: (opts?: {
+        query?: string;
+        url?: string;
+        signin?: boolean;
+      }) => Promise<boolean>;
       setTracklistsBounds?: (
         b: { x: number; y: number; width: number; height: number } | null,
       ) => void;
@@ -446,6 +450,8 @@ export interface TracklistsState {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Signed in to 1001Tracklists (null until a page has said). */
+  signedIn: boolean | null;
 }
 
 /** Opening the 1001Tracklists panel (App listens for this). */
@@ -454,7 +460,9 @@ export const OPEN_1001 = "dj-open-1001";
 /** Open 1001Tracklists in the app's panel (signed in once, kept): search
  *  results for `query`, a page of the site (`url`), or where it was left.
  *  Outside the app, a web search within the site / the page in a new tab. */
-export function open1001(opts: { query?: string; url?: string } = {}) {
+export function open1001(
+  opts: { query?: string; url?: string; signin?: boolean } = {},
+) {
   if (window.djAgent?.open1001) {
     void window.djAgent.open1001(opts);
     window.dispatchEvent(new Event(OPEN_1001));
