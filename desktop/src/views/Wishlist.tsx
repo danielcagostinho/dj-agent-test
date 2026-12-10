@@ -15,6 +15,7 @@ import { usePlayer } from "@/components/PlayerProvider";
 import { TracklistImport } from "@/components/TracklistImport";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
+import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import {
   type LibraryRow,
@@ -175,6 +176,7 @@ export function WishlistView({
     null,
   );
   const [importKey, setImportKey] = useState(0);
+  const [tlQuery, setTlQuery] = useState("");
   useEffect(() => {
     if (!pendingImport) return;
     setInitial(pendingImport);
@@ -288,15 +290,21 @@ export function WishlistView({
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => open1001({ target: { kind: "wishlist" } })}
-            title="Find a set on 1001Tracklists and import its tracklist here"
-            className="text-sky-300 hover:text-sky-200"
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (tlQuery.trim().length >= 2)
+                open1001({ query: tlQuery, target: { kind: "wishlist" } });
+            }}
+            title="Search 1001Tracklists for a set, then import its tracklist here"
           >
-            Find on 1001Tracklists <ExternalLink className="h-3.5 w-3.5" />
-          </Button>
+            <SearchInput
+              value={tlQuery}
+              onChange={setTlQuery}
+              placeholder="Search 1001Tracklists…"
+              className="w-64"
+            />
+          </form>
           <Button
             variant="outline"
             size="sm"

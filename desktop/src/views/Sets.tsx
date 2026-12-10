@@ -6,7 +6,6 @@ import {
   Loader2,
   Minimize2,
   Play,
-  Pencil,
   Plus,
   Radio,
   Search,
@@ -305,13 +304,6 @@ function SetDetail({
                 ))}
               {!set.tracklist_url && find1001}
               {chaptersButton}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setEditing(true)}
-              >
-                <Pencil className="h-3.5 w-3.5" /> Edit
-              </Button>
               <Button
                 size="sm"
                 variant="outline"
