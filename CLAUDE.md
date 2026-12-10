@@ -59,6 +59,10 @@ The app is on Spotify's **Personal tier**: the owner plus 5 allowlisted users.
 The browser returns to the sidecar's `/callback`, the only route exempt from the
 launch token (the single-use sign-in `state` guards it). `dj_agent/match.py`
 marks tracks already in the library (strict versions; "Original Mix" = none).
+Users can hide playlists from the app (`Config.hidden_playlists`,
+`PUT /api/settings/hidden-playlists`): the app's own setting, never a Spotify
+change. Anything that removes from Spotify (a playlist, a track from a playlist)
+asks for confirmation first.
 
 ## Metadata, genres, reports
 

@@ -8,6 +8,7 @@ from dj_agent.config import (
     configure,
     load_config,
     set_history,
+    set_playlist_hidden,
 )
 
 
@@ -103,3 +104,22 @@ def test_onboarding_progress_survives_other_settings_changes(tmp_path):
     set_history(True, config_path=cfg)
 
     assert load_config(cfg).onboarding_completed == ["welcome"]
+
+
+def test_no_playlists_are_hidden_by_default(tmp_path):
+    assert load_config(tmp_path / "config.json").hidden_playlists == []
+
+
+def test_hiding_and_showing_a_playlist_persists(tmp_path):
+    path = tmp_path / "config.json"
+    set_playlist_hidden("xmas", True, config_path=path)
+    set_playlist_hidden("xmas", True, config_path=path)  # no duplicates
+    set_playlist_hidden("gym", True, config_path=path)
+    assert load_config(path).hidden_playlists == ["xmas", "gym"]
+
+    set_playlist_hidden("xmas", False, config_path=path)
+    assert load_config(path).hidden_playlists == ["gym"]
+
+
+def test_older_configs_have_no_hidden_playlists():
+    assert Config.from_dict({"library_path": "/m"}).hidden_playlists == []

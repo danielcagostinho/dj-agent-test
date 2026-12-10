@@ -1,4 +1,14 @@
-import { Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import {
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ReportProblem } from "@/components/ReportProblem";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
@@ -11,6 +21,7 @@ import {
   type SpotifyPlaylist,
   type SpotifyTrack,
   SpotifyApiError,
+  api,
   openInSpotify,
   spotify,
   spotifyLimitText,
@@ -203,8 +214,10 @@ function PlaylistDetail({
   onRemoved,
   onChanged,
   onArtist,
+  onHide,
 }: {
   playlist: SpotifyPlaylist;
+  onHide: (hidden: boolean) => void;
   onRemoved: () => void;
   onChanged: () => void;
   onArtist: (a: ArtistRef) => void;
@@ -250,7 +263,17 @@ function PlaylistDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playlist.id]);
 
+  // Removing a track changes the playlist on Spotify, so it takes a second
+  // click: the first turns the ✕ into a red "Remove" (resets after 4s).
+  const [confirmUri, setConfirmUri] = useState<string | null>(null);
+  useEffect(() => {
+    if (!confirmUri) return;
+    const t = window.setTimeout(() => setConfirmUri(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [confirmUri]);
+
   async function removeTrack(t: SpotifyTrack) {
+    setConfirmUri(null);
     setBusy(t.uri);
     setErr(null);
     try {
@@ -309,6 +332,26 @@ function PlaylistDetail({
                 <SpotifyIcon /> Open in Spotify
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onHide(!playlist.hidden)}
+              title={
+                playlist.hidden
+                  ? "Show this playlist in the app's list again"
+                  : "Hide this playlist from the app's list. Nothing changes on Spotify."
+              }
+            >
+              {playlist.hidden ? (
+                <>
+                  <Eye className="h-4 w-4" /> Show in app
+                </>
+              ) : (
+                <>
+                  <EyeOff className="h-4 w-4" /> Hide from app
+                </>
+              )}
+            </Button>
             {!confirming && (
               <Button
                 size="sm"
@@ -398,17 +441,38 @@ function PlaylistDetail({
                         }}
                       />
                     )}
-                    {editable && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        title="Remove from playlist"
-                        onClick={() => void removeTrack(t)}
-                        disabled={busy === t.uri}
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    )}
+                    {editable &&
+                      (confirmUri === t.uri ? (
+                        <span className="flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            className="bg-red-600 text-white hover:bg-red-600/90"
+                            title="Remove this track from the playlist on Spotify"
+                            onClick={() => void removeTrack(t)}
+                          >
+                            Remove
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            title="Keep it"
+                            aria-label="Cancel"
+                            onClick={() => setConfirmUri(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title="Remove from playlist"
+                          onClick={() => setConfirmUri(t.uri)}
+                          disabled={busy === t.uri}
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      ))}
                   </>
                 }
               />
@@ -776,10 +840,11 @@ export function SpotifyView() {
     try {
       const lists = await spotify.playlists();
       setPlaylists(lists);
+      const shown = lists.filter((p) => !p.hidden);
       setSelected((cur) =>
-        cur && lists.some((p) => p.id === cur) ? cur : (lists[0]?.id ?? null),
+        cur && lists.some((p) => p.id === cur) ? cur : (shown[0]?.id ?? null),
       );
-      void prefetch(lists.slice(0, PREFETCH_FIRST).map((p) => p.id));
+      void prefetch(shown.slice(0, PREFETCH_FIRST).map((p) => p.id));
     } catch (e) {
       if (e instanceof SpotifyApiError && e.code === "not_connected")
         void sp.refresh();
@@ -815,6 +880,65 @@ export function SpotifyView() {
   }
 
   const current = playlists?.find((p) => p.id === selected) ?? null;
+  const shownLists = playlists?.filter((p) => !p.hidden) ?? null;
+  const hiddenLists = playlists?.filter((p) => p.hidden) ?? [];
+  const [showHidden, setShowHidden] = useState(false);
+
+  // Hiding is the app's own setting: Spotify is never touched.
+  async function setHidden(p: SpotifyPlaylist, hidden: boolean) {
+    const mark = (h: boolean) =>
+      setPlaylists(
+        (cur) =>
+          cur?.map((x) => (x.id === p.id ? { ...x, hidden: h } : x)) ?? null,
+      );
+    mark(hidden);
+    if (hidden && selected === p.id) {
+      setSelected(shownLists?.find((x) => x.id !== p.id)?.id ?? null);
+    }
+    try {
+      await api.setPlaylistHidden(p.id, hidden);
+    } catch (e) {
+      mark(!hidden);
+      setErr(message(e));
+    }
+  }
+
+  const playlistRow = (p: SpotifyPlaylist) => (
+    <li key={p.id} className="group relative">
+      <button
+        onClick={() => setSelected(p.id)}
+        onMouseEnter={() => void prefetch([p.id])}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-md px-2 py-1.5 pr-9 text-left",
+          p.id === selected ? "bg-accent" : "hover:bg-accent/50",
+          p.hidden && "opacity-60",
+        )}
+      >
+        <Cover src={p.image} className="h-9 w-9 shrink-0" />
+        <div className="min-w-0">
+          <div className="truncate text-sm">
+            <PlaylistName name={p.name} />
+          </div>
+          <div className="truncate text-xs text-muted-foreground">
+            {p.total} tracks
+            {!p.owned && p.owner ? ` · ${p.owner}` : ""}
+          </div>
+        </div>
+      </button>
+      <button
+        onClick={() => void setHidden(p, !p.hidden)}
+        title={p.hidden ? "Show in the app" : "Hide from the app"}
+        aria-label={p.hidden ? "Show playlist" : "Hide playlist"}
+        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+      >
+        {p.hidden ? (
+          <Eye className="h-4 w-4" />
+        ) : (
+          <EyeOff className="h-4 w-4" />
+        )}
+      </button>
+    </li>
+  );
   const [tab, setTabState] = useState(lastTab);
   const setTab = (t: typeof tab) => {
     lastTab = t;
@@ -1037,36 +1161,35 @@ export function SpotifyView() {
             {err && <p className="mb-2 text-sm text-red-300">{err}</p>}
             <div className="min-h-0 flex-1 overflow-auto">
               {playlists === null && !err && <ListSkeleton rows={8} />}
-              {playlists && playlists.length === 0 && (
+              {shownLists && shownLists.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  No playlists yet. Create one above.
+                  {hiddenLists.length
+                    ? "All your playlists are hidden. Show one from Hidden below."
+                    : "No playlists yet. Create one above."}
                 </p>
               )}
-              <ul className="space-y-0.5">
-                {playlists?.map((p) => (
-                  <li key={p.id}>
-                    <button
-                      onClick={() => setSelected(p.id)}
-                      onMouseEnter={() => void prefetch([p.id])}
+              <ul className="space-y-0.5">{shownLists?.map(playlistRow)}</ul>
+              {hiddenLists.length > 0 && (
+                <div className="mt-3 border-t border-border/60 pt-2">
+                  <button
+                    onClick={() => setShowHidden((v) => !v)}
+                    className="flex w-full items-center gap-1 px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    <ChevronRight
                       className={cn(
-                        "flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left",
-                        p.id === selected ? "bg-accent" : "hover:bg-accent/50",
+                        "h-3.5 w-3.5 transition-transform",
+                        showHidden && "rotate-90",
                       )}
-                    >
-                      <Cover src={p.image} className="h-9 w-9 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="truncate text-sm">
-                          <PlaylistName name={p.name} />
-                        </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {p.total} tracks
-                          {!p.owned && p.owner ? ` · ${p.owner}` : ""}
-                        </div>
-                      </div>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                    />
+                    Hidden ({hiddenLists.length})
+                  </button>
+                  {showHidden && (
+                    <ul className="mt-1 space-y-0.5">
+                      {hiddenLists.map(playlistRow)}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
           </aside>
           <section className="min-w-0 flex-1">
@@ -1082,6 +1205,7 @@ export function SpotifyView() {
                 }}
                 onChanged={() => void loadPlaylists()}
                 onArtist={openArtist}
+                onHide={(hidden) => void setHidden(current, hidden)}
               />
             ) : (
               <p className="pt-10 text-center text-sm text-muted-foreground">

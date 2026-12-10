@@ -132,6 +132,8 @@ export interface SpotifyPlaylist {
   image: string | null;
   total: number;
   url: string | null;
+  /** Hidden from the app's lists by the user (nothing changes on Spotify). */
+  hidden?: boolean;
 }
 
 export interface ArtistRef {
@@ -338,6 +340,12 @@ export const api = {
   completeOnboarding: (completed: string[]) =>
     sendJSON<SettingsStatus>("POST", "/api/settings/onboarding", { completed }),
   /** Opt in to (or out of) the local history. */
+  setPlaylistHidden: (id: string, hidden: boolean) =>
+    sendJSON<{ hidden_playlists: string[] }>(
+      "PUT",
+      "/api/settings/hidden-playlists",
+      { id, hidden },
+    ),
   setHistory: (enabled: boolean) =>
     sendJSON<SettingsStatus>("PUT", "/api/settings/history", { enabled }),
   folderPreview: (path: string) =>

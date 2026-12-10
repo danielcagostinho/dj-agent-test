@@ -413,3 +413,28 @@ def test_status_says_whether_search_works_without_connecting(monkeypatch):
     monkeypatch.setattr(server, "proxy_client", lambda: FakeSpotify())
 
     assert _client().get("/api/spotify/status").json()["public_search"] is True
+
+
+def test_playlists_say_which_are_hidden(monkeypatch):
+    _wire(monkeypatch)
+    monkeypatch.setattr(server, "load_config", lambda: Config(hidden_playlists=["p1"]))
+
+    lists = _client().get("/api/spotify/playlists").json()["playlists"]
+
+    assert [(p["id"], p["hidden"]) for p in lists] == [("p1", True)]
+
+
+def test_hiding_a_playlist_saves_the_apps_setting_only(monkeypatch):
+    _, sp = _wire(monkeypatch)
+    saved = []
+    monkeypatch.setattr(
+        server,
+        "set_playlist_hidden",
+        lambda pid, hidden: saved.append((pid, hidden)) or Config(hidden_playlists=[pid]),
+    )
+
+    res = _client().put("/api/settings/hidden-playlists", json={"id": "p1", "hidden": True})
+
+    assert res.json() == {"hidden_playlists": ["p1"]}
+    assert saved == [("p1", True)]
+    assert sp.calls == []  # nothing is changed on Spotify

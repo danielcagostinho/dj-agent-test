@@ -124,6 +124,7 @@ def test_there_is_no_way_to_write_to_the_users_files():
     assert writes == {
         ("PUT", "/api/settings/folders"),
         ("PUT", "/api/settings/history"),
+        ("PUT", "/api/settings/hidden-playlists"),
         ("POST", "/api/settings/onboarding"),
         ("POST", "/api/history/played"),
         ("POST", "/api/feedback/reserve"),

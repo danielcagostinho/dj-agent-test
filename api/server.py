@@ -28,6 +28,7 @@ from dj_agent.config import (
     configure_staging,
     load_config,
     set_history,
+    set_playlist_hidden,
 )
 from dj_agent.feedback import FeedbackThrottle
 from dj_agent.library import (
@@ -146,6 +147,19 @@ def settings_onboarding(progress: OnboardingIn) -> dict:
     """Mark onboarding steps as done, so a later version shows only new ones."""
     complete_onboarding_steps(progress.completed)
     return dj.settings_status()
+
+
+class HiddenPlaylistIn(BaseModel):
+    id: str
+    hidden: bool
+
+
+@api.put("/api/settings/hidden-playlists")
+def settings_hidden_playlists(choice: HiddenPlaylistIn) -> dict:
+    """Hide a Spotify playlist from the app's lists, or show it again. Saved in
+    the app's own config; nothing changes on Spotify."""
+    cfg = set_playlist_hidden(choice.id, choice.hidden)
+    return {"hidden_playlists": cfg.hidden_playlists}
 
 
 @api.get("/api/folder-preview")
@@ -460,7 +474,9 @@ def spotify_disconnect() -> dict:
 
 @api.get("/api/spotify/playlists")
 def spotify_playlists() -> dict:
-    return {"playlists": spotify_client().playlists()}
+    hidden = set(load_config().hidden_playlists)
+    lists = spotify_client().playlists()
+    return {"playlists": [{**p, "hidden": p["id"] in hidden} for p in lists]}
 
 
 class NewPlaylistIn(BaseModel):
