@@ -191,6 +191,43 @@ const SPOTIFY_WEB = /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist
 const TL_SESSION = "persist:1001tracklists";
 const TL_HOSTS = /(^|\.)(1001tracklists\.com|1001\.tl)$/i;
 let tlView = null;
+const AD_HOSTS = new RegExp(
+  "(^|\\.)(" +
+    [
+      "doubleclick\\.net",
+      "googlesyndication\\.com",
+      "googleadservices\\.com",
+      "adservice\\.google\\.com",
+      "amazon-adsystem\\.com",
+      "adnxs\\.com",
+      "taboola\\.com",
+      "outbrain\\.com",
+      "criteo\\.(com|net)",
+      "pubmatic\\.com",
+      "rubiconproject\\.com",
+      "openx\\.net",
+      "casalemedia\\.com",
+      "moatads\\.com",
+      "adsrvr\\.org",
+      "smartadserver\\.com",
+      "media\\.net",
+      "popads\\.net",
+      "popcash\\.net",
+      "propellerads\\.com",
+      "adsterra\\.com",
+      "exoclick\\.com",
+      "yieldmo\\.com",
+      "sharethrough\\.com",
+      "teads\\.tv",
+      "33across\\.com",
+      "lijit\\.com",
+      "sovrn\\.com",
+      "indexww\\.com",
+      "3lift\\.com",
+    ].join("|") +
+    ")$",
+  "i",
+);
 let tlShown = false;
 
 const isTracklistsUrl = (url) => {
@@ -209,6 +246,17 @@ function tracklistsView() {
   const allowed = (perm) => perm === "clipboard-sanitized-write";
   tlSession.setPermissionRequestHandler((_wc, perm, done) => done(allowed(perm)));
   tlSession.setPermissionCheckHandler((_wc, perm) => allowed(perm));
+  // Common ad networks: blocked in this panel only (they're where the pop-ups
+  // come from, and the page is lighter without them).
+  tlSession.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, done) => {
+    let host = "";
+    try {
+      host = new URL(details.url).hostname;
+    } catch {
+      /* leave it */
+    }
+    done({ cancel: AD_HOSTS.test(host) });
+  });
   tlView = new WebContentsView({
     webPreferences: {
       partition: TL_SESSION,
@@ -218,16 +266,15 @@ function tracklistsView() {
     },
   });
   const wc = tlView.webContents;
+  // Stay on 1001Tracklists. Anything else (ads especially: they open pop-ups
+  // and redirect on their own) is blocked outright, never sent to the browser.
   const guard = (event, url) => {
-    if (isTracklistsUrl(url)) return;
-    event.preventDefault();
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    if (!isTracklistsUrl(url)) event.preventDefault();
   };
   wc.on("will-navigate", guard);
   wc.on("will-redirect", guard);
   wc.setWindowOpenHandler(({ url }) => {
     if (isTracklistsUrl(url)) wc.loadURL(url);
-    else if (/^https?:\/\//.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
   // Signed in? Only which of the header's icons is there: "sign out" when
