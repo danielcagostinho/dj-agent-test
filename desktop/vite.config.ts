@@ -10,9 +10,11 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: http://127.0.0.1:*",
+  // Spotify cover art. Images only: Spotify API calls go through the sidecar.
+  "img-src 'self' data: blob: http://127.0.0.1:* https://*.scdn.co https://*.spotifycdn.com",
   "media-src 'self' blob: http://127.0.0.1:*",
-  "connect-src 'self' http://127.0.0.1:*",
+  // Tester problem reports go straight to the form service (free tier: browser only).
+  "connect-src 'self' http://127.0.0.1:* https://api.web3forms.com",
   "font-src 'self' data:",
   "object-src 'none'",
   "base-uri 'none'",

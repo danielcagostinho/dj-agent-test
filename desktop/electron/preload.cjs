@@ -8,4 +8,6 @@ contextBridge.exposeInMainWorld("djAgent", {
   // Per-launch secret the sidecar requires on every request.
   apiToken: ipcRenderer.sendSync("api-token"),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
+  // Opens a Spotify link in the Spotify app if installed, else the web player.
+  openSpotify: (uri, url) => ipcRenderer.invoke("open-spotify", uri, url),
 });

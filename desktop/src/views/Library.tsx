@@ -1,11 +1,29 @@
-import { ChevronDown, ChevronUp, Disc3, Pause, Play, RefreshCw } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Disc3,
+  Pause,
+  Play,
+  RefreshCw,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { FolderNotSet } from "@/components/FolderNotSet";
+import {
+  currentGenres,
+  MetadataDialog,
+  MetadataMark,
+  MetadataReview,
+  MetadataScanButtons,
+  MetadataScanStatus,
+  useMetadata,
+} from "@/components/Metadata";
 import { usePlayer } from "@/components/PlayerProvider";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { type LibraryResponse, type LibraryRow, api } from "@/lib/api";
+import { useSpotify } from "@/lib/useSpotify";
 import { cn } from "@/lib/utils";
 
 type SortKey = "artist" | "title" | "album" | "year" | "format" | "size_mb";
@@ -16,9 +34,11 @@ const COLUMNS: { label: string; key: SortKey | null }[] = [
   { label: "Artist", key: "artist" },
   { label: "Title", key: "title" },
   { label: "Album", key: "album" },
+  { label: "Genre", key: null },
   { label: "Year", key: "year" },
   { label: "Fmt", key: "format" },
   { label: "MB", key: "size_mb" },
+  { label: "Spotify", key: null }, // metadata status
 ];
 
 /** The sortable value for a cell — null means "empty", which always sorts last. */
@@ -34,10 +54,12 @@ function compareRows(a: LibraryRow, b: LibraryRow, sort: Sort): number {
   if (va === null && vb === null) return 0;
   if (va === null) return 1; // empties last, regardless of direction
   if (vb === null) return -1;
-  const c = typeof va === "number" ? va - (vb as number) : String(va).localeCompare(String(vb));
+  const c =
+    typeof va === "number"
+      ? va - (vb as number)
+      : String(va).localeCompare(String(vb));
   return sort.dir === "asc" ? c : -c;
 }
-
 
 /** The track's embedded album art (lazy per row), with a disc placeholder when the
     file has none — most files 404 quietly rather than erroring the row. */
@@ -61,7 +83,15 @@ function AlbumArt({ path }: { path: string }) {
   );
 }
 
-function Metric({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Metric({
+  label,
+  value,
+  sub,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+}) {
   return (
     <div className="min-w-[100px] rounded-lg border border-border bg-card px-4 py-3">
       <div className="text-2xl font-semibold tabular-nums">{value}</div>
@@ -69,6 +99,12 @@ function Metric({ label, value, sub }: { label: string; value: string; sub?: str
       {sub && <div className="text-[10px] text-muted-foreground/70">{sub}</div>}
     </div>
   );
+}
+
+/** A row's key in the metadata store: its path inside the library, with "/". */
+function libraryKey(r: LibraryRow): string {
+  const rel = r.folder ? `${r.folder}/${r.file}` : r.file;
+  return rel.replace(/\\/g, "/");
 }
 
 export function LibraryView({
@@ -86,6 +122,24 @@ export function LibraryView({
   const [fmt, setFmt] = useState<string>("all");
   const [sort, setSort] = useState<Sort | null>(null);
   const { current, isPlaying, play, toggle } = usePlayer();
+  const md = useMetadata();
+  const sp = useSpotify();
+  const [mode, setMode] = useState<"tracks" | "review">("tracks");
+  // Spotify's data for a row, once the user has confirmed the match: fills in
+  // album / year where the file's own tags are empty.
+  const synced = (r: LibraryRow) => {
+    const e = md.entries?.[libraryKey(r)];
+    return e?.status === "confirmed" ? e.spotify : null;
+  };
+  const edits = (r: LibraryRow) => md.entries?.[libraryKey(r)]?.edits;
+  const genre = (r: LibraryRow) => {
+    const e = md.entries?.[libraryKey(r)];
+    if (e?.edits?.genre) return e.edits.genre;
+    return e?.status === "confirmed"
+      ? currentGenres(e).slice(0, 2).join(", ")
+      : "";
+  };
+  const [editing, setEditing] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -105,17 +159,12 @@ export function LibraryView({
 
   const formats = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const r of data?.rows ?? []) counts.set(r.format, (counts.get(r.format) ?? 0) + 1);
+    for (const r of data?.rows ?? [])
+      counts.set(r.format, (counts.get(r.format) ?? 0) + 1);
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [data]);
 
-  const stats = useMemo(() => {
-    const rs = data?.rows ?? [];
-    const total = data?.total ?? rs.length;
-    const lossless = new Set(["flac", "wav", "aiff", "aif"]);
-    const loss = rs.filter((r) => lossless.has(r.format)).length;
-    return { total, lossless: loss, losslessPct: total ? Math.round((loss / total) * 100) : 0 };
-  }, [data]);
+  const total = data?.total ?? data?.rows.length ?? 0;
 
   const rows = useMemo(() => {
     // Word-based search: every typed word must appear somewhere in the track's
@@ -125,16 +174,23 @@ export function LibraryView({
     const filtered = (data?.rows ?? []).filter((r) => {
       if (fmt !== "all" && r.format !== fmt) return false;
       if (words.length) {
-        const hay = `${r.artist} ${r.title} ${r.version} ${r.album ?? ""} ${r.year ?? ""}`.toLowerCase();
+        const hay =
+          `${r.artist} ${r.title} ${r.version} ${r.album ?? ""} ${r.year ?? ""}`.toLowerCase();
         if (!words.every((w) => hay.includes(w))) return false;
       }
       return true;
     });
-    return sort ? [...filtered].sort((a, b) => compareRows(a, b, sort)) : filtered;
+    return sort
+      ? [...filtered].sort((a, b) => compareRows(a, b, sort))
+      : filtered;
   }, [data, query, fmt, sort]);
 
   function toggleSort(key: SortKey) {
-    setSort((s) => (s?.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
+    setSort((s) =>
+      s?.key === key
+        ? { key, dir: s.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: "asc" },
+    );
   }
 
   return (
@@ -144,38 +200,71 @@ export function LibraryView({
           <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
           <p className="text-sm text-muted-foreground">Everything you own.</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /> Refresh
-        </Button>
+        <div className="flex gap-2">
+          {data?.configured && (
+            <MetadataScanButtons md={md} connected={sp.connected} />
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />{" "}
+            Refresh
+          </Button>
+        </div>
       </header>
+      <MetadataScanStatus md={md} />
 
       <div className="flex flex-wrap gap-3 px-8 pt-5">
-        <Metric label="Tracks" value={stats.total.toLocaleString()} />
-        <Metric label="Lossless" value={`${stats.losslessPct}%`} sub={`${stats.lossless} files`} />
+        <Metric label="Tracks" value={total.toLocaleString()} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 px-8 py-4">
-        <SearchInput
-          value={query}
-          onChange={onQueryChange}
-          placeholder="Search artist or title…"
-          className="w-72"
-        />
-        <select
-          value={fmt}
-          onChange={(e) => setFmt(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-        >
-          <option value="all">All formats</option>
-          {formats.map(([f, n]) => (
-            <option key={f} value={f}>
-              {f.toUpperCase()} ({n})
-            </option>
+        <div className="mr-2 flex rounded-md border border-border p-0.5">
+          {(["tracks", "review"] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => setMode(m)}
+              className={cn(
+                "rounded px-3 py-1 text-sm",
+                mode === m
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {m === "tracks" ? "Tracks" : "Review metadata"}
+              {m === "review" && md.counts.suggested > 0 && (
+                <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 text-xs text-amber-300">
+                  {md.counts.suggested}
+                </span>
+              )}
+            </button>
           ))}
-        </select>
-        <span className="ml-auto text-sm text-muted-foreground">
-          {rows.length.toLocaleString()} of {(data?.total ?? 0).toLocaleString()}
-        </span>
+        </div>
+        {mode === "tracks" && (
+          <>
+            <SearchInput
+              value={query}
+              onChange={onQueryChange}
+              placeholder="Search artist or title…"
+              className="w-72"
+            />
+            <Select value={fmt} onChange={(e) => setFmt(e.target.value)}>
+              <option value="all">All formats</option>
+              {formats.map(([f, n]) => (
+                <option key={f} value={f}>
+                  {f.toUpperCase()} ({n})
+                </option>
+              ))}
+            </Select>
+            <span className="ml-auto text-sm text-muted-foreground">
+              {rows.length.toLocaleString()} of{" "}
+              {(data?.total ?? 0).toLocaleString()}
+            </span>
+          </>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-8 pb-8">
@@ -188,7 +277,10 @@ export function LibraryView({
           <FolderNotSet folder="library" onOpenSettings={onOpenSettings} />
         )}
         {!error && loading && <ListSkeleton rows={12} />}
-        {!error && !loading && data?.configured && (
+        {mode === "review" && !error && !loading && data?.configured && (
+          <MetadataReview md={md} />
+        )}
+        {mode === "tracks" && !error && !loading && data?.configured && (
           <table className="min-w-full border-separate border-spacing-0 whitespace-nowrap text-sm">
             <thead className="sticky top-0 z-10">
               <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -219,7 +311,13 @@ export function LibraryView({
                 const active = current?.path === r.path;
                 const activePlaying = active && isPlaying;
                 return (
-                  <tr key={r.path} className={cn("group hover:bg-accent/40", active && "bg-primary/5")}>
+                  <tr
+                    key={r.path}
+                    className={cn(
+                      "group hover:bg-accent/40",
+                      active && "bg-primary/5",
+                    )}
+                  >
                     <td className="w-[3.25rem] border-b border-border/60 px-2 py-1.5">
                       <button
                         onClick={() => (active ? toggle() : play(r, rows))}
@@ -230,7 +328,9 @@ export function LibraryView({
                         <span
                           className={cn(
                             "absolute inset-0 flex items-center justify-center bg-black/45 text-white transition-opacity",
-                            active ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                            active
+                              ? "opacity-100"
+                              : "opacity-0 group-hover:opacity-100",
                           )}
                         >
                           {activePlaying ? (
@@ -246,13 +346,28 @@ export function LibraryView({
                     </td>
                     <td className="max-w-[18rem] truncate border-b border-border/60 px-3 py-2">
                       <span className="font-medium">{r.title}</span>
-                      {r.version && <span className="text-muted-foreground"> ({r.version})</span>}
+                      {r.version && (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          ({r.version})
+                        </span>
+                      )}
                     </td>
                     <td className="max-w-[12rem] truncate border-b border-border/60 px-3 py-2 text-muted-foreground">
-                      {r.album}
+                      {edits(r)?.album || r.album || synced(r)?.album}
+                    </td>
+                    <td
+                      className="max-w-[10rem] truncate border-b border-border/60 px-3 py-2 text-muted-foreground"
+                      title={genre(r)}
+                    >
+                      {genre(r)}
                     </td>
                     <td className="border-b border-border/60 px-3 py-2 tabular-nums text-muted-foreground">
-                      {r.year}
+                      {(
+                        edits(r)?.release_date ||
+                        r.year ||
+                        synced(r)?.release_date
+                      )?.slice(0, 4)}
                     </td>
                     <td className="border-b border-border/60 px-3 py-2 uppercase text-muted-foreground">
                       {r.format}
@@ -260,16 +375,36 @@ export function LibraryView({
                     <td className="border-b border-border/60 px-3 py-2 tabular-nums text-muted-foreground">
                       {r.size_mb ?? "—"}
                     </td>
+                    <td className="border-b border-border/60 px-3 py-2">
+                      <MetadataMark
+                        entry={md.entries?.[libraryKey(r)]}
+                        onOpen={() => setEditing(libraryKey(r))}
+                      />
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         )}
-        {!error && !loading && rows.length === 0 && data?.configured && (
-          <div className="py-10 text-center text-sm text-muted-foreground">No tracks match.</div>
-        )}
+        {mode === "tracks" &&
+          !error &&
+          !loading &&
+          rows.length === 0 &&
+          data?.configured && (
+            <div className="py-10 text-center text-sm text-muted-foreground">
+              No tracks match.
+            </div>
+          )}
       </div>
+      {editing && md.entries?.[editing] && (
+        <MetadataDialog
+          path={editing}
+          entry={md.entries[editing]}
+          md={md}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }

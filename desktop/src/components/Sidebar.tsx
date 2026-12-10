@@ -1,7 +1,15 @@
-import { ChevronLeft, ChevronRight, Disc3, Inbox, Library, Settings } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Disc3,
+  Inbox,
+  Library,
+  Settings,
+} from "lucide-react";
+import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { cn } from "@/lib/utils";
 
-export type ViewId = "library" | "staging" | "settings";
+export type ViewId = "spotify" | "library" | "staging" | "settings";
 
 type NavItem = {
   id: ViewId;
@@ -9,9 +17,10 @@ type NavItem = {
   icon: React.ComponentType<{ className?: string }>;
 };
 
-// The nav follows the music's path: new downloads land in Staging, then move into
-// the Library.
+// The nav follows the music's path: tracks are found (Spotify playlists), new
+// downloads land in Staging, then move into the Library.
 const GROUPS: { label: string; items: NavItem[] }[] = [
+  { label: "Discover", items: [{ id: "spotify", label: "Spotify", icon: SpotifyIcon }] },
   { label: "Staging", items: [{ id: "staging", label: "Staging", icon: Inbox }] },
   { label: "Library", items: [{ id: "library", label: "Library", icon: Library }] },
 ];

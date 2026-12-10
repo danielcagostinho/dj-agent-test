@@ -5,27 +5,51 @@ import {
   Check,
   Disc3,
   FolderOpen,
+  History,
   Inbox,
   Library,
+  Loader2,
   ShieldCheck,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { ReportProblem } from "@/components/ReportProblem";
+import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { useSpotify } from "@/lib/useSpotify";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["Welcome", "Library", "Staging", "Done"] as const;
+/** Every onboarding step, in order. A step's id is recorded once the user gets
+    past it, so a later version shows only steps added since. Never rename an id. */
+export const ONBOARDING_STEPS = [
+  "welcome",
+  "library",
+  "staging",
+  "privacy",
+  "spotify",
+] as const;
+export type StepId = (typeof ONBOARDING_STEPS)[number];
+type FlowStep = StepId | "done";
+
+const LABELS: Record<FlowStep, string> = {
+  welcome: "Welcome",
+  library: "Library",
+  staging: "Staging",
+  privacy: "Privacy",
+  spotify: "Spotify",
+  done: "Done",
+};
 
 // Must match the fade-out duration in tailwind.config.js.
 const FADE_OUT_MS = 150;
 const reducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function Stepper({ step }: { step: number }) {
+function Stepper({ flow, step }: { flow: FlowStep[]; step: number }) {
   return (
     <div className="mb-10 flex items-center">
-      {STEPS.map((label, i) => (
-        <div key={label} className="flex flex-1 items-center last:flex-none">
+      {flow.map((id, i) => (
+        <div key={id} className="flex flex-1 items-center last:flex-none">
           <div className="flex items-center gap-2">
             <span
               className={cn(
@@ -45,10 +69,10 @@ function Stepper({ step }: { step: number }) {
                 i === step ? "text-foreground" : "text-muted-foreground",
               )}
             >
-              {label}
+              {LABELS[id]}
             </span>
           </div>
-          {i < STEPS.length - 1 && (
+          {i < flow.length - 1 && (
             <div className="mx-3 h-px flex-1 bg-border" />
           )}
         </div>
@@ -138,19 +162,82 @@ function FolderPicker({
   );
 }
 
-/** First-run flow: welcome, pick the library and (optionally) staging folders, done. */
-export function OnboardingView({ onFinish }: { onFinish: () => void }) {
+/** Optional: connect Spotify. Signing in happens in the browser. */
+function SpotifyStep({ onBack, onNext, canGoBack }: { onBack: () => void; onNext: () => void; canGoBack: boolean }) {
+  const sp = useSpotify();
+  return (
+    <section className="space-y-6">
+      <div className="flex items-center gap-3">
+        <SpotifyIcon className="h-7 w-7" />
+        <h1 className="text-2xl font-semibold tracking-tight">Connect Spotify?</h1>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Optional. See your Spotify playlists in the app, which tracks you already have, and add
+        or remove tracks. You sign in on Spotify’s site in your browser; the app never sees your
+        password. You can connect or disconnect any time in Settings.
+      </p>
+      <div className="rounded-lg border border-border bg-card p-4 text-sm">
+        {sp.connected ? (
+          <p className="flex items-center gap-2 text-emerald-300">
+            <Check className="h-4 w-4" /> Connected as {sp.user?.display_name}
+          </p>
+        ) : sp.waiting ? (
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Waiting for you to approve in your browser…
+          </p>
+        ) : (
+          <Button variant="outline" onClick={() => void sp.connect()}>
+            <SpotifyIcon /> Connect Spotify
+          </Button>
+        )}
+        {sp.error && <p className="mt-2 text-red-300">{sp.error}</p>}
+        {sp.problem && !sp.waiting && !sp.connected && (
+          <div className="mt-3">
+            <ReportProblem problem={sp.problem} />
+          </div>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        This test build can connect a limited number of Spotify accounts. If yours isn’t on the
+        list, Spotify will refuse the sign-in; just skip this step.
+      </p>
+      <div className="flex justify-between">
+        <Button variant="ghost" onClick={onBack} disabled={!canGoBack}>
+          <ArrowLeft className="h-4 w-4" /> Back
+        </Button>
+        <Button variant={sp.connected ? "default" : "ghost"} onClick={onNext}>
+          {sp.connected ? "Next" : "Skip"} <ArrowRight className="h-4 w-4" />
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** Onboarding: welcome, pick the library and (optionally) staging folders, choose
+    whether to keep a local history (opt-in), done. Shows only `steps`: all of them
+    on a first run, just the new ones after an upgrade. */
+export function OnboardingView({
+  steps,
+  onFinish,
+}: {
+  steps: StepId[];
+  onFinish: () => void;
+}) {
+  const flow: FlowStep[] = [...steps, "done"];
+  const returning = !steps.includes("welcome");
   const [step, setStepNow] = useState(0);
+  const cur = flow[step];
   // True while the current step fades out, before the next one fades in.
   const [leaving, setLeaving] = useState(false);
   const [closing, setClosing] = useState(false);
   const [library, setLibrary] = useState<string | null>(null);
   const [staging, setStaging] = useState<string | null>(null);
+  const [history, setHistory] = useState(false); // opt-in: starts unticked
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   // Fade the current step out, then swap in the next (which fades itself in).
-  function setStep(next: number) {
+  function goTo(next: number) {
     if (reducedMotion()) return setStepNow(next);
     setLeaving(true);
     window.setTimeout(() => {
@@ -165,28 +252,46 @@ export function OnboardingView({ onFinish }: { onFinish: () => void }) {
     window.setTimeout(onFinish, FADE_OUT_MS);
   }
 
+  const back = () => goTo(step - 1);
+
+  // Leave the current step for good: record it as done (best-effort; worst case
+  // it's shown again next launch), then move on.
+  function next() {
+    if (cur !== "done") api.completeOnboarding([cur]).catch(() => {});
+    goTo(step + 1);
+  }
+
   async function choose(set: (p: string) => void) {
     const p = await api.pickFolder();
     if (p) set(p);
   }
 
-  // Saves both folders when leaving the staging step (with or without one).
-  async function saveAndFinish(withStaging: boolean) {
+  // Each folder is saved as its step is left, so quitting halfway keeps it.
+  async function save(work: () => Promise<unknown>, failure: string) {
     setErr(null);
     setSaving(true);
     try {
-      await api.saveFolders({
-        library_path: library ?? undefined,
-        staging_path: withStaging ? (staging ?? undefined) : undefined,
-      });
-      if (!withStaging) setStaging(null);
-      setStep(3);
+      await work();
+      next();
     } catch (e) {
-      setErr(`Couldn’t save. Check the folders still exist. (${e})`);
+      setErr(`${failure} (${e})`);
     } finally {
       setSaving(false);
     }
   }
+
+  const saveLibrary = () =>
+    save(
+      () => api.saveFolders({ library_path: library ?? undefined }),
+      "Couldn’t save. Check the folder still exists.",
+    );
+  const saveStaging = () =>
+    save(
+      () => api.saveFolders({ staging_path: staging ?? undefined }),
+      "Couldn’t save. Check the folder still exists.",
+    );
+  const saveHistory = () =>
+    save(() => api.setHistory(history), "Couldn’t save that choice.");
 
   return (
     <div
@@ -197,7 +302,12 @@ export function OnboardingView({ onFinish }: { onFinish: () => void }) {
       )}
     >
       <div className="w-full max-w-xl">
-        <Stepper step={step} />
+        {returning && step === 0 && (
+          <p className="mb-6 rounded-md border border-primary/30 bg-primary/10 px-4 py-2 text-sm text-primary">
+            Welcome back! This version has something new to set up.
+          </p>
+        )}
+        <Stepper flow={flow} step={step} />
         <div
           key={step}
           className={cn(
@@ -205,7 +315,7 @@ export function OnboardingView({ onFinish }: { onFinish: () => void }) {
             leaving && "pointer-events-none motion-safe:animate-fade-out",
           )}
         >
-          {step === 0 && (
+          {cur === "welcome" && (
             <section className="space-y-6">
               <div className="flex items-center gap-3">
                 <Disc3 className="h-9 w-9 text-primary" />
@@ -248,14 +358,14 @@ export function OnboardingView({ onFinish }: { onFinish: () => void }) {
                 </Feature>
               </div>
               <div className="flex justify-end">
-                <Button onClick={() => setStep(1)}>
+                <Button onClick={next}>
                   Get started <ArrowRight className="h-4 w-4" />
                 </Button>
               </div>
             </section>
           )}
 
-          {step === 1 && (
+          {cur === "library" && (
             <section className="space-y-6">
               <div>
                 <h1 className="text-2xl font-semibold tracking-tight">
@@ -272,17 +382,17 @@ export function OnboardingView({ onFinish }: { onFinish: () => void }) {
                 emptyHint="No audio files found (MP3, FLAC, WAV or AIFF). Is this the right folder?"
               />
               <div className="flex justify-between">
-                <Button variant="ghost" onClick={() => setStep(0)}>
+                <Button variant="ghost" onClick={back} disabled={step === 0}>
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
-                <Button onClick={() => setStep(2)} disabled={!library}>
+                <Button onClick={() => void saveLibrary()} disabled={!library || saving}>
                   Next <ArrowRight className="h-4 w-4" />
                 </Button>
               </div>
             </section>
           )}
 
-          {step === 2 && (
+          {cur === "staging" && (
             <section className="space-y-6">
               <div>
                 <h1 className="text-2xl font-semibold tracking-tight">
@@ -303,7 +413,7 @@ export function OnboardingView({ onFinish }: { onFinish: () => void }) {
               <div className="flex justify-between">
                 <Button
                   variant="ghost"
-                  onClick={() => setStep(1)}
+                  onClick={back}
                   disabled={saving}
                 >
                   <ArrowLeft className="h-4 w-4" /> Back
@@ -311,13 +421,13 @@ export function OnboardingView({ onFinish }: { onFinish: () => void }) {
                 <div className="flex gap-2">
                   <Button
                     variant="ghost"
-                    onClick={() => void saveAndFinish(false)}
+                    onClick={next}
                     disabled={saving}
                   >
                     Skip
                   </Button>
                   <Button
-                    onClick={() => void saveAndFinish(true)}
+                    onClick={() => void saveStaging()}
                     disabled={!staging || saving}
                   >
                     Next <ArrowRight className="h-4 w-4" />
@@ -327,7 +437,58 @@ export function OnboardingView({ onFinish }: { onFinish: () => void }) {
             </section>
           )}
 
-          {step === 3 && (
+          {cur === "privacy" && (
+            <section className="space-y-6">
+              <div className="flex items-center gap-3">
+                <History className="h-7 w-7 text-primary" />
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  Keep a private history?
+                </h1>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                The app can keep a log of the tracks you add and play. Later
+                features, like a year in review of your collecting, are built
+                from it. It’s off unless you turn it on.
+              </p>
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4">
+                <input
+                  type="checkbox"
+                  checked={history}
+                  onChange={(e) => setHistory(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--primary))]"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-foreground">
+                    Keep a history of tracks I add and play
+                  </span>
+                  <span className="mt-1 block text-sm text-muted-foreground">
+                    Stored only on this computer and never sent anywhere. It
+                    records each track’s artist, title and version, not where
+                    your files are. You can turn it off any time in Settings.
+                  </span>
+                </span>
+              </label>
+              {err && <p className="text-sm text-red-300">{err}</p>}
+              <div className="flex justify-between">
+                <Button
+                  variant="ghost"
+                  onClick={back}
+                  disabled={saving}
+                >
+                  <ArrowLeft className="h-4 w-4" /> Back
+                </Button>
+                <Button onClick={() => void saveHistory()} disabled={saving}>
+                  Next <ArrowRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </section>
+          )}
+
+          {cur === "spotify" && (
+            <SpotifyStep onBack={back} onNext={next} canGoBack={step > 0} />
+          )}
+
+          {cur === "done" && (
             <section className="space-y-6 text-center">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/20 text-primary">
                 <Check className="h-7 w-7" />

@@ -1,6 +1,6 @@
 import { type ReactNode, createContext, useContext, useRef, useState } from "react";
 import { AudioPlayer, type PlayerHandle } from "@/components/AudioPlayer";
-import type { LibraryRow } from "@/lib/api";
+import { api, type LibraryRow } from "@/lib/api";
 
 interface PlayerApi {
   current: LibraryRow | null;
@@ -32,11 +32,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Only the player mount that follows a real user selection should auto-play —
   // a bare remount (dev hot-reload / restore) must stay silent.
   const autoplay = useRef(false);
+  // Each selection counts as one play in the history, logged when audio first
+  // starts, so pausing and resuming doesn't add more.
+  const logged = useRef(false);
+
+  function select(row: LibraryRow) {
+    autoplay.current = true;
+    logged.current = false;
+    setCurrent(row);
+  }
 
   function play(row: LibraryRow, q?: LibraryRow[]) {
     if (q) setQueue(q);
-    autoplay.current = true;
-    setCurrent(row);
+    select(row);
+  }
+
+  function onPlayingChange(playing: boolean) {
+    setIsPlaying(playing);
+    if (playing && current && !logged.current) {
+      logged.current = true;
+      api.recordPlay(current.path).catch(() => {}); // history is best-effort
+    }
   }
 
   const idx = current ? queue.findIndex((r) => r.path === current.path) : -1;
@@ -55,20 +71,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             autoplay={autoplay}
             volume={volume}
             onVolumeChange={setVolume}
-            onPlayingChange={setIsPlaying}
+            onPlayingChange={onPlayingChange}
             hasPrev={idx > 0}
             hasNext={idx >= 0 && idx < queue.length - 1}
             onPrev={() => {
-              if (idx > 0) {
-                autoplay.current = true;
-                setCurrent(queue[idx - 1]);
-              }
+              if (idx > 0) select(queue[idx - 1]);
             }}
             onNext={() => {
-              if (idx >= 0 && idx < queue.length - 1) {
-                autoplay.current = true;
-                setCurrent(queue[idx + 1]);
-              }
+              if (idx >= 0 && idx < queue.length - 1) select(queue[idx + 1]);
             }}
             onClose={() => {
               setCurrent(null);

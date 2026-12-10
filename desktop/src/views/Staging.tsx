@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { FolderNotSet } from "@/components/FolderNotSet";
 import { usePlayer } from "@/components/PlayerProvider";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { type LibraryRow, type StagingRow, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -45,7 +46,11 @@ function sortRows(rows: StagingRow[], sort: Sort): StagingRow[] {
   }
 }
 
-export function StagingView({ onOpenSettings }: { onOpenSettings: () => void }) {
+export function StagingView({
+  onOpenSettings,
+}: {
+  onOpenSettings: () => void;
+}) {
   const { current, isPlaying, play, toggle } = usePlayer();
   const [rows, setRows] = useState<StagingRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,23 +84,24 @@ export function StagingView({ onOpenSettings }: { onOpenSettings: () => void }) 
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Staging</h1>
           <p className="text-sm text-muted-foreground">
-            What’s in the folder you download new music to, before it goes into your library.
+            What’s in the folder you download new music to, before it goes into
+            your library.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <select
+          <Select
             value={sort}
             onChange={(e) => setSort(e.target.value as Sort)}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
           >
             {SORTS.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
               </option>
             ))}
-          </select>
+          </Select>
           <Button variant="outline" size="sm" onClick={() => void load()}>
-            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /> Refresh
+            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />{" "}
+            Refresh
           </Button>
         </div>
       </header>
@@ -122,14 +128,19 @@ export function StagingView({ onOpenSettings }: { onOpenSettings: () => void }) 
             const active = current?.path === r.path;
             const activePlaying = active && isPlaying;
             return (
-              <div key={r.path} className="rounded-lg border border-border/60 bg-card/40 px-4 py-3">
+              <div
+                key={r.path}
+                className="rounded-lg border border-border/60 bg-card/40 px-4 py-3"
+              >
                 <div className="flex items-center gap-3">
                   <Button
                     variant="secondary"
                     size="icon"
                     title={activePlaying ? "Pause" : "Play"}
                     onClick={() =>
-                      active ? toggle() : play(toPlayerRow(r), sorted.map(toPlayerRow))
+                      active
+                        ? toggle()
+                        : play(toPlayerRow(r), sorted.map(toPlayerRow))
                     }
                   >
                     {activePlaying ? (
@@ -141,7 +152,10 @@ export function StagingView({ onOpenSettings }: { onOpenSettings: () => void }) 
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium">{r.name}</div>
                     <div className="truncate text-xs text-muted-foreground">
-                      {[r.format.toUpperCase(), r.size_mb ? `${r.size_mb} MB` : null]
+                      {[
+                        r.format.toUpperCase(),
+                        r.size_mb ? `${r.size_mb} MB` : null,
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </div>

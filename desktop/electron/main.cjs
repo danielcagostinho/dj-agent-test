@@ -123,7 +123,8 @@ function createWindow() {
     if (!isAppUrl(url)) event.preventDefault();
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    // Web links open in the browser; mailto: (tester reports) in the mail app.
+    if (/^(https?:\/\/|mailto:)/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
 
@@ -150,6 +151,28 @@ ipcMain.on("api-base", (event) => {
 });
 ipcMain.on("api-token", (event) => {
   event.returnValue = fromApp(event) ? API_TOKEN : "";
+});
+
+// "Open in Spotify": the Spotify desktop app if it's installed (it registers
+// spotify: links), else the web player. Only well-formed Spotify links pass.
+const SPOTIFY_URI = /^spotify:(track|album|playlist|artist):[A-Za-z0-9]{10,40}$/;
+const SPOTIFY_WEB = /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\/[A-Za-z0-9]{10,40}(\?.*)?$/;
+ipcMain.handle("open-spotify", async (event, uri, url) => {
+  if (!fromApp(event)) return false;
+  const appInstalled = SPOTIFY_URI.test(uri ?? "") && !!app.getApplicationNameForProtocol("spotify:");
+  if (appInstalled) {
+    try {
+      await shell.openExternal(uri);
+      return "app";
+    } catch {
+      /* fall through to the web player */
+    }
+  }
+  if (SPOTIFY_WEB.test(url ?? "")) {
+    await shell.openExternal(url);
+    return "web";
+  }
+  return false;
 });
 
 // Native folder chooser for the setup screen (library / staging folders).

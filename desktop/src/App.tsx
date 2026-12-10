@@ -3,17 +3,19 @@ import { PlayerProvider } from "@/components/PlayerProvider";
 import { Sidebar, type ViewId } from "@/components/Sidebar";
 import { api } from "@/lib/api";
 import { LibraryView } from "@/views/Library";
-import { OnboardingView } from "@/views/Onboarding";
+import { ONBOARDING_STEPS, OnboardingView, type StepId } from "@/views/Onboarding";
 import { SettingsView } from "@/views/Settings";
+import { SpotifyView } from "@/views/Spotify";
 import { StagingView } from "@/views/Staging";
 
-const VIEWS: ViewId[] = ["library", "staging", "settings"];
+const VIEWS: ViewId[] = ["spotify", "library", "staging", "settings"];
 
 export default function App() {
   const [view, setView] = useState<ViewId | null>(null);
   const [libraryQuery, setLibraryQuery] = useState("");
-  // First run: the welcome flow, full-screen, until a library folder is saved.
-  const [onboarding, setOnboarding] = useState(false);
+  // Onboarding steps still to show: all of them on a first run, only new ones after
+  // an upgrade (settings survive reinstalls; see onboarding_completed). Empty = none.
+  const [pending, setPending] = useState<StepId[]>([]);
 
   // Browser-style view history for the back/forward buttons. Refs (not state) so
   // the closures always see the latest; `bump` re-renders for the enabled state.
@@ -46,16 +48,20 @@ export default function App() {
     }
   }
 
-  // First run (no library folder) → the welcome flow. Otherwise restore the last
-  // view from a previous session, defaulting to Library.
+  // Show any onboarding steps not yet done (a missing library folder always needs
+  // its step). Then restore the last view from a previous session, defaulting to
+  // Library.
   useEffect(() => {
     api
       .settings()
       .then((s) => {
-        if (!s.library_path) {
-          setOnboarding(true);
-          return pushView("library");
-        }
+        const done = new Set(s.onboarding_completed ?? []);
+        setPending(
+          ONBOARDING_STEPS.filter(
+            (id) => !done.has(id) || (id === "library" && !s.library_path),
+          ),
+        );
+        if (!s.library_path) return pushView("library");
         const saved = localStorage.getItem("dj-view") as ViewId | null;
         pushView(saved && VIEWS.includes(saved) ? saved : "library");
       })
@@ -72,11 +78,11 @@ export default function App() {
 
   if (view === null) return <div className="h-full w-full bg-background" />;
 
-  if (onboarding) {
+  if (pending.length > 0) {
     return (
       <>
         <div className="fixed inset-x-0 top-0 z-30 h-7 [-webkit-app-region:drag]" />
-        <OnboardingView onFinish={() => setOnboarding(false)} />
+        <OnboardingView steps={pending} onFinish={() => setPending([])} />
       </>
     );
   }
@@ -107,6 +113,7 @@ export default function App() {
             />
           )}
           {view === "staging" && <StagingView onOpenSettings={() => pushView("settings")} />}
+          {view === "spotify" && <SpotifyView />}
         </main>
       </div>
     </PlayerProvider>
