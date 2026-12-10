@@ -1,6 +1,6 @@
 import { Inbox, Pause, Play, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { ArrivedNote, useArrived } from "@/components/ArrivedNote";
+import { useEffect, useState } from "react";
+import { ArrivedNote, NewTag, useArrived } from "@/components/ArrivedNote";
 import { FolderNotSet } from "@/components/FolderNotSet";
 import { usePlayer } from "@/components/PlayerProvider";
 import { Button } from "@/components/ui/button";
@@ -60,8 +60,7 @@ export function StagingView({
   const [configured, setConfigured] = useState(true);
   const [sort, setSort] = useState<Sort>("newest");
 
-  const arrived = useArrived();
-  const shown = useRef<string[] | null>(null);
+  const arrived = useArrived("staging");
 
   // `quiet` reloads (the folder changed on its own) keep the list on screen.
   async function load(quiet = false) {
@@ -69,9 +68,7 @@ export function StagingView({
     setError(null);
     try {
       const res = await api.staging();
-      const paths = res.rows.map((r) => r.path);
-      if (quiet) arrived.compare(shown.current, paths);
-      shown.current = paths;
+      arrived.note(res.rows.map((r) => r.path));
       setConfigured(res.configured);
       setRows(res.rows);
     } catch (e) {
@@ -102,6 +99,7 @@ export function StagingView({
         </div>
         <div className="flex items-center gap-2">
           <Select
+            size="sm"
             value={sort}
             onChange={(e) => setSort(e.target.value as Sort)}
           >
@@ -162,7 +160,10 @@ export function StagingView({
                     )}
                   </Button>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium">{r.name}</div>
+                    <div className="truncate text-sm font-medium">
+                      {r.name}
+                      {arrived.isNew(r.path) && <NewTag />}
+                    </div>
                     <div className="truncate text-xs text-muted-foreground">
                       {[
                         r.format.toUpperCase(),

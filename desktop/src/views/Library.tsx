@@ -6,8 +6,8 @@ import {
   Play,
   RefreshCw,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrivedNote, useArrived } from "@/components/ArrivedNote";
+import { useEffect, useMemo, useState } from "react";
+import { ArrivedNote, NewTag, useArrived } from "@/components/ArrivedNote";
 import { FolderNotSet } from "@/components/FolderNotSet";
 import {
   currentGenres,
@@ -125,6 +125,7 @@ export function LibraryView({
   const [sort, setSort] = useState<Sort | null>(null);
   const { current, isPlaying, play, toggle } = usePlayer();
   const md = useMetadata();
+  const arrived = useArrived("library");
   const sp = useSpotify();
   const [mode, setMode] = useState<"tracks" | "review">("tracks");
   // Spotify's data for a row, once the user has confirmed the match: fills in
@@ -133,6 +134,9 @@ export function LibraryView({
     const e = md.entries?.[libraryKey(r)];
     return e?.status === "confirmed" ? e.spotify : null;
   };
+  // New until a metadata scan has looked at it (or the app restarts).
+  const isNew = (r: LibraryRow) =>
+    arrived.isNew(r.path) && !md.entries?.[libraryKey(r)];
   const edits = (r: LibraryRow) => md.entries?.[libraryKey(r)]?.edits;
   const genre = (r: LibraryRow) => {
     const e = md.entries?.[libraryKey(r)];
@@ -143,18 +147,13 @@ export function LibraryView({
   };
   const [editing, setEditing] = useState<string | null>(null);
 
-  const arrived = useArrived();
-  const shown = useRef<string[] | null>(null);
-
   // `quiet` reloads (the folder changed on its own) keep the list on screen.
   async function load(quiet = false) {
     if (!quiet) setLoading(true);
     setError(null);
     try {
       const res = await api.library();
-      const paths = res.rows.map((r) => r.path);
-      if (quiet) arrived.compare(shown.current, paths);
-      shown.current = paths;
+      arrived.note(res.rows.map((r) => r.path));
       setData(res);
     } catch (e) {
       if (!quiet) setError(String(e));
@@ -191,10 +190,13 @@ export function LibraryView({
       }
       return true;
     });
-    return sort
-      ? [...filtered].sort((a, b) => compareRows(a, b, sort))
+    if (sort) return [...filtered].sort((a, b) => compareRows(a, b, sort));
+    // Default order: tracks that just arrived first, so they're easy to find.
+    const fresh = filtered.filter((r) => isNew(r));
+    return fresh.length
+      ? [...fresh, ...filtered.filter((r) => !isNew(r))]
       : filtered;
-  }, [data, query, fmt, sort]);
+  }, [data, query, fmt, sort, md.entries, arrived.version]);
 
   function toggleSort(key: SortKey) {
     setSort((s) =>
@@ -365,6 +367,7 @@ export function LibraryView({
                           ({r.version})
                         </span>
                       )}
+                      {isNew(r) && <NewTag />}
                     </td>
                     <td className="max-w-[12rem] truncate border-b border-border/60 px-3 py-2 text-muted-foreground">
                       {edits(r)?.album || r.album || synced(r)?.album}

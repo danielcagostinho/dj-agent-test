@@ -21,6 +21,10 @@ See README.md for the layout and commands.
   while visible (and on focus); it returns `folder_fingerprint()` per folder, a
   hash of audio file names/sizes/mtimes (stats only, ~75 ms for 20k files).
   Polling rather than OS watchers so external and network drives work too.
+  Tracks that arrive while the app is open get a NEW tag (`desktop/src/lib/arrivals.ts`,
+  in memory only): until a metadata scan has looked at them (Library) or the app
+  restarts; the Library lists them first when no column sort is set. Desktop unit
+  tests: `npm --prefix desktop test` (`node --test`, plain-TS modules only).
 - **Filename convention:** `Artist - Title (Version).ext`. A trailing parenthetical
   is a version only if it reads like one (mix/remix/edit/extended/vip/dub/…);
   other parens stay in the title. `feat.` credits are stripped.

@@ -11,6 +11,7 @@
     "dev": "concurrently -k -n vite,electron -c cyan,magenta \"npm:dev:vite\" \"npm:dev:electron\"",
     "build": "vite build",
     "start": "electron .",
+    "test": "node --test 'test/*.test.ts'",
     "package": "vite build && electron-builder --publish never"
   },
   "dependencies": {
