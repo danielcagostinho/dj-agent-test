@@ -6,6 +6,8 @@ const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const fs = require("node:fs");
+const os = require("node:os");
+const { pathToFileURL } = require("node:url");
 const net = require("node:net");
 
 const IS_DEV = process.env.DJ_DEV === "1";
@@ -169,6 +171,28 @@ ipcMain.on("api-token", (event) => {
 // spotify: links), else the web player. Only well-formed Spotify links pass.
 const SPOTIFY_URI = /^spotify:(track|album|playlist|artist):[A-Za-z0-9]{10,40}$/;
 const SPOTIFY_WEB = /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\/[A-Za-z0-9]{10,40}(\?.*)?$/;
+// 1001Tracklists only searches by form (a POST from its search box), so a link
+// can't open its results. Instead: a tiny local page that submits that form,
+// opened in the user's browser, which lands on the site's own results.
+const esc = (s) =>
+  s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+ipcMain.handle("search-1001", async (event, query) => {
+  if (!fromApp(event) || typeof query !== "string") return false;
+  const q = query.trim().slice(0, 200);
+  if (q.length < 2) return false;
+  const page = `<!doctype html><meta charset="utf-8"><title>Searching 1001Tracklists…</title>
+<body onload="document.forms[0].submit()" style="font:14px system-ui;padding:2em">
+<form method="post" action="https://www.1001tracklists.com/search/result.php">
+<input type="hidden" name="main_search" value="${esc(q)}">
+<input type="hidden" name="search_selection" value="9">
+<noscript><button>Search 1001Tracklists</button></noscript>
+</form>Searching 1001Tracklists for “${esc(q)}”…</body>`;
+  const file = path.join(os.tmpdir(), "dj-agent-test-1001-search.html");
+  fs.writeFileSync(file, page, "utf8");
+  await shell.openExternal(pathToFileURL(file).href);
+  return true;
+});
+
 ipcMain.handle("open-spotify", async (event, uri, url) => {
   if (!fromApp(event)) return false;
   const appInstalled = SPOTIFY_URI.test(uri ?? "") && !!app.getApplicationNameForProtocol("spotify:");

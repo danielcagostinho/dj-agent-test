@@ -25,7 +25,12 @@ import { TracklistImport } from "@/components/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { type SavedSet, type YouTubeResult, setsApi } from "@/lib/api";
+import {
+  type SavedSet,
+  type YouTubeResult,
+  search1001,
+  setsApi,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const PLATFORM = { youtube: "YouTube", soundcloud: "SoundCloud" } as const;
@@ -125,22 +130,20 @@ function SetDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set.id]);
   const yt = set.platform === "youtube";
-  // 1001Tracklists only searches by form, so a link can't open its results:
-  // a web search within the site finds the set's tracklist page instead.
   const findQuery = set.title
     .replace(/\((full set|full mix|live|official)[^)]*\)/gi, "")
     .replace(/\s*\|.*$/, "")
     .trim();
   const find1001 = (
-    <a
-      href={`https://www.google.com/search?q=${encodeURIComponent(`site:1001tracklists.com ${findQuery}`)}`}
-      target="_blank"
-      rel="noreferrer"
-      title="Look for this set's tracklist on 1001Tracklists (opens your browser)"
-      className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-sky-300 hover:bg-accent"
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() => search1001(findQuery)}
+      title="Search 1001Tracklists for this set (opens your browser)"
+      className="shrink-0 text-sky-300 hover:text-sky-200"
     >
       Find on 1001Tracklists <ExternalLink className="h-3.5 w-3.5" />
-    </a>
+    </Button>
   );
   const chaptersButton = (
     <Button
@@ -257,7 +260,7 @@ function SetDetail({
                   href={set.tracklist_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-sky-300 hover:bg-accent"
+                  className="inline-flex h-8 items-center gap-1 rounded-md px-3 text-xs text-sky-300 hover:bg-accent hover:text-sky-200"
                 >
                   Tracklist page <ExternalLink className="h-3.5 w-3.5" />
                 </a>

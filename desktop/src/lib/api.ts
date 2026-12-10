@@ -11,6 +11,7 @@ declare global {
         uri: string | null,
         url: string | null,
       ) => Promise<"app" | "web" | false>;
+      search1001?: (query: string) => Promise<boolean>;
     };
   }
 }
@@ -429,6 +430,17 @@ export function openInSpotify(
   if (window.djAgent?.openSpotify)
     void window.djAgent.openSpotify(uri ?? null, url ?? null);
   else if (url) window.open(url, "_blank");
+}
+
+/** Search 1001Tracklists in the browser: its own results via the app (which
+ *  submits the site's search form), else a web search within the site. */
+export function search1001(query: string) {
+  if (window.djAgent?.search1001) void window.djAgent.search1001(query);
+  else
+    window.open(
+      `https://www.google.com/search?q=${encodeURIComponent(`site:1001tracklists.com ${query}`)}`,
+      "_blank",
+    );
 }
 
 // ---- Wishlist ----------------------------------------------------------------------
