@@ -103,6 +103,8 @@ export function SetPlayerProvider({
   } | null>(null);
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
   const [rect, setRect] = useState<DOMRect | null>(null);
+  // How much of the player its scrolling page hides (top, right, bottom, left).
+  const [clip, setClip] = useState<number[]>([0, 0, 0, 0]);
   const [status, setStatus] = useState<Status>({
     playing: false,
     time: 0,
@@ -126,12 +128,25 @@ export function SetPlayerProvider({
     if (!target) return;
     let raf = 0;
     let last = "";
+    const scroller = scrollParent(target);
     const tick = () => {
       const r = target.getBoundingClientRect();
-      const key = `${r.top}|${r.left}|${r.width}|${r.height}`;
+      // The player floats over the page, so cut it where the page's scrolling
+      // area ends: scrolled up, it slides under the header like the rest.
+      const v = scroller?.getBoundingClientRect();
+      const c = v
+        ? [
+            Math.max(0, v.top - r.top),
+            Math.max(0, r.right - v.right),
+            Math.max(0, r.bottom - v.bottom),
+            Math.max(0, v.left - r.left),
+          ]
+        : [0, 0, 0, 0];
+      const key = `${r.top}|${r.left}|${r.width}|${r.height}|${c.join(",")}`;
       if (key !== last) {
         last = key;
         setRect(r);
+        setClip(c);
       }
       raf = requestAnimationFrame(tick);
     };
@@ -617,6 +632,14 @@ export function SetPlayerProvider({
             left: rect.left,
             width: rect.width,
             height: rect.height,
+            clipPath: clip.some(Boolean)
+              ? `inset(${clip.map((n) => `${n}px`).join(" ")})`
+              : undefined,
+            // Wholly scrolled away: hidden, but still playing.
+            visibility:
+              clip[0] + clip[2] >= rect.height || clip[1] + clip[3] >= rect.width
+                ? "hidden"
+                : undefined,
           }}
           className={cn(
             "fixed z-30 overflow-hidden bg-black",
@@ -731,4 +754,13 @@ export function SetPlayerSlot({ set }: { set: SavedSet }) {
       )}
     </div>
   );
+}
+
+/** The nearest ancestor that scrolls (where the docked player's slot lives). */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const { overflowY, overflowX } = getComputedStyle(p);
+    if (/(auto|scroll)/.test(overflowY + overflowX)) return p;
+  }
+  return null;
 }
