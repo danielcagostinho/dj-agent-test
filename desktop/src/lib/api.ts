@@ -320,40 +320,40 @@ export const spotify = {
       more: boolean;
       /** Spotify limited release lists just now; the rest of the page is fine. */
       releases_unavailable?: boolean;
-    }>("GET", `/api/spotify/artists/${enc(id)}?groups=${enc(groups)}`),
+    }>("GET", `/api/catalogue/artists/${enc(id)}?groups=${enc(groups)}`),
   /** The artist's popular songs (ranked by Spotify search; real top tracks are blocked). */
   artistTracks: (id: string, name: string) =>
     spotifyJSON<{ tracks: SpotifyTrack[] }>(
       "GET",
-      `/api/spotify/artists/${enc(id)}/tracks?name=${enc(name)}`,
+      `/api/catalogue/artists/${enc(id)}/tracks?name=${enc(name)}`,
     ).then((r) => r.tracks),
   artistReleases: (id: string, groups: string) =>
     spotifyJSON<{ releases: SpotifyRelease[] }>(
       "GET",
-      `/api/spotify/artists/${enc(id)}/releases?groups=${enc(groups)}`,
+      `/api/catalogue/artists/${enc(id)}/releases?groups=${enc(groups)}`,
     ).then((r) => r.releases),
   album: (id: string) =>
     spotifyJSON<{ album: SpotifyRelease; tracks: SpotifyTrack[] }>(
       "GET",
-      `/api/spotify/albums/${enc(id)}`,
+      `/api/catalogue/albums/${enc(id)}`,
     ),
   /** Top artists and tracks for a partial query: the as-you-type preview. */
   preview: (q: string) =>
     spotifyJSON<{ artists: SpotifyArtist[]; tracks: SpotifyTrack[] }>(
       "GET",
-      `/api/spotify/search/preview?q=${enc(q)}`,
+      `/api/catalogue/search/preview?q=${enc(q)}`,
     ),
   /** Up to 10 tracks per call (Spotify's limit); `offset` pages through more. */
   search: (q: string, offset = 0) =>
     spotifyJSON<{ tracks: SpotifyTrack[] }>(
       "GET",
-      `/api/spotify/search?q=${enc(q)}${offset ? `&offset=${offset}` : ""}`,
+      `/api/catalogue/search?q=${enc(q)}${offset ? `&offset=${offset}` : ""}`,
     ).then((r) => r.tracks),
   /** Search Spotify itself: for tracks going into a Spotify playlist. */
   searchSpotify: (q: string) =>
     spotifyJSON<{ tracks: SpotifyTrack[] }>(
       "GET",
-      `/api/spotify/search?q=${enc(q)}&service=spotify`,
+      `/api/catalogue/search?q=${enc(q)}&service=spotify`,
     ).then((r) => r.tracks),
 };
 
@@ -614,6 +614,14 @@ export interface TracklistMatch {
   wished: boolean;
 }
 
+export interface WishLookup {
+  running: boolean;
+  /** Written wishes still without a cover (worth looking up). */
+  waiting?: number;
+  result: { looked_up: number; identified: number; covers: number } | null;
+  error: string | null;
+}
+
 export const wishlistApi = {
   all: () =>
     getJSON<{ items: WishItem[] }>("/api/wishlist").then((r) => r.items),
@@ -627,6 +635,10 @@ export const wishlistApi = {
     }),
   remove: (uri: string) =>
     spotifyJSON<{ removed: string }>("POST", "/api/wishlist/remove", { uri }),
+  /** Look written wishes (lines not found before) up on Deezer, in the
+   *  background: the same cut becomes that track, else the original's cover. */
+  lookup: () => spotifyJSON<WishLookup>("POST", "/api/wishlist/lookup"),
+  lookupState: () => spotifyJSON<WishLookup>("GET", "/api/wishlist/lookup"),
   /** The tracks in a pasted tracklist, the first web link in it, and the
    *  set's name if the paste starts with one (as 1001Tracklists copies do). */
   parseTracklist: (text: string) =>

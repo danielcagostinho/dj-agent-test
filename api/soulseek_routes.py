@@ -1,0 +1,368 @@
+"""Soulseek routes (feature flag "soulseek").
+
+The app runs its own slskd (dj_agent/slskd_runtime.py), signed in with the
+user's Soulseek account; the window embeds slskd's own web app. The server
+includes `router`, sets `wishes`, and calls start_background/stop_background.
+"""
+
+from __future__ import annotations
+
+import atexit
+import contextlib
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from dj_agent import soulseek
+from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
+from dj_agent.slskd_runtime import SlskdRuntime
+from dj_agent.soulseek_watch import FoundStore, SoulseekWatcher, ranked_results
+
+router = APIRouter()
+
+# The wishlist, for the watcher (set by the server).
+wishes: Callable[[], list[dict]] = list
+
+
+slskd_settings_path = soulseek.DEFAULT_SETTINGS_PATH
+slskd = SlskdRuntime(Path(DEFAULT_CONFIG_PATH).parent / "slskd")
+_slskd_error: str | None = None
+
+
+def _soulseek_on() -> None:
+    if not load_config().features.get("soulseek"):
+        raise HTTPException(
+            status_code=404, detail="Soulseek is turned off (Settings → Experimental)"
+        )
+
+
+def downloads_target() -> str | None:
+    """Where Soulseek downloads end up: the chosen folder, else Staging."""
+    return (
+        soulseek.load_settings(slskd_settings_path).get("downloads") or load_config().staging_path
+    )
+
+
+def shared_folder() -> str | None:
+    """The folder shared on Soulseek (None: nothing). Older settings' "share my
+    library" tick counts as the library."""
+    s = soulseek.load_settings(slskd_settings_path)
+    if "share" in s:
+        return s["share"]
+    return load_config().library_path if s.get("share_library") else None
+
+
+def slskd_inbox() -> Path:
+    """Where slskd saves finished downloads before they're moved in, flat."""
+    return slskd.app_dir / "downloads"
+
+
+soulseek_arrivals = soulseek.ArrivalLog(Path(DEFAULT_CONFIG_PATH).parent / "soulseek_arrivals.json")
+
+
+def _collect_once(inbox: Path, target: str, *, now: float | None = None) -> None:
+    """Move finished downloads in (just the file) and remember they're from
+    Soulseek, for Staging's tag."""
+    moved = soulseek.collect(inbox, target)
+    soulseek_arrivals.add(moved, time.time() if now is None else now)
+
+
+def _collect_downloads(stop: threading.Event) -> None:
+    """Every few seconds, move finished downloads in as just the file."""
+    while not stop.wait(3.0):
+        if not slskd.running():
+            continue
+        target = downloads_target()
+        if target:
+            with contextlib.suppress(OSError):
+                _collect_once(slskd_inbox(), target)
+
+
+def start_slskd() -> None:
+    """(Re)start slskd with the saved sign-in, if Soulseek is on and set up."""
+    global _slskd_error
+    cfg = load_config()
+    s = soulseek.load_settings(slskd_settings_path)
+    if not cfg.features.get("soulseek") or not s.get("username"):
+        slskd.stop()
+        return
+    downloads = downloads_target()
+    if not downloads:
+        _slskd_error = "choose a Staging folder first: downloads go there"
+        return
+    try:
+        slskd.start(
+            username=s["username"],
+            password=s["password"],
+            # Just the file (default): slskd saves into the app's inbox and the
+            # collector moves each finished file in. Else slskd's own folders.
+            downloads=downloads if s.get("keep_folders") else str(slskd_inbox()),
+            share=shared_folder(),
+        )
+        _slskd_error = None if slskd.wait_ready() else "Soulseek didn't start (see slskd.log)"
+        if _slskd_error is None and not s.get("keep_folders"):
+            with contextlib.suppress(Exception):  # earlier downloads: tag them too
+                soulseek.backfill_arrivals(soulseek_arrivals, _client().downloads(), downloads)
+    except FileNotFoundError:
+        _slskd_error = "this build doesn't include Soulseek"
+
+
+_slskd_stop = threading.Event()
+soulseek_found = FoundStore(Path(DEFAULT_CONFIG_PATH).parent / "soulseek_found.json")
+
+
+def _watch_client():
+    """slskd, if Soulseek is on, running and signed in; else None."""
+    if not load_config().features.get("soulseek") or not slskd.running() or not slskd.base_url:
+        return None
+    client = soulseek.SlskdClient(slskd.base_url, slskd.api_key or "")
+    try:
+        return client if client.server().get("isLoggedIn") else None
+    except Exception:
+        return None
+
+
+def _watcher() -> SoulseekWatcher:
+    return SoulseekWatcher(soulseek_found, wishes=lambda: wishes(), client=_watch_client)
+
+
+def start_background() -> None:
+    """At sidecar start: slskd, the download collector and the watcher."""
+    threading.Thread(target=start_slskd, daemon=True).start()
+    threading.Thread(target=_collect_downloads, args=(_slskd_stop,), daemon=True).start()
+    threading.Thread(target=_watcher().run, args=(_slskd_stop,), daemon=True).start()
+
+
+def stop_background() -> None:
+    _slskd_stop.set()
+    slskd.stop()
+
+
+atexit.register(slskd.stop)
+
+
+def _client() -> soulseek.SlskdClient:
+    if not slskd.running() or not slskd.base_url:
+        raise HTTPException(status_code=409, detail=_slskd_error or "Soulseek isn't running")
+    return soulseek.SlskdClient(slskd.base_url, slskd.api_key or "")
+
+
+@router.get("/api/soulseek/status")
+def soulseek_status() -> dict:
+    """Signed in as whom, running, and slskd's Soulseek connection."""
+    _soulseek_on()
+    s = soulseek.load_settings(slskd_settings_path)
+    server_state = None
+    if slskd.running() and slskd.base_url:
+        try:
+            server_state = _client().server()
+        except Exception:
+            server_state = None
+    return {
+        "signed_in_as": s.get("username"),
+        # The shared folder (None: sharing nothing; some peers then refuse).
+        "sharing": shared_folder(),
+        # A chosen folder, or None: the Staging folder.
+        "downloads": s.get("downloads"),
+        # Keep the sharer's folders (else just the file).
+        "keep_folders": bool(s.get("keep_folders")),
+        "running": slskd.running(),
+        "connected": bool(server_state and server_state.get("isLoggedIn")),
+        "error": _slskd_error,
+    }
+
+
+class SoulseekSignInIn(BaseModel):
+    username: str
+    password: str
+
+
+@router.put("/api/soulseek/settings")
+def soulseek_save(req: SoulseekSignInIn) -> dict:
+    """Save the Soulseek sign-in and (re)start slskd with it."""
+    _soulseek_on()
+    try:
+        soulseek.save_settings(req.username, req.password, path=slskd_settings_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    start_slskd()
+    return soulseek_status()
+
+
+class SoulseekShareIn(BaseModel):
+    folder: str | None = None
+
+
+@router.put("/api/soulseek/share")
+def soulseek_share(req: SoulseekShareIn) -> dict:
+    """Share a folder with other Soulseek users (None: stop); restarts slskd."""
+    _soulseek_on()
+    try:
+        soulseek.set_share(req.folder, path=slskd_settings_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    start_slskd()
+    return soulseek_status()
+
+
+class SoulseekDownloadsIn(BaseModel):
+    folder: str | None = None
+    keep_folders: bool = False
+
+
+@router.put("/api/soulseek/downloads")
+def soulseek_downloads(req: SoulseekDownloadsIn) -> dict:
+    """Where Soulseek saves downloads (None: the Staging folder); restarts slskd."""
+    _soulseek_on()
+    try:
+        soulseek.set_downloads(req.folder, keep_folders=req.keep_folders, path=slskd_settings_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    start_slskd()
+    return soulseek_status()
+
+
+class WatchIn(BaseModel):
+    uri: str
+    on: bool
+
+
+@router.put("/api/soulseek/watch")
+def soulseek_watch(req: WatchIn) -> dict:
+    """Mark a wish to be checked on Soulseek every day (or stop)."""
+    _soulseek_on()
+    return soulseek_found.watch(req.uri, req.on)
+
+
+@router.delete("/api/soulseek/settings")
+def soulseek_sign_out() -> dict:
+    """Forget the sign-in and stop slskd."""
+    _soulseek_on()
+    Path(slskd_settings_path).unlink(missing_ok=True)
+    slskd.stop()
+    return soulseek_status()
+
+
+@router.get("/api/soulseek/web")
+def soulseek_web() -> dict:
+    """slskd's web app address and a sign-in token, for the Soulseek page."""
+    _soulseek_on()
+    client = _client()
+    user, password = slskd.web_login or ("", "")
+    try:
+        token = client.web_token(user, password)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
+    return {"url": slskd.base_url, "token": token}
+
+
+class WantIn(BaseModel):
+    artist: str
+    title: str
+    version: str = ""
+    # The wish it's for: names the user picked for it before also count.
+    uri: str = ""
+
+
+@router.get("/api/soulseek/search/{search_id}")
+def soulseek_search_state(search_id: str) -> dict:
+    """How a search is going: peers and files so far (slskd only gives the
+    files themselves once it's finished)."""
+    _soulseek_on()
+    try:
+        s = _client().search_state(search_id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
+    return {
+        "complete": bool(s.get("isComplete")),
+        "responses": s.get("responseCount", 0),
+        "files": s.get("fileCount", 0),
+    }
+
+
+@router.post("/api/soulseek/search/{search_id}/finish")
+def soulseek_search_finish(search_id: str, req: WantIn) -> dict:
+    """Stop a search now and return what came in, the wished-for track first."""
+    _soulseek_on()
+    client = _client()
+    try:
+        client.stop_search(search_id)
+        responses = client.results(search_id, timeout=6.0)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
+    with contextlib.suppress(Exception):
+        client.delete_search(search_id)
+    aliases = soulseek_found.aliases(req.uri) if req.uri else []
+    results = ranked_results(req.model_dump(), responses, aliases)[:200]
+    if req.uri:  # matches from earlier searches for this wish come back too
+        soulseek_found.remember_results(req.uri, results, time.time())
+        results = soulseek_found.with_earlier(req.uri, results)
+    return {"results": results}
+
+
+class SlskdDownloadIn(BaseModel):
+    username: str
+    filename: str
+    size: int
+    # The wish it's for: its row then shows the download's progress.
+    uri: str | None = None
+    # Not recognised as the track, but chosen: learn its name for the wish.
+    picked_other: bool = False
+
+
+@router.post("/api/soulseek/download", status_code=202)
+def soulseek_download(req: SlskdDownloadIn) -> dict:
+    """Download a file from a peer (into the app's inbox, then moved in)."""
+    _soulseek_on()
+    client = _client()
+    try:
+        client.download(req.username, req.filename, req.size)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Soulseek refused the download") from exc
+    if req.uri:
+        soulseek_found.downloading(
+            req.uri, req.username, req.filename, time.time(), picked_other=req.picked_other
+        )
+    return {"queued": True}
+
+
+def _running_client() -> soulseek.SlskdClient | None:
+    """slskd, if it's running (no error if not)."""
+    if not slskd.running() or not slskd.base_url:
+        return None
+    return soulseek.SlskdClient(slskd.base_url, slskd.api_key or "")
+
+
+def download_states() -> dict[tuple[str, str], dict]:
+    """slskd's downloads by (peer, file), as queued/downloading/done/failed."""
+    client = _running_client()
+    if client is None:
+        return {}
+    try:
+        users = client.downloads()
+    except Exception:
+        return {}
+    return {
+        (u.get("username", ""), f.get("filename", "")): soulseek.download_state(f)
+        for u in users
+        for d in u.get("directories") or []
+        for f in d.get("files") or []
+    }
+
+
+@router.post("/api/soulseek/search")
+def soulseek_search(req: WantIn) -> dict:
+    """Start a search in slskd; the window opens it on the Soulseek page."""
+    _soulseek_on()
+    try:
+        return {"id": _client().start_search(req.model_dump())}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc

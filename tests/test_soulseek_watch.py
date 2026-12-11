@@ -216,3 +216,14 @@ def test_matches_seen_earlier_come_back_marked(tmp_path):
         ("peer", None),
         ("rubena", 100.0),
     ]
+
+
+def test_a_wish_that_changes_uri_keeps_its_soulseek_state(tmp_path):
+    store = FoundStore(tmp_path / "found.json")
+    store.watch("manual:abc", True)
+
+    store.rename("manual:abc", "deezer:track:1")
+
+    assert store.watched("deezer:track:1")
+    assert store.get("manual:abc") is None
+    assert FoundStore(tmp_path / "found.json").watched("deezer:track:1")  # saved

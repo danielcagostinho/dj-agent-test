@@ -109,6 +109,13 @@ def test_art_is_404_when_the_file_has_none(tmp_path, monkeypatch):
     assert _client().get("/api/library/art", params={"path": str(song)}).status_code == 404
 
 
+def _all_routes(routes):
+    """Every route, including those of included routers (api/soulseek_routes.py)."""
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        yield from _all_routes(inner.routes) if inner is not None else [route]
+
+
 def test_there_is_no_way_to_write_to_the_users_files():
     # The app only reads the user's music, with one exception: importing copies
     # files into the library (never moving, deleting or overwriting). Every other
@@ -117,7 +124,7 @@ def test_there_is_no_way_to_write_to_the_users_files():
     # app's own metadata.json / wishlist.json / sets.json; none touch the user's files.
     writes = {
         (method, route.path)
-        for route in server.api.routes
+        for route in _all_routes(server.api.routes)
         for method in getattr(route, "methods", set())
         if method not in {"GET", "HEAD"}
         and not route.path.startswith(
@@ -140,17 +147,11 @@ def test_there_is_no_way_to_write_to_the_users_files():
         ("PUT", "/api/soulseek/settings"),
         ("PUT", "/api/soulseek/downloads"),
         ("PUT", "/api/soulseek/share"),  # which folder the app's slskd shares
-        (
-            "PUT",
-            "/api/soulseek/watch",
-        ),  # which wishes the app checks on Soulseek  # the app's own Soulseek setting
+        ("PUT", "/api/soulseek/watch"),  # which wishes the app checks on Soulseek
         ("DELETE", "/api/soulseek/settings"),  # forgets the app's own Soulseek sign-in
-        ("POST", "/api/soulseek/search"),
+        ("POST", "/api/soulseek/search"),  # starts a search in the app's slskd
         ("POST", "/api/soulseek/search/{search_id}/finish"),  # stops + reads a search
-        (
-            "POST",
-            "/api/soulseek/download",
-        ),  # slskd downloads into the app's inbox  # starts a search in the app's slskd
+        ("POST", "/api/soulseek/download"),  # slskd downloads into the app's inbox
     }
 
 

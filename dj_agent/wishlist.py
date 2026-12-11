@@ -376,5 +376,64 @@ class WishlistStore:
             self._save()
             return dict(item)
 
+    # --- written wishes found in the catalogue ------------------------------
+
+    def written_without_cover(self) -> list[dict]:
+        """Wishes added as written (tracklist lines the catalogue didn't find
+        then), still wanted and without a cover: worth looking up again."""
+        with self._lock:
+            return [
+                dict(i)
+                for i in self._items
+                if i.get("kind") == "manual" and not i.get("image") and not i.get("got_at")
+            ]
+
+    def identify(self, uri: str, track: dict) -> str | None:
+        """A written wish is this catalogue track (the same cut): it becomes
+        that track, keeping where it came from, its date and any review.
+        Returns the wish's uri now (the track's, or the one already wished for
+        that song), or None if the wish is gone."""
+        with self._lock:
+            item = self._find(uri)
+            if item is None:
+                return None
+            item.pop("kind", None)
+            item.update({k: track.get(k) for k in _FIELDS})
+            _merge_duplicates(self._items)
+            self._save()
+            return next((i["uri"] for i in self._items if _same_song(i, item)), item["uri"])
+
+    def set_cover(self, uri: str, image: str) -> None:
+        with self._lock:
+            item = self._find(uri)
+            if item is not None and not item.get("image"):
+                item["image"] = image
+                self._save()
+
     def _find(self, uri: str) -> dict | None:
         return next((i for i in self._items if i["uri"] == uri), None)
+
+
+def find_in_catalogue(store: WishlistStore, search, *, renamed=None, sleep=time.sleep) -> dict:
+    """Look written wishes up in the catalogue (`search`: words → tracks).
+    The same cut found: the wish becomes it (cover, link, uri; `renamed(old,
+    new)` lets other stores follow). Only the original found: just its cover."""
+    from dj_agent.metadata import lookup
+
+    result = {"looked_up": 0, "identified": 0, "covers": 0}
+    for wish in store.written_without_cover():
+        result["looked_up"] += 1
+        entry = lookup(wish, search, sleep=sleep)
+        track = entry.get("spotify")
+        if not track:
+            continue
+        if entry.get("match") == "exact" and track.get("uri"):
+            now = store.identify(wish["uri"], track)
+            if now:
+                result["identified"] += 1
+                if renamed and now != wish["uri"]:
+                    renamed(wish["uri"], now)
+        elif track.get("image"):
+            store.set_cover(wish["uri"], track["image"])
+            result["covers"] += 1
+    return result

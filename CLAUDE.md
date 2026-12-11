@@ -152,7 +152,7 @@ default), turned on in Settings → Experimental (`PUT /api/settings/features`).
 The window reads them with `useFeatures()`. A flagged feature's routes answer
 404 while it's off.
 
-`soulseek`: the app runs its own slskd (`dj_agent/slskd_runtime.py`), so users
+`soulseek`: the app runs its own slskd (`dj_agent/slskd_runtime.py`) (routes: `api/soulseek_routes.py`, an `APIRouter` the server includes), so users
 never set up Soulseek. The bundled build comes from slskd's official release,
 pinned by version and sha256 (`desktop/scripts/fetch-slskd.mjs`, run before
 `npm run package`, macOS and Windows; `desktop/vendor/` is git-ignored). slskd is
@@ -199,11 +199,11 @@ the user does.
 
 Every track lookup (search, artist and release pages, tracklist matching, the
 metadata scan, Import) goes to Deezer's public API (`dj_agent/deezer.py`,
-`server.catalogue`), asked from each user's own computer: no key, no shared
+`server.catalogue`, routes `/api/catalogue/*`), asked from each user's own computer: no key, no shared
 quota (about 50 requests / 5 s per user; its "quota" error is waited out).
 Answers use the app's Spotify-shaped track/release dicts with
 `uri: "deezer:track:<id>"`, Deezer links and `source: "deezer"`, cached on disk
-(`SpotifyCache`). Spotify is only for the user's playlists, and for matching a
+(`SpotifyCache`, `server.catalogue_cache`). Spotify is only for the user's playlists, and for matching a
 set's tracklist into a Spotify playlist (`service: "spotify"`), which needs
 Spotify ids. Why: Spotify's Personal tier caps an app at 5 users and one shared
 quota, and its Business tier needs a registered business (Dec 2026). The window

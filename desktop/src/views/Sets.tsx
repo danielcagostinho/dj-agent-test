@@ -18,10 +18,10 @@ import {
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
+import { clock } from "@/lib/clock";
 import {
   SETS_CHANGED,
   SetPlayerSlot,
-  clock,
   useSetPlayer,
 } from "@/components/SetPlayer";
 import { SpotifyIcon } from "@/components/SpotifyIcon";

@@ -328,7 +328,7 @@ def test_the_api_searches_youtube_and_remembers_the_answer(monkeypatch, tmp_path
         return [{"id": "dQw4w9WgXcQ", "title": "Bicep", "channel": "BR", "image": None}]
 
     monkeypatch.setattr(server, "search_youtube", search)
-    monkeypatch.setattr(server, "spotify_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(server, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     first = client.get("/api/sets/search", params={"q": "Bicep  Boiler Room"}).json()
@@ -347,7 +347,7 @@ def test_a_busy_youtube_search_says_so(monkeypatch, tmp_path):
         raise SearchBusy(3600)
 
     monkeypatch.setattr(server, "search_youtube", busy)
-    monkeypatch.setattr(server, "spotify_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(server, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
     res = TestClient(server.api, base_url="http://127.0.0.1").get(
         "/api/sets/search", params={"q": "x"}
     )
@@ -362,7 +362,7 @@ def test_search_says_when_its_not_available_rather_than_unreachable(monkeypatch,
         raise LookupError("not found")
 
     monkeypatch.setattr(server, "search_youtube", not_there)
-    monkeypatch.setattr(server, "spotify_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(server, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
     res = TestClient(server.api, base_url="http://127.0.0.1").get(
         "/api/sets/search", params={"q": "john summit"}
     )

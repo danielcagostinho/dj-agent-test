@@ -37,7 +37,7 @@ export function Cover({
 }
 
 /** A track's artists; each one a link to their page when `onArtist` is given. */
-export function ArtistLinks({
+function ArtistLinks({
   track,
   onArtist,
 }: {
@@ -95,7 +95,7 @@ export function WishButton({
   );
 }
 
-export function OwnedBadge() {
+function OwnedBadge() {
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
       <Check className="h-3 w-3" /> In library

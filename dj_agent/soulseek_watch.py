@@ -99,6 +99,15 @@ class FoundStore:
     def all(self) -> dict:
         return dict(self._data)
 
+    def rename(self, old: str, new: str) -> None:
+        """A wish's uri changed (found in the catalogue): its state follows."""
+        with self._lock:
+            if old not in self._data:
+                return
+            entry = self._data.pop(old)
+            self._data[new] = {**entry, **(self._data.get(new) or {})}
+            self._save()
+
     def watched(self, uri: str) -> bool:
         return bool((self._data.get(uri) or {}).get("watched"))
 

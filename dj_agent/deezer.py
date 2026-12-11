@@ -176,11 +176,6 @@ class DeezerClient:
     def album_label(self, album_id: str) -> str | None:
         return self._album(album_id).get("label") or None
 
-    def album_genres(self, album_id: str) -> list[str]:
-        return [
-            g.get("name", "") for g in (self._album(album_id).get("genres") or {}).get("data") or []
-        ]
-
     def album_page(self, album_id: str) -> dict:
         a = self._album(album_id)
         tracks = (a.get("tracks") or {}).get("data") or []

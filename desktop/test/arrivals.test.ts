@@ -55,5 +55,8 @@ test("switching to a different folder starts over instead of marking it all new"
   assert.equal(a.note("library", ["/new/x.mp3", "/new/y.mp3"]), 0);
   assert.equal(a.isNew("library", "/new/x.mp3"), false);
   // …and new files after that are new again.
-  assert.equal(a.note("library", ["/new/x.mp3", "/new/y.mp3", "/new/z.mp3"]), 1);
+  assert.equal(
+    a.note("library", ["/new/x.mp3", "/new/y.mp3", "/new/z.mp3"]),
+    1,
+  );
 });

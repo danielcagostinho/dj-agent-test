@@ -231,7 +231,7 @@ def test_search_marks_owned_tracks(monkeypatch, tmp_path):
     (tmp_path / "Demo Unit - Pulse.mp3").write_bytes(b"")
     _wire(monkeypatch, tmp_path=tmp_path)
 
-    hits = _client().get("/api/spotify/search", params={"q": "pulse"}).json()["tracks"]
+    hits = _client().get("/api/catalogue/search", params={"q": "pulse"}).json()["tracks"]
 
     assert hits[0]["owned"] is True
 
@@ -310,7 +310,7 @@ def test_the_failed_callback_page_sends_the_user_back_to_the_app(monkeypatch):
 def test_search_passes_the_page_offset(monkeypatch):
     _, sp = _wire(monkeypatch)
 
-    _client().get("/api/spotify/search", params={"q": "pulse", "offset": 10})
+    _client().get("/api/catalogue/search", params={"q": "pulse", "offset": 10})
 
     assert sp.calls == [("search", "pulse", 10)]
 
@@ -319,7 +319,7 @@ def test_search_preview_marks_owned_tracks(monkeypatch, tmp_path):
     (tmp_path / "Demo Unit - Pulse.mp3").write_bytes(b"")
     _wire(monkeypatch, tmp_path=tmp_path)
 
-    body = _client().get("/api/spotify/search/preview", params={"q": "pul"}).json()
+    body = _client().get("/api/catalogue/search/preview", params={"q": "pul"}).json()
 
     assert body["artists"][0]["name"] == "Demo Unit"
     assert body["tracks"][0]["owned"] is True
@@ -329,8 +329,8 @@ def test_artist_and_album_pages(monkeypatch, tmp_path):
     (tmp_path / "Demo Unit - Pulse.mp3").write_bytes(b"")
     _wire(monkeypatch, tmp_path=tmp_path)
 
-    artist = _client().get("/api/spotify/artists/a1").json()
-    album = _client().get("/api/spotify/albums/r1").json()
+    artist = _client().get("/api/catalogue/artists/a1").json()
+    album = _client().get("/api/catalogue/albums/r1").json()
 
     assert artist["artist"]["name"] == "Demo Unit"
     assert album["tracks"][0]["owned"] is True
@@ -339,8 +339,8 @@ def test_artist_and_album_pages(monkeypatch, tmp_path):
 def test_artist_releases_can_be_loaded_by_group(monkeypatch):
     _, sp = _wire(monkeypatch)
 
-    _client().get("/api/spotify/artists/a1", params={"groups": "album,single"})
-    _client().get("/api/spotify/artists/a1/releases", params={"groups": "appears_on"})
+    _client().get("/api/catalogue/artists/a1", params={"groups": "album,single"})
+    _client().get("/api/catalogue/artists/a1/releases", params={"groups": "appears_on"})
 
     assert sp.calls == [("artist", "a1", "album,single"), ("releases", "a1", "appears_on")]
 
@@ -349,7 +349,7 @@ def test_artist_tracks_are_marked_owned(monkeypatch, tmp_path):
     (tmp_path / "Demo Unit - Pulse.mp3").write_bytes(b"")
     _, sp = _wire(monkeypatch, tmp_path=tmp_path)
 
-    body = _client().get("/api/spotify/artists/a1/tracks", params={"name": "Demo Unit"}).json()
+    body = _client().get("/api/catalogue/artists/a1/tracks", params={"name": "Demo Unit"}).json()
 
     assert body["tracks"][0]["owned"] is True
     assert sp.calls == [("tracks", "a1", "Demo Unit", 20)]
@@ -369,7 +369,7 @@ def test_search_works_without_a_spotify_connection(monkeypatch):
     # Track lookups are Deezer's, from the user's own computer: no Spotify needed.
     _, sp = _wire(monkeypatch, connected=False)
 
-    res = _client().get("/api/spotify/search", params={"q": "pulse"})
+    res = _client().get("/api/catalogue/search", params={"q": "pulse"})
 
     assert res.status_code == 200
     assert sp.calls == [("search", "pulse", 0)]
@@ -446,7 +446,7 @@ def test_a_search_for_a_spotify_playlist_uses_spotify(monkeypatch):
     deezer = FakeSpotify()
     monkeypatch.setattr(server, "catalogue", deezer)
 
-    _client().get("/api/spotify/search", params={"q": "pulse", "service": "spotify"})
+    _client().get("/api/catalogue/search", params={"q": "pulse", "service": "spotify"})
 
     assert sp.calls == [("search", "pulse", 0)]
     assert deezer.calls == []

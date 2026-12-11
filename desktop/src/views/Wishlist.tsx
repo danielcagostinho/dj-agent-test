@@ -1,7 +1,9 @@
 import { useSetPlayer } from "@/components/SetPlayer";
+import { clock } from "@/lib/clock";
 import { openSet } from "@/lib/openSet";
 import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
 import { SoulseekSearch } from "@/components/SoulseekSearch";
+import { WishlistLookup } from "@/components/WishlistLookup";
 import { useFeatures } from "@/lib/useFeatures";
 import {
   Check,
@@ -179,6 +181,7 @@ export function WishlistView({
   onImportOpened?: () => void;
 }) {
   const w = useWishlist();
+  const reloadWishes = w.reload; // stable (useCallback in useWishlist)
   const [busy, setBusy] = useState<string | null>(null);
   const [showGot, setShowGot] = useState(false);
   const [page, setPage] = useState(0);
@@ -415,6 +418,7 @@ export function WishlistView({
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
+          <WishlistLookup onDone={reloadWishes} />
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -783,12 +787,4 @@ function DownloadTag({
       {label}
     </span>
   );
-}
-
-/** 754 → "12:34", 3725 → "1:02:05". */
-function clock(seconds: number) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const sec = String(Math.floor(seconds % 60)).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }

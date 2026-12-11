@@ -10,14 +10,12 @@ Run standalone:  ./.venv/bin/python -m api.server --port 8766
 from __future__ import annotations
 
 import argparse
-import atexit
 import contextlib
 import hmac
 import html
 import os
 import re
 import threading
-import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -25,8 +23,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
+from api import soulseek_routes as sk
 from dj_agent import app as dj
-from dj_agent import importer, quality, soulseek, tags
+from dj_agent import importer, quality, tags
 from dj_agent import staging as staging_mod
 from dj_agent.config import (
     DEFAULT_CONFIG_PATH,
@@ -61,8 +60,6 @@ from dj_agent.sets import (
     search_youtube,
     tracklist_from_description,
 )
-from dj_agent.slskd_runtime import SlskdRuntime
-from dj_agent.soulseek_watch import FoundStore, SoulseekWatcher, ranked_results
 from dj_agent.spotify import (
     PROXY_URL,
     FileStore,
@@ -76,7 +73,7 @@ from dj_agent.spotify_cache import SpotifyCache
 from dj_agent.suggestions import ForYouStore, rank_artists, split_artists
 from dj_agent.tracklist import find_url, parse_tracklist, tracklist_title
 from dj_agent.updates import UpdateChecker, is_newer
-from dj_agent.wishlist import WishlistStore
+from dj_agent.wishlist import WishlistStore, find_in_catalogue
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
 # anything that reaches it.
@@ -234,7 +231,7 @@ def folder_changes() -> dict:
         "library": folder_fingerprint(cfg.library_path) if cfg.library_path else None,
         # Also changes when a file is marked as from Soulseek (its tag in Staging).
         "staging": (
-            f"{folder_fingerprint(cfg.staging_path)}:{soulseek_arrivals.version}"
+            f"{folder_fingerprint(cfg.staging_path)}:{sk.soulseek_arrivals.version}"
             if cfg.staging_path
             else None
         ),
@@ -266,7 +263,7 @@ def staging() -> dict:
     rows = view.get("rows") or []
     # Came in from Soulseek (the app moved it in): when.
     for row in rows:
-        row["soulseek_at"] = soulseek_arrivals.when(row["path"])
+        row["soulseek_at"] = sk.soulseek_arrivals.when(row["path"])
     # Copies of the same song (grouped, best first) and ones the library has,
     # judged on the cleaned details (tags, else the name) the editor starts from.
     idx = _library_index()
@@ -414,353 +411,24 @@ def settings_features(req: FeatureIn) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if req.name == "soulseek":
-        threading.Thread(target=start_slskd, daemon=True).start()
+        threading.Thread(target=sk.start_slskd, daemon=True).start()
     return dj.settings_status()
 
 
-# ---- Soulseek (feature flag "soulseek") -----------------------------------------------
-# The app runs its own slskd (dj_agent/slskd_runtime.py), signed in with the
-# user's Soulseek account; the window embeds slskd's own web app.
+# ---- Soulseek (feature flag "soulseek"): api/soulseek_routes.py --------------------
 
-slskd_settings_path = soulseek.DEFAULT_SETTINGS_PATH
-slskd = SlskdRuntime(Path(DEFAULT_CONFIG_PATH).parent / "slskd")
-_slskd_error: str | None = None
-
-
-def _soulseek_on() -> None:
-    if not load_config().features.get("soulseek"):
-        raise HTTPException(
-            status_code=404, detail="Soulseek is turned off (Settings → Experimental)"
-        )
-
-
-def downloads_target() -> str | None:
-    """Where Soulseek downloads end up: the chosen folder, else Staging."""
-    return (
-        soulseek.load_settings(slskd_settings_path).get("downloads") or load_config().staging_path
-    )
-
-
-def shared_folder() -> str | None:
-    """The folder shared on Soulseek (None: nothing). Older settings' "share my
-    library" tick counts as the library."""
-    s = soulseek.load_settings(slskd_settings_path)
-    if "share" in s:
-        return s["share"]
-    return load_config().library_path if s.get("share_library") else None
-
-
-def slskd_inbox() -> Path:
-    """Where slskd saves finished downloads before they're moved in, flat."""
-    return slskd.app_dir / "downloads"
-
-
-soulseek_arrivals = soulseek.ArrivalLog(Path(DEFAULT_CONFIG_PATH).parent / "soulseek_arrivals.json")
-
-
-def _collect_once(inbox: Path, target: str, *, now: float | None = None) -> None:
-    """Move finished downloads in (just the file) and remember they're from
-    Soulseek, for Staging's tag."""
-    moved = soulseek.collect(inbox, target)
-    soulseek_arrivals.add(moved, time.time() if now is None else now)
-
-
-def _collect_downloads(stop: threading.Event) -> None:
-    """Every few seconds, move finished downloads in as just the file."""
-    while not stop.wait(3.0):
-        if not slskd.running():
-            continue
-        target = downloads_target()
-        if target:
-            with contextlib.suppress(OSError):
-                _collect_once(slskd_inbox(), target)
-
-
-def start_slskd() -> None:
-    """(Re)start slskd with the saved sign-in, if Soulseek is on and set up."""
-    global _slskd_error
-    cfg = load_config()
-    s = soulseek.load_settings(slskd_settings_path)
-    if not cfg.features.get("soulseek") or not s.get("username"):
-        slskd.stop()
-        return
-    downloads = downloads_target()
-    if not downloads:
-        _slskd_error = "choose a Staging folder first: downloads go there"
-        return
-    try:
-        slskd.start(
-            username=s["username"],
-            password=s["password"],
-            # Just the file (default): slskd saves into the app's inbox and the
-            # collector moves each finished file in. Else slskd's own folders.
-            downloads=downloads if s.get("keep_folders") else str(slskd_inbox()),
-            share=shared_folder(),
-        )
-        _slskd_error = None if slskd.wait_ready() else "Soulseek didn't start (see slskd.log)"
-        if _slskd_error is None and not s.get("keep_folders"):
-            with contextlib.suppress(Exception):  # earlier downloads: tag them too
-                soulseek.backfill_arrivals(soulseek_arrivals, _client().downloads(), downloads)
-    except FileNotFoundError:
-        _slskd_error = "this build doesn't include Soulseek"
-
-
-_slskd_stop = threading.Event()
-soulseek_found = FoundStore(Path(DEFAULT_CONFIG_PATH).parent / "soulseek_found.json")
-
-
-def _watch_client():
-    """slskd, if Soulseek is on, running and signed in; else None."""
-    if not load_config().features.get("soulseek") or not slskd.running() or not slskd.base_url:
-        return None
-    client = soulseek.SlskdClient(slskd.base_url, slskd.api_key or "")
-    try:
-        return client if client.server().get("isLoggedIn") else None
-    except Exception:
-        return None
-
-
-def _watcher() -> SoulseekWatcher:
-    return SoulseekWatcher(soulseek_found, wishes=lambda: wishlist.all(), client=_watch_client)
+api.include_router(sk.router)
+sk.wishes = lambda: wishlist.all()
 
 
 @api.on_event("startup")
-def _slskd_startup() -> None:
-    threading.Thread(target=start_slskd, daemon=True).start()
-    threading.Thread(target=_collect_downloads, args=(_slskd_stop,), daemon=True).start()
-    threading.Thread(target=_watcher().run, args=(_slskd_stop,), daemon=True).start()
+def _soulseek_startup() -> None:
+    sk.start_background()
 
 
 @api.on_event("shutdown")
-def _slskd_shutdown() -> None:
-    _slskd_stop.set()
-    slskd.stop()
-
-
-atexit.register(slskd.stop)
-
-
-def _client() -> soulseek.SlskdClient:
-    if not slskd.running() or not slskd.base_url:
-        raise HTTPException(status_code=409, detail=_slskd_error or "Soulseek isn't running")
-    return soulseek.SlskdClient(slskd.base_url, slskd.api_key or "")
-
-
-@api.get("/api/soulseek/status")
-def soulseek_status() -> dict:
-    """Signed in as whom, running, and slskd's Soulseek connection."""
-    _soulseek_on()
-    s = soulseek.load_settings(slskd_settings_path)
-    server_state = None
-    if slskd.running() and slskd.base_url:
-        try:
-            server_state = _client().server()
-        except Exception:
-            server_state = None
-    return {
-        "signed_in_as": s.get("username"),
-        # The shared folder (None: sharing nothing; some peers then refuse).
-        "sharing": shared_folder(),
-        # A chosen folder, or None: the Staging folder.
-        "downloads": s.get("downloads"),
-        # Keep the sharer's folders (else just the file).
-        "keep_folders": bool(s.get("keep_folders")),
-        "running": slskd.running(),
-        "connected": bool(server_state and server_state.get("isLoggedIn")),
-        "error": _slskd_error,
-    }
-
-
-class SoulseekSignInIn(BaseModel):
-    username: str
-    password: str
-
-
-@api.put("/api/soulseek/settings")
-def soulseek_save(req: SoulseekSignInIn) -> dict:
-    """Save the Soulseek sign-in and (re)start slskd with it."""
-    _soulseek_on()
-    try:
-        soulseek.save_settings(req.username, req.password, path=slskd_settings_path)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    start_slskd()
-    return soulseek_status()
-
-
-class SoulseekShareIn(BaseModel):
-    folder: str | None = None
-
-
-@api.put("/api/soulseek/share")
-def soulseek_share(req: SoulseekShareIn) -> dict:
-    """Share a folder with other Soulseek users (None: stop); restarts slskd."""
-    _soulseek_on()
-    try:
-        soulseek.set_share(req.folder, path=slskd_settings_path)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    start_slskd()
-    return soulseek_status()
-
-
-class SoulseekDownloadsIn(BaseModel):
-    folder: str | None = None
-    keep_folders: bool = False
-
-
-@api.put("/api/soulseek/downloads")
-def soulseek_downloads(req: SoulseekDownloadsIn) -> dict:
-    """Where Soulseek saves downloads (None: the Staging folder); restarts slskd."""
-    _soulseek_on()
-    try:
-        soulseek.set_downloads(req.folder, keep_folders=req.keep_folders, path=slskd_settings_path)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    start_slskd()
-    return soulseek_status()
-
-
-class WatchIn(BaseModel):
-    uri: str
-    on: bool
-
-
-@api.put("/api/soulseek/watch")
-def soulseek_watch(req: WatchIn) -> dict:
-    """Mark a wish to be checked on Soulseek every day (or stop)."""
-    _soulseek_on()
-    return soulseek_found.watch(req.uri, req.on)
-
-
-@api.delete("/api/soulseek/settings")
-def soulseek_sign_out() -> dict:
-    """Forget the sign-in and stop slskd."""
-    _soulseek_on()
-    Path(slskd_settings_path).unlink(missing_ok=True)
-    slskd.stop()
-    return soulseek_status()
-
-
-@api.get("/api/soulseek/web")
-def soulseek_web() -> dict:
-    """slskd's web app address and a sign-in token, for the Soulseek page."""
-    _soulseek_on()
-    client = _client()
-    user, password = slskd.web_login or ("", "")
-    try:
-        token = client.web_token(user, password)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
-    return {"url": slskd.base_url, "token": token}
-
-
-class WantIn(BaseModel):
-    artist: str
-    title: str
-    version: str = ""
-    # The wish it's for: names the user picked for it before also count.
-    uri: str = ""
-
-
-@api.get("/api/soulseek/search/{search_id}")
-def soulseek_search_state(search_id: str) -> dict:
-    """How a search is going: peers and files so far (slskd only gives the
-    files themselves once it's finished)."""
-    _soulseek_on()
-    try:
-        s = _client().search_state(search_id)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
-    return {
-        "complete": bool(s.get("isComplete")),
-        "responses": s.get("responseCount", 0),
-        "files": s.get("fileCount", 0),
-    }
-
-
-@api.post("/api/soulseek/search/{search_id}/finish")
-def soulseek_search_finish(search_id: str, req: WantIn) -> dict:
-    """Stop a search now and return what came in, the wished-for track first."""
-    _soulseek_on()
-    client = _client()
-    try:
-        client.stop_search(search_id)
-        responses = client.results(search_id, timeout=6.0)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
-    with contextlib.suppress(Exception):
-        client.delete_search(search_id)
-    aliases = soulseek_found.aliases(req.uri) if req.uri else []
-    results = ranked_results(req.model_dump(), responses, aliases)[:200]
-    if req.uri:  # matches from earlier searches for this wish come back too
-        soulseek_found.remember_results(req.uri, results, time.time())
-        results = soulseek_found.with_earlier(req.uri, results)
-    return {"results": results}
-
-
-class SlskdDownloadIn(BaseModel):
-    username: str
-    filename: str
-    size: int
-    # The wish it's for: its row then shows the download's progress.
-    uri: str | None = None
-    # Not recognised as the track, but chosen: learn its name for the wish.
-    picked_other: bool = False
-
-
-@api.post("/api/soulseek/download", status_code=202)
-def soulseek_download(req: SlskdDownloadIn) -> dict:
-    """Download a file from a peer (into the app's inbox, then moved in)."""
-    _soulseek_on()
-    client = _client()
-    try:
-        client.download(req.username, req.filename, req.size)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Soulseek refused the download") from exc
-    if req.uri:
-        soulseek_found.downloading(
-            req.uri, req.username, req.filename, time.time(), picked_other=req.picked_other
-        )
-    return {"queued": True}
-
-
-def _running_client() -> soulseek.SlskdClient | None:
-    """slskd, if it's running (no error if not)."""
-    if not slskd.running() or not slskd.base_url:
-        return None
-    return soulseek.SlskdClient(slskd.base_url, slskd.api_key or "")
-
-
-def _download_states() -> dict[tuple[str, str], dict]:
-    """slskd's downloads by (peer, file), as queued/downloading/done/failed."""
-    client = _running_client()
-    if client is None:
-        return {}
-    try:
-        users = client.downloads()
-    except Exception:
-        return {}
-    return {
-        (u.get("username", ""), f.get("filename", "")): soulseek.download_state(f)
-        for u in users
-        for d in u.get("directories") or []
-        for f in d.get("files") or []
-    }
-
-
-@api.post("/api/soulseek/search")
-def soulseek_search(req: WantIn) -> dict:
-    """Start a search in slskd; the window opens it on the Soulseek page."""
-    _soulseek_on()
-    try:
-        return {"id": _client().start_search(req.model_dump())}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
+def _soulseek_shutdown() -> None:
+    sk.stop_background()
 
 
 # ---- Staging: check, tag and approve a download (the full app's way) ---------------
@@ -1080,7 +748,8 @@ def audio(path: str) -> FileResponse:
 
 spotify_auth = SpotifyAuth(FileStore())
 _spotify: SpotifyClient | None = None
-spotify_cache = SpotifyCache()  # catalogue answers on disk: repeats cost no quota
+# Catalogue answers on disk (Deezer, Spotify, YouTube search): repeats cost no quota.
+catalogue_cache = SpotifyCache()
 # Why the last sign-in didn't work (shown in the app), until a new one starts.
 _signin_problem: dict | None = None
 
@@ -1088,7 +757,7 @@ _signin_problem: dict | None = None
 def spotify_client() -> SpotifyClient:
     global _spotify
     if _spotify is None:
-        _spotify = SpotifyClient(spotify_auth, cache=spotify_cache)
+        _spotify = SpotifyClient(spotify_auth, cache=catalogue_cache)
     return _spotify
 
 
@@ -1099,14 +768,14 @@ def proxy_client() -> SpotifyClient | None:
     """The search proxy (app-only token), if this build has one."""
     global _proxy
     if _proxy is None and PROXY_URL:
-        _proxy = SpotifyClient(None, api_base=PROXY_URL, cache=spotify_cache)
+        _proxy = SpotifyClient(None, api_base=PROXY_URL, cache=catalogue_cache)
     return _proxy
 
 
 # Track lookups (search, artists, releases, matching, the metadata scan): Deezer,
 # asked from each user's own computer, so nothing shares the developer's Spotify
 # quota. Spotify is only for the user's playlists (and Spotify-playlist matches).
-catalogue = DeezerClient(cache=spotify_cache)
+catalogue = DeezerClient(cache=catalogue_cache)
 
 
 def public_client() -> SpotifyClient:
@@ -1293,36 +962,36 @@ def spotify_remove_items(playlist_id: str, items: UrisIn) -> Response:
     return Response(status_code=204)
 
 
-@api.get("/api/spotify/artists/{artist_id}")
-def spotify_artist(artist_id: str, groups: str = "album,single,appears_on") -> dict:
+@api.get("/api/catalogue/artists/{artist_id}")
+def catalogue_artist(artist_id: str, groups: str = "album,single,appears_on") -> dict:
     return catalogue.artist_page(artist_id, groups=groups)
 
 
-@api.get("/api/spotify/artists/{artist_id}/tracks")
-def spotify_artist_tracks(artist_id: str, name: str) -> dict:
+@api.get("/api/catalogue/artists/{artist_id}/tracks")
+def catalogue_artist_tracks(artist_id: str, name: str) -> dict:
     """The artist's popular songs (search-ranked; Spotify blocks real top tracks)."""
     return {"tracks": _with_owned(catalogue.artist_tracks(artist_id, name, 20))}
 
 
-@api.get("/api/spotify/artists/{artist_id}/releases")
-def spotify_artist_releases(artist_id: str, groups: str) -> dict:
+@api.get("/api/catalogue/artists/{artist_id}/releases")
+def catalogue_artist_releases(artist_id: str, groups: str) -> dict:
     return {"releases": catalogue.artist_releases(artist_id, groups)}
 
 
-@api.get("/api/spotify/albums/{album_id}")
-def spotify_album(album_id: str) -> dict:
+@api.get("/api/catalogue/albums/{album_id}")
+def catalogue_album(album_id: str) -> dict:
     page = catalogue.album_page(album_id)
     return {**page, "tracks": _with_owned(page["tracks"])}
 
 
-@api.get("/api/spotify/search/preview")
-def spotify_search_preview(q: str) -> dict:
+@api.get("/api/catalogue/search/preview")
+def catalogue_search_preview(q: str) -> dict:
     preview = catalogue.search_preview(q)
     return {"artists": preview["artists"][:3], "tracks": _with_owned(preview["tracks"][:5])}
 
 
-@api.get("/api/spotify/search")
-def spotify_search(q: str, offset: int = 0, service: str = "deezer") -> dict:
+@api.get("/api/catalogue/search")
+def catalogue_search(q: str, offset: int = 0, service: str = "deezer") -> dict:
     """Track search: Deezer, or Spotify for tracks going into a Spotify playlist."""
     client = public_client() if service == "spotify" else catalogue
     tracks = client.search_tracks(q, offset) if offset else client.search_tracks(q)
@@ -1481,7 +1150,7 @@ def wishlist_items() -> dict:
     # for it, so when it turns up it's got, with no "check it's right" review.
     for i in wishlist.all():
         if i.get("arrival") and not i.get("got_at"):
-            found = soulseek_found.get(i["uri"]) or {}
+            found = sk.soulseek_found.get(i["uri"]) or {}
             if found.get("download"):
                 wishlist.confirm(i["uri"])
     items = wishlist.all()
@@ -1491,13 +1160,13 @@ def wishlist_items() -> dict:
         # the user started for it (with its progress in slskd).
         states = None
         for i in items:
-            found = soulseek_found.get(i["uri"])
+            found = sk.soulseek_found.get(i["uri"])
             if not found:
                 continue
             found = dict(found)
             if dl := found.get("download"):
                 if states is None:
-                    states = _download_states()
+                    states = sk.download_states()
                 live = states.get((dl["username"], dl["filename"]))
                 found["download"] = {**dl, **(live or {"state": "unknown"})}
             i["soulseek"] = found
@@ -1723,6 +1392,37 @@ def wishlist_tracklist_match(req: TracklistLineIn) -> dict:
     }
 
 
+# Written wishes (tracklist lines not found then) looked up again on Deezer:
+# the same cut becomes that track, else the original's cover is used.
+_lookup_state: dict = {"running": False, "result": None, "error": None}
+_lookup_lock = threading.Lock()
+
+
+def _run_wishlist_lookup() -> None:
+    try:
+        result = find_in_catalogue(
+            wishlist, catalogue.search_tracks, renamed=sk.soulseek_found.rename
+        )
+        _lookup_state.update(running=False, result=result)
+    except Exception as exc:
+        _lookup_state.update(running=False, error=str(exc) or "the lookup failed")
+
+
+@api.post("/api/wishlist/lookup", status_code=202)
+def wishlist_lookup() -> dict:
+    """Start looking written wishes up on Deezer (one run at a time)."""
+    with _lookup_lock:
+        if not _lookup_state["running"]:
+            _lookup_state.update(running=True, result=None, error=None)
+            threading.Thread(target=_run_wishlist_lookup, daemon=True).start()
+    return dict(_lookup_state)
+
+
+@api.get("/api/wishlist/lookup")
+def wishlist_lookup_state() -> dict:
+    return {**_lookup_state, "waiting": len(wishlist.written_without_cover())}
+
+
 @api.post("/api/wishlist/remove")
 def wishlist_remove(req: UriIn) -> dict:
     if not wishlist.remove(req.uri):
@@ -1804,7 +1504,7 @@ def sets_search(q: str) -> JSONResponse:
     if not query:
         raise HTTPException(status_code=400, detail="search for something")
     key = f"/yt/search?q={query}"
-    items = (spotify_cache.get(key) or {}).get("items")
+    items = (catalogue_cache.get(key) or {}).get("items")
     if items is None:
         try:
             items = search_youtube(query)
@@ -1821,7 +1521,7 @@ def sets_search(q: str) -> JSONResponse:
             ) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail="couldn't reach YouTube") from exc
-        spotify_cache.put(key, {"items": items}, YT_SEARCH_TTL)
+        catalogue_cache.put(key, {"items": items}, YT_SEARCH_TTL)
     for it in items:
         it["url"] = f"https://www.youtube.com/watch?v={it['id']}"
     return JSONResponse({"items": items})

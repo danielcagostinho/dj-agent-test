@@ -6,7 +6,7 @@ import { type QualityReport, type Spectrogram, qualityApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** What a report says, in a few words, and how worried to be. */
-export function qualityLabel(r: QualityReport): {
+function qualityLabel(r: QualityReport): {
   text: string;
   tone: "good" | "ok" | "warn" | "bad" | "none";
 } {

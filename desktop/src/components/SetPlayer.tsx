@@ -21,6 +21,7 @@ import {
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { usePlayer } from "@/components/PlayerProvider";
 import { type SavedSet, setsApi } from "@/lib/api";
+import { clock } from "@/lib/clock";
 import { cn } from "@/lib/utils";
 
 // One player for saved sets, owned by the app rather than the Sets view, so a
@@ -71,20 +72,10 @@ export function useSetPlayer(): SetPlayer {
 }
 
 /** A set played without saving it (from search or a pasted link). */
-export const isPreview = (id: string | undefined) =>
-  !!id?.startsWith("preview:");
+const isPreview = (id: string | undefined) => !!id?.startsWith("preview:");
 
 /** Tell the Sets page its list changed (a previewed set was saved). */
 export const SETS_CHANGED = "dj-sets-changed";
-
-/** 754 → "12:34", 3723 → "1:02:03". */
-export function clock(seconds: number): string {
-  const t = Math.max(0, Math.floor(seconds || 0));
-  const h = Math.floor(t / 3600);
-  const m = Math.floor((t % 3600) / 60);
-  const s = String(t % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
-}
 
 /** The tracklist entry playing at `time`: the last one starting at or before it. */
 function trackAt(set: SavedSet | null, time: number): number {

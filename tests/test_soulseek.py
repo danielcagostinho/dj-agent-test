@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from api import soulseek_routes as sk
 from dj_agent.slskd_runtime import SlskdRuntime
 from dj_agent.soulseek import SlskdClient, load_settings, save_settings
 
@@ -125,7 +126,7 @@ def test_soulseek_is_off_until_its_feature_flag_is_on(monkeypatch, tmp_path):
 
     cfg = Config()
     monkeypatch.setattr(server, "load_config", lambda: cfg)
-    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    monkeypatch.setattr(sk, "slskd_settings_path", tmp_path / "slskd.json")
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     assert client.get("/api/soulseek/status").status_code == 404
@@ -150,12 +151,12 @@ def test_saving_the_sign_in_starts_slskd_and_a_search_opens_in_it(monkeypatch, t
             staging_path=str(tmp_path), library_path=str(tmp_path), features={"soulseek": True}
         ),
     )
-    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    monkeypatch.setattr(sk, "slskd_settings_path", tmp_path / "slskd.json")
     rt, started = _runtime(tmp_path)
     rt._ready = lambda base, key: True
-    monkeypatch.setattr(server, "slskd", rt)
+    monkeypatch.setattr(sk, "slskd", rt)
     monkeypatch.setattr(
-        server.soulseek,
+        sk.soulseek,
         "_http",
         lambda method, url, headers, body: (
             {"id": "s9"}
@@ -192,22 +193,22 @@ def test_downloads_go_to_staging_unless_another_folder_is_chosen(monkeypatch, tm
             staging_path=str(staging), library_path=str(tmp_path), features={"soulseek": True}
         ),
     )
-    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    monkeypatch.setattr(sk, "slskd_settings_path", tmp_path / "slskd.json")
     rt, _started = _runtime(tmp_path)
     rt._ready = lambda base, key: True
-    monkeypatch.setattr(server, "slskd", rt)
-    monkeypatch.setattr(server.soulseek, "_http", lambda *a: {})
+    monkeypatch.setattr(sk, "slskd", rt)
+    monkeypatch.setattr(sk.soulseek, "_http", lambda *a: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     client.put("/api/soulseek/settings", json={"username": "djname", "password": "pw"})
-    assert server.downloads_target() == str(staging)
+    assert sk.downloads_target() == str(staging)
     assert client.get("/api/soulseek/status").json()["downloads"] is None  # = Staging
 
     res = client.put("/api/soulseek/downloads", json={"folder": str(other)})
     assert res.json()["downloads"] == str(other)
-    assert server.downloads_target() == str(other)
+    assert sk.downloads_target() == str(other)
 
     client.put("/api/soulseek/downloads", json={"folder": None})
-    assert server.downloads_target() == str(staging)
+    assert sk.downloads_target() == str(staging)
     assert (
         client.put("/api/soulseek/downloads", json={"folder": str(tmp_path / "nope")}).status_code
         == 400
@@ -274,11 +275,11 @@ def test_downloads_land_in_the_inbox_unless_folders_are_kept(monkeypatch, tmp_pa
             staging_path=str(staging), library_path=str(tmp_path), features={"soulseek": True}
         ),
     )
-    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    monkeypatch.setattr(sk, "slskd_settings_path", tmp_path / "slskd.json")
     rt, started = _runtime(tmp_path)
     rt._ready = lambda base, key: True
-    monkeypatch.setattr(server, "slskd", rt)
-    monkeypatch.setattr(server.soulseek, "_http", lambda *a: {})
+    monkeypatch.setattr(sk, "slskd", rt)
+    monkeypatch.setattr(sk.soulseek, "_http", lambda *a: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     client.put("/api/soulseek/settings", json={"username": "djname", "password": "pw"})
     assert started[-1].kw["env"]["SLSKD_DOWNLOADS_DIR"] == str(rt.app_dir / "downloads")
@@ -298,7 +299,7 @@ def test_watching_a_wish_shows_on_the_wishlist(monkeypatch, tmp_path):
 
     monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
     monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
-    monkeypatch.setattr(server, "soulseek_found", FoundStore(tmp_path / "found.json"))
+    monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
     monkeypatch.setattr(server, "_wishlist_files", lambda: [])
     server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
     client = TestClient(server.api, base_url="http://127.0.0.1")
@@ -324,11 +325,11 @@ def test_sharing_a_folder_restarts_slskd_sharing_it(monkeypatch, tmp_path):
             staging_path=str(tmp_path), library_path=str(library), features={"soulseek": True}
         ),
     )
-    monkeypatch.setattr(server, "slskd_settings_path", tmp_path / "slskd.json")
+    monkeypatch.setattr(sk, "slskd_settings_path", tmp_path / "slskd.json")
     rt, started = _runtime(tmp_path)
     rt._ready = lambda base, key: True
-    monkeypatch.setattr(server, "slskd", rt)
-    monkeypatch.setattr(server.soulseek, "_http", lambda *a: {})
+    monkeypatch.setattr(sk, "slskd", rt)
+    monkeypatch.setattr(sk.soulseek, "_http", lambda *a: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     client.put("/api/soulseek/settings", json={"username": "djname", "password": "pw"})
     assert "SLSKD_SHARED_DIR" not in started[-1].kw["env"]
@@ -406,7 +407,7 @@ def test_a_quick_search_is_stopped_early_and_comes_back_ranked(monkeypatch, tmp_
         def download(self, username, filename, size):
             calls.append(("download", username, filename, size))
 
-    monkeypatch.setattr(server, "_client", lambda: Client())
+    monkeypatch.setattr(sk, "_client", lambda: Client())
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     assert client.get("/api/soulseek/search/s1").json() == {
@@ -466,7 +467,7 @@ def test_a_download_for_a_wish_shows_its_progress_on_the_wishlist(monkeypatch, t
 
     monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
     monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
-    monkeypatch.setattr(server, "soulseek_found", FoundStore(tmp_path / "found.json"))
+    monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
     monkeypatch.setattr(server, "_wishlist_files", lambda: [])
     server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
     transfers = [
@@ -493,8 +494,8 @@ def test_a_download_for_a_wish_shows_its_progress_on_the_wishlist(monkeypatch, t
         def downloads(self):
             return transfers
 
-    monkeypatch.setattr(server, "_client", lambda: Client())
-    monkeypatch.setattr(server, "_running_client", lambda: Client())
+    monkeypatch.setattr(sk, "_client", lambda: Client())
+    monkeypatch.setattr(sk, "_running_client", lambda: Client())
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     client.post(
@@ -537,14 +538,14 @@ def test_files_moved_in_from_soulseek_are_remembered_and_shown_in_staging(monkey
     inbox.mkdir(parents=True)
     (inbox / "Bicep - Glue.flac").write_bytes(b"x")
     log = ArrivalLog(tmp_path / "arrivals.json")
-    monkeypatch.setattr(server, "soulseek_arrivals", log)
+    monkeypatch.setattr(sk, "soulseek_arrivals", log)
     monkeypatch.setattr(
         server,
         "load_config",
         lambda: Config(staging_path=str(staging_dir), features={"soulseek": True}),
     )
 
-    server._collect_once(tmp_path / "inbox", str(staging_dir), now=1000.0)
+    sk._collect_once(tmp_path / "inbox", str(staging_dir), now=1000.0)
     monkeypatch.setattr(
         server.dj,
         "staging_view",
@@ -611,13 +612,11 @@ def test_a_wish_downloaded_from_its_soulseek_button_is_got_without_asking(monkey
         lambda: Config(staging_path=str(staging_dir), features={"soulseek": True}),
     )
     monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
-    monkeypatch.setattr(server, "soulseek_found", FoundStore(tmp_path / "found.json"))
-    monkeypatch.setattr(server, "_download_states", lambda: {})
+    monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
+    monkeypatch.setattr(sk, "download_states", lambda: {})
     server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
     server.wishlist.add({"uri": "spotify:track:baby", "artist": "Four Tet", "title": "Baby"})
-    server.soulseek_found.downloading(
-        "spotify:track:glue", "peer", "Music\\\\Bicep - Glue.flac", 1.0
-    )
+    sk.soulseek_found.downloading("spotify:track:glue", "peer", "Music\\\\Bicep - Glue.flac", 1.0)
     (staging_dir / "Bicep - Glue.flac").write_bytes(b"x")
     (staging_dir / "Four Tet - Baby.flac").write_bytes(b"x")
     client = TestClient(server.api, base_url="http://127.0.0.1")

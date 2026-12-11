@@ -16,14 +16,8 @@ import {
 } from "react";
 import type { LibraryRow } from "@/lib/api";
 import { api } from "@/lib/api";
+import { clock } from "@/lib/clock";
 import { withVersion } from "@/lib/utils";
-
-function fmt(sec: number) {
-  if (!Number.isFinite(sec)) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
 
 export interface PlayerHandle {
   toggle: () => void;
@@ -249,7 +243,7 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
         </div>
 
         <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-          {fmt(time)}
+          {clock(time)}
         </span>
 
         {error ? (
@@ -280,7 +274,7 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
         )}
 
         <span className="w-10 shrink-0 text-xs tabular-nums text-muted-foreground">
-          {fmt(dur)}
+          {clock(dur)}
         </span>
 
         <div className="flex w-28 shrink-0 items-center gap-1.5">

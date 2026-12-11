@@ -10,7 +10,7 @@ export interface StagingForm extends StagingDetails {
   meta?: StagingMatch | null;
 }
 
-export function willSaveAs(f: StagingDetails, ext: string) {
+function willSaveAs(f: StagingDetails, ext: string) {
   const v = f.version.trim() ? ` (${f.version.trim()})` : "";
   return `${f.artist.trim()} - ${f.title.trim()}${v}.${ext}`;
 }

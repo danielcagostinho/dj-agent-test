@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from api import server
 from dj_agent.config import Config
-from dj_agent.wishlist import WishlistStore
+from dj_agent.wishlist import WishlistStore, find_in_catalogue
 
 T0 = 1_700_000_000.0
 
@@ -739,3 +739,83 @@ def test_tracks_found_on_deezer_can_be_wished_for(monkeypatch, tmp_path):
         client.post("/api/wishlist", json={"track": {**deezer, "uri": "file:///x"}}).status_code
         == 400
     )
+
+
+# --- looking written wishes up in the catalogue ----------------------------------------
+
+
+def _manual_store(tmp_path):
+    store = WishlistStore(tmp_path / "wishlist.json")
+    store.add_unmatched(
+        [{"artist": "ATC", "title": "Around The World", "version": "Odd Mob Remix", "line": "x"}],
+        source={"tracklist": "Set", "tracklist_url": "https://example.com/set"},
+        now=100.0,
+    )
+    return store
+
+
+def _deezer(**over):
+    return {
+        "uri": "deezer:track:1",
+        "id": "1",
+        "artist": "ATC",
+        "artists": ["ATC", "Odd Mob"],
+        "title": "Around The World",
+        "version": "Odd Mob Remix",
+        "album": "Around The World (Remixes)",
+        "image": "https://cdn-images.dzcdn.net/images/cover/a/500x500.jpg",
+        "url": "https://www.deezer.com/track/1",
+        **over,
+    }
+
+
+def test_a_written_wish_found_in_the_catalogue_becomes_that_track(tmp_path):
+    store = _manual_store(tmp_path)
+    old = store.all()[0]["uri"]
+
+    def search(q):
+        return [_deezer()]
+
+    renamed = []
+    result = find_in_catalogue(store, search, renamed=lambda a, b: renamed.append((a, b)))
+
+    [wish] = store.all()
+    assert wish["uri"] == "deezer:track:1"
+    assert wish["image"].endswith("500x500.jpg")
+    assert "kind" not in wish
+    # What it came from is kept: the set, its line, when it was added.
+    assert wish["source"]["tracklist"] == "Set"
+    assert wish["line"] == "x"
+    assert wish["added_at"] == 100.0
+    assert renamed == [(old, "deezer:track:1")]
+    assert result == {"looked_up": 1, "identified": 1, "covers": 0}
+
+
+def test_only_the_original_found_gives_a_written_wish_its_cover(tmp_path):
+    store = _manual_store(tmp_path)
+
+    def search(q):
+        return [_deezer(uri="deezer:track:2", version="", album="Around The World")]
+
+    result = find_in_catalogue(store, search)
+
+    [wish] = store.all()
+    assert wish["kind"] == "manual"  # still the remix, written
+    assert wish["uri"].startswith("manual:")
+    assert wish["image"].endswith("500x500.jpg")
+    assert result == {"looked_up": 1, "identified": 0, "covers": 1}
+
+
+def test_wishes_with_a_cover_and_ids_are_not_looked_up(tmp_path):
+    store = WishlistStore(tmp_path / "wishlist.json")
+    store.add(_deezer(), now=1.0)
+    store.add_ids(
+        [{"artist": "ID", "title": "ID", "n": 3, "line": "ID - ID"}],
+        source={"tracklist_url": "https://example.com/set"},
+    )
+    asked = []
+
+    result = find_in_catalogue(store, lambda q: asked.append(q) or [])
+
+    assert asked == []
+    assert result == {"looked_up": 0, "identified": 0, "covers": 0}

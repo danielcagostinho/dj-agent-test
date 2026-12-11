@@ -171,3 +171,44 @@ def test_matches_for_files_not_in_the_current_library_arent_shown(monkeypatch, t
     assert set(entries) == {"Techno/Demo Unit - Pulse.mp3"}
     # Kept, not deleted: switching back to that folder brings it back.
     assert "Real/Bicep - Glue.mp3" in store.all()
+
+
+def test_written_wishes_are_looked_up_on_deezer_in_the_background(tmp_path, monkeypatch):
+    import time as _time
+
+    from api import soulseek_routes as sk
+    from dj_agent.soulseek_watch import FoundStore
+    from dj_agent.wishlist import WishlistStore
+
+    store = WishlistStore(tmp_path / "wishlist.json")
+    store.add_unmatched([{"artist": "Bicep", "title": "Glue", "version": ""}])
+    monkeypatch.setattr(server, "wishlist", store)
+    monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
+
+    class Catalogue:
+        def search_tracks(self, q):
+            return [
+                {
+                    "uri": "deezer:track:9",
+                    "artist": "Bicep",
+                    "artists": ["Bicep"],
+                    "title": "Glue",
+                    "version": "",
+                    "image": "https://cdn-images.dzcdn.net/images/cover/g/500x500.jpg",
+                }
+            ]
+
+    monkeypatch.setattr(server, "catalogue", Catalogue())
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    assert client.get("/api/wishlist/lookup").json()["waiting"] == 1
+    client.post("/api/wishlist/lookup")
+    for _ in range(100):
+        state = client.get("/api/wishlist/lookup").json()
+        if not state["running"]:
+            break
+        _time.sleep(0.01)
+
+    assert state["result"] == {"looked_up": 1, "identified": 1, "covers": 0}
+    assert state["waiting"] == 0
+    assert [w["uri"] for w in store.all()] == ["deezer:track:9"]
