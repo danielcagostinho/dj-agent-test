@@ -13,6 +13,7 @@ from pathlib import Path
 from dj_agent import tags
 from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
 from dj_agent.history import History
+from dj_agent.keys import parse_bpm, to_camelot
 from dj_agent.library import AUDIO_EXTENSIONS, FilesystemLibrary, _parse_filename
 
 
@@ -46,14 +47,15 @@ def _load_album_cache(config_path: str | Path) -> dict:
 
 
 def _file_tags(path: str, mtime: float, cache: dict) -> dict:
-    """The file's album + year tags, memoized by (path, mtime) so a full library
+    """The file's album, year, BPM and key tags, memoized by (path, mtime) so a full library
     render only opens files that are new or changed since the last load — reading
     tags for every file on every refresh would be too slow. Mutates `cache`."""
     ent = cache.get(path)
-    if ent and ent.get("m") == mtime and "y" in ent:
+    if ent and ent.get("m") == mtime and "k" in ent:
         return ent
     album, year = tags.read_album_year(path)
-    ent = {"m": mtime, "a": album, "y": year}
+    bpm, key = tags.read_bpm_key(path)
+    ent = {"m": mtime, "a": album, "y": year, "b": parse_bpm(bpm), "k": to_camelot(key)}
     cache[path] = ent
     return ent
 
@@ -88,6 +90,8 @@ def library_view(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> list[dict]
                 "version": lt.track.version or "",
                 "album": ft["a"],
                 "year": ft["y"],
+                "bpm": ft["b"],  # from tags; estimates are added by the sidecar
+                "key": ft["k"],  # Camelot ("8A")
                 "format": p.suffix.lower().lstrip("."),
                 "size_mb": size_mb,
                 "folder": "" if sub == "." else sub,

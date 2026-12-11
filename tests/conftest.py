@@ -12,3 +12,11 @@ from api import soulseek_routes as sk
 def _soulseek_routes_follow_server_config(monkeypatch):
     # Tests set the config on `server`; the Soulseek routes read it through it.
     monkeypatch.setattr(sk, "load_config", lambda: server.load_config())
+
+
+@pytest.fixture(autouse=True)
+def _bpm_key_estimates_stay_in_the_test(monkeypatch, tmp_path):
+    # /api/library analyses files without tags: never into the user's own cache.
+    from dj_agent.analysis import AnalysisCache
+
+    monkeypatch.setattr(server, "analysis", AnalysisCache(tmp_path / "analysis.json"))

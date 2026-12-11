@@ -24,6 +24,40 @@ def read_album_year(path: str) -> tuple[str, str]:
     return album, date[:4]
 
 
+def read_bpm_key(path: str) -> tuple[str | None, str | None]:
+    """The BPM and key tags as written (DJ software writes them: ID3 TBPM/TKEY,
+    FLAC/Ogg "bpm" and "initialkey"/"key", MP4 tmpo and iTunes "initialkey").
+    (None, None) if untagged or unreadable."""
+    try:
+        audio = mutagen.File(path)
+    except Exception:
+        return None, None
+    tags = getattr(audio, "tags", None)
+    if not tags:
+        return None, None
+
+    def text(*names: str) -> str | None:
+        for name in names:
+            try:
+                value = tags.get(name)
+            except (KeyError, ValueError):
+                value = None
+            if value is None:
+                continue
+            value = getattr(value, "text", value)  # ID3 frames keep a list in .text
+            if isinstance(value, list):
+                value = value[0] if value else None
+            if isinstance(value, bytes):  # MP4 freeform
+                value = value.decode("utf-8", "replace")
+            if value not in (None, ""):
+                return str(value).strip()
+        return None
+
+    bpm = text("TBPM", "bpm", "BPM", "tmpo")
+    key = text("TKEY", "initialkey", "INITIALKEY", "key", "KEY", "----:com.apple.iTunes:initialkey")
+    return bpm, key
+
+
 def _id3_container(path: str):
     """Open a WAV/AIFF through its container class — these keep ID3 in a chunk
     inside the file rather than at byte 0."""

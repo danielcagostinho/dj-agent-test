@@ -70,6 +70,12 @@ export interface LibraryRow {
   folder: string;
   file: string;
   path: string;
+  /** From the file's tags, else estimated from the audio (see `estimated`). */
+  bpm?: number | null;
+  /** Camelot code, e.g. "8A". */
+  key?: string | null;
+  /** Which of bpm/key are estimates (the file's tags don't say). */
+  estimated?: ("bpm" | "key")[];
 }
 
 export interface LibraryResponse {
@@ -365,6 +371,11 @@ export const api = {
       `/api/update?current=${encodeURIComponent(current)}`,
     ),
   library: () => getJSON<LibraryResponse>("/api/library"),
+  /** The background BPM/key analysis of files without those tags. */
+  libraryAnalysis: () =>
+    getJSON<{ running: boolean; done: number; total: number }>(
+      "/api/library/analysis",
+    ),
   staging: () =>
     getJSON<{
       configured: boolean;

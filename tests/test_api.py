@@ -255,3 +255,27 @@ def test_folder_changes_reports_a_fingerprint_per_configured_folder(tmp_path, mo
 def test_folder_changes_is_null_for_folders_not_set(monkeypatch):
     monkeypatch.setattr(server, "load_config", lambda: Config())
     assert _client().get("/api/folders/changes").json() == {"library": None, "staging": None}
+
+
+def test_library_rows_without_bpm_or_key_tags_get_estimates(tmp_path, monkeypatch):
+    from dj_agent.analysis import AnalysisCache
+
+    song = tmp_path / "Bicep - Glue.mp3"
+    song.write_bytes(b"x")
+    cache = AnalysisCache(tmp_path / "analysis.json")
+    cache.analyse(str(song), estimator=lambda p: (130.0, "4A"))
+    rows = [
+        {"title": "Glue", "path": str(song), "bpm": 129.0, "key": None},  # tagged BPM kept
+        {"title": "Atlas", "path": str(tmp_path / "Atlas.mp3"), "bpm": None, "key": None},
+    ]
+    monkeypatch.setattr(server.dj, "library_view", lambda: [dict(r) for r in rows])
+    monkeypatch.setattr(server, "analysis", cache)
+    started = []
+    monkeypatch.setattr(server.analysis_scanner, "start", lambda paths, c: started.append(paths))
+
+    body = _client().get("/api/library").json()
+
+    glue, atlas = body["rows"]
+    assert (glue["bpm"], glue["key"], glue["estimated"]) == (129.0, "4A", ["key"])
+    assert atlas.get("estimated") is None
+    assert started == [[str(tmp_path / "Atlas.mp3")]]  # only what isn't analysed yet

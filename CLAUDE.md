@@ -67,6 +67,15 @@ See README.md for the layout and commands.
   covers the shorter one (Extended Mix → original, "X Extended Remix" → "X
   Remix"), not the reverse; elsewhere versions stay strict.
 
+- **BPM and key** (Library columns): from the file's tags first (`tags.read_bpm_key`;
+  keys in any notation become Camelot, `dj_agent/keys.py`), else estimated from
+  the audio (`dj_agent/analysis.py`, numpy only: no librosa/essentia, so builds
+  stay small and Windows works), in the background one file at a time, kept in
+  the app's `analysis.json` by path + mtime; rows list estimates in `estimated`
+  and the window marks them (~, dashed key chip). Measured on 155 tagged tracks:
+  BPM 96% within 1; key 65% exact, ~75% same or a mixable neighbour. Never
+  written into the user's files.
+
 ## Sidecar security
 
 The local API must stay unreachable to anything but the app's own window: it

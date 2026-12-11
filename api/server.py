@@ -27,6 +27,7 @@ from api import soulseek_routes as sk
 from dj_agent import app as dj
 from dj_agent import importer, quality, tags
 from dj_agent import staging as staging_mod
+from dj_agent.analysis import AnalysisCache, AnalysisScanner
 from dj_agent.config import (
     DEFAULT_CONFIG_PATH,
     complete_onboarding_steps,
@@ -219,7 +220,41 @@ def library() -> dict:
         rows = dj.library_view()
     except RuntimeError:
         return {"configured": False, "total": 0, "rows": []}
+    _with_estimates(rows)
     return {"configured": True, "total": len(rows), "rows": rows}
+
+
+# BPM and key: tags first; else estimated from the audio (dj_agent/analysis.py),
+# in the background, one file at a time, kept in the app's analysis.json.
+analysis = AnalysisCache()
+analysis_scanner = AnalysisScanner()
+
+
+def _with_estimates(rows: list[dict]) -> None:
+    """Fill missing BPM/key from estimates (listed in "estimated"), and start
+    analysing the files that have neither a tag nor an estimate yet."""
+    todo = []
+    for row in rows:
+        missing = [f for f in ("bpm", "key") if row.get(f) is None]
+        if not missing or not row.get("path"):
+            continue
+        found = analysis.get(row["path"])
+        if found is None:
+            todo.append(row["path"])
+            continue
+        filled = [f for f in missing if found.get(f) is not None]
+        for f in filled:
+            row[f] = found[f]
+        if filled:
+            row["estimated"] = filled
+    if todo and not analysis_scanner.running:
+        analysis_scanner.start(todo, analysis)
+
+
+@api.get("/api/library/analysis")
+def library_analysis() -> dict:
+    """How far the background BPM/key analysis has got."""
+    return {"running": analysis_scanner.running, **analysis_scanner.progress}
 
 
 @api.get("/api/folders/changes")

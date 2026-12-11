@@ -37,10 +37,12 @@ import {
   libraryApi,
 } from "@/lib/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
+import { CamelotKey, camelotOrder } from "@/components/CamelotKey";
 import { useSpotify } from "@/lib/useSpotify";
 import { cn } from "@/lib/utils";
 
-type SortKey = "artist" | "title" | "album" | "year" | "format" | "size_mb";
+type SortKey =
+  "artist" | "title" | "album" | "year" | "bpm" | "key" | "format" | "size_mb";
 type Sort = { key: SortKey; dir: "asc" | "desc" };
 
 const COLUMNS: { label: string; key: SortKey | null }[] = [
@@ -50,6 +52,8 @@ const COLUMNS: { label: string; key: SortKey | null }[] = [
   { label: "Album", key: "album" },
   { label: "Genre", key: null },
   { label: "Year", key: "year" },
+  { label: "BPM", key: "bpm" },
+  { label: "Key", key: "key" },
   { label: "Fmt", key: "format" },
   { label: "MB", key: "size_mb" },
   { label: "Quality", key: null }, // spectral-cutoff check
@@ -59,6 +63,8 @@ const COLUMNS: { label: string; key: SortKey | null }[] = [
 /** The sortable value for a cell — null means "empty", which always sorts last. */
 function cellValue(r: LibraryRow, key: SortKey): string | number | null {
   if (key === "size_mb") return r.size_mb ?? null;
+  if (key === "bpm") return r.bpm ?? null;
+  if (key === "key") return r.key ? camelotOrder(r.key) : null;
   const v = r[key] ?? "";
   return v === "" ? null : v;
 }
@@ -198,6 +204,27 @@ export function LibraryView({
     void load();
   }, []);
   useFolderChanges("library", () => void load(true));
+  // BPM/key estimates arrive in the background: refresh quietly as they do.
+  const [analysing, setAnalysing] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!data?.configured) return;
+    let seen = -1;
+    const t = window.setInterval(async () => {
+      const a = await api.libraryAnalysis().catch(() => null);
+      if (!a) return;
+      setAnalysing(a.running ? { done: a.done, total: a.total } : null);
+      if (a.done !== seen && (a.done - seen >= 20 || !a.running)) {
+        if (seen !== -1) void load(true);
+        seen = a.done;
+      }
+      if (!a.running) window.clearInterval(t);
+    }, 4000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.configured]);
 
   const formats = useMemo(() => {
     const counts = new Map<string, number>();
@@ -302,6 +329,14 @@ export function LibraryView({
 
       <div className="flex flex-wrap gap-3 px-8 pt-5">
         <Metric label="Tracks" value={total.toLocaleString()} />
+        {analysing && (
+          <span
+            className="self-end pb-1 text-xs text-muted-foreground"
+            title="For tracks without BPM or key tags: estimated from the audio, one at a time"
+          >
+            Reading BPM and key… {analysing.done}/{analysing.total}
+          </span>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 px-8 py-4">
@@ -489,6 +524,30 @@ export function LibraryView({
                         r.year ||
                         synced(r)?.release_date
                       )?.slice(0, 4)}
+                    </td>
+                    <td
+                      className={cn(
+                        "border-b border-border/60 px-3 py-2 tabular-nums",
+                        r.estimated?.includes("bpm")
+                          ? "text-muted-foreground/70"
+                          : "text-muted-foreground",
+                      )}
+                      title={
+                        r.estimated?.includes("bpm")
+                          ? "Estimated from the audio (the file has no BPM tag)"
+                          : undefined
+                      }
+                    >
+                      {r.bpm != null &&
+                        `${r.estimated?.includes("bpm") ? "~" : ""}${r.bpm}`}
+                    </td>
+                    <td className="border-b border-border/60 px-3 py-2">
+                      {r.key && (
+                        <CamelotKey
+                          code={r.key}
+                          estimated={r.estimated?.includes("key")}
+                        />
+                      )}
                     </td>
                     <td className="border-b border-border/60 px-3 py-2 uppercase text-muted-foreground">
                       {r.format}

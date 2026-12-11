@@ -67,6 +67,24 @@ def test_library_view_reads_album_and_year_from_file_tags(tmp_path):
     assert row["year"] == "2009"
 
 
+def test_library_view_reads_bpm_and_key_tags_as_camelot(tmp_path):
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    tagged = lib / "Bicep - Glue.flac"
+    sf.write(str(tagged), np.zeros(44100, dtype="float32"), 44100)
+    f = mutagen.File(str(tagged))
+    f["bpm"] = "130"
+    f["initialkey"] = "Fm"
+    f.save()
+    sf.write(str(lib / "Bicep - Atlas.flac"), np.zeros(44100, dtype="float32"), 44100)
+    configure(str(lib), config_path=tmp_path / "config.json")
+
+    rows = {r["title"]: r for r in library_view(config_path=tmp_path / "config.json")}
+
+    assert (rows["Glue"]["bpm"], rows["Glue"]["key"]) == (130.0, "4A")
+    assert (rows["Atlas"]["bpm"], rows["Atlas"]["key"]) == (None, None)
+
+
 def test_staging_view_lists_audio_with_parsed_identity(tmp_path):
     staging = tmp_path / "staging"
     _touch(staging / "Bicep - Glue (Tim Reaper Remix).flac")
