@@ -127,7 +127,7 @@ export function Sidebar({
     return () => window.removeEventListener("resize", onResize);
   }, [active]);
 
-  // A newer release: checked at launch and every 6 hours.
+  // A newer release: checked at launch and every 15 minutes.
   const [update, setUpdate] = useState<{ version: string; url: string } | null>(
     null,
   );
@@ -144,7 +144,7 @@ export function Sidebar({
         )
         .catch(() => {});
     void check();
-    const timer = window.setInterval(check, 6 * 3600 * 1000);
+    const timer = window.setInterval(check, 15 * 60 * 1000);
     return () => window.clearInterval(timer);
   }, []);
 

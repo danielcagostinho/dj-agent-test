@@ -1,7 +1,7 @@
 """Noticing a newer release of the app, to point testers to it.
 
 Asks GitHub's public releases API for the latest published release (no key,
-nothing about the user sent), at most every 6 hours. The window compares it
+nothing about the user sent), at most every 15 minutes. The window compares it
 with its own version and links to the releases page.
 """
 
@@ -17,7 +17,7 @@ from collections.abc import Callable
 REPO = "danielcagostinho/dj-agent-test"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE = f"https://github.com/{REPO}/releases/latest"
-CHECK_EVERY = 6 * 3600
+CHECK_EVERY = 15 * 60
 
 
 def _parts(version: str) -> tuple[int, ...] | None:

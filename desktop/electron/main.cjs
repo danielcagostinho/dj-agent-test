@@ -677,7 +677,7 @@ async function checkForUpdate() {
 function startUpdateChecks() {
   if (!IS_WIN || !(app.isPackaged || process.env.DJ_UPDATE_CHECK === "1")) return;
   setTimeout(checkForUpdate, 20_000); // after launch settles
-  setInterval(checkForUpdate, 6 * 3600 * 1000);
+  setInterval(checkForUpdate, 15 * 60 * 1000);
 }
 
 ipcMain.handle("update-ready", (event) =>

@@ -29,15 +29,16 @@ def test_the_latest_release_is_read_from_github_and_cached():
 
     checker = UpdateChecker(http=http, clock=lambda: clock["t"])
     first = checker.latest()
-    checker.latest()
-    clock["t"] += 7 * 3600
+    clock["t"] += 14 * 60
+    checker.latest()  # still cached
+    clock["t"] += 2 * 60
     checker.latest()
 
     assert first == {
         "version": "0.6.0",
         "url": "https://github.com/danielcagostinho/dj-agent-test/releases/latest",
     }
-    assert len(calls) == 2  # cached for 6 hours
+    assert len(calls) == 2  # cached for 15 minutes
     assert calls[0].endswith("/repos/danielcagostinho/dj-agent-test/releases/latest")
 
 
