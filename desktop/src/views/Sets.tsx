@@ -1,3 +1,4 @@
+import { setSearchQuery } from "@/lib/setQuery";
 import { useFeatures } from "@/lib/useFeatures";
 import {
   ClipboardPaste,
@@ -162,10 +163,7 @@ function SetDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set.id]);
   const yt = set.platform === "youtube";
-  const findQuery = set.title
-    .replace(/\((full set|full mix|live|official)[^)]*\)/gi, "")
-    .replace(/\s*\|.*$/, "")
-    .trim();
+  const findQuery = setSearchQuery(set.title);
   const find1001 = (
     <Button
       size="sm"
