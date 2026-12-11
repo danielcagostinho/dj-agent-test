@@ -39,8 +39,10 @@ The app isn't code-signed yet, so your computer will warn you the first time.
 
 **Updating to a new version:** on Windows (from v0.6.0) the app downloads new
 versions by itself; when one is ready, click **Restart to update** at the bottom
-of the sidebar. On a Mac, click **Update available** there and install the
-download over the old app. Either way your folders and choices are kept, and
+of the sidebar. On a Mac, click **Update available** there, quit the app (⌘Q),
+open the new `.dmg`, drag **dj-agent-test** into Applications and click
+**Replace** (no need to delete the old one first). macOS asks again the first
+time you open each new version: repeat steps 2 to 4 above. Either way your folders and choices are kept, and
 setup only shows you what's new.
 
 **Optional: check the download.** `SHA256SUMS.txt` on the release lists each
