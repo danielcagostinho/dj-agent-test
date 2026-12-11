@@ -68,6 +68,18 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run package
 
+      # Soulseek: the packaged app must carry slskd (with its licence) and it
+      # must run on this platform.
+      - name: Bundled slskd runs
+        working-directory: desktop/release
+        shell: bash
+        run: |
+          dir="$(dirname "$(find . -path '*/resources/slskd/slskd.exe' -o -path '*/Resources/slskd/slskd' | head -1)")"
+          test -n "$dir" && test "$dir" != "." || { echo "::error::slskd is missing from the package"; exit 1; }
+          test -f "$dir/LICENSE" || { echo "::error::slskd's LICENSE is missing"; exit 1; }
+          exe="$dir/slskd"; [ -f "$exe.exe" ] && exe="$exe.exe"
+          "$exe" --version
+
       # The installers aren't code-signed, so give people a checksum to verify
       # the file they downloaded is the one this run built.
       - name: Checksums
