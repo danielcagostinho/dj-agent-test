@@ -1,7 +1,7 @@
 {
   "name": "dj-agent-test-desktop",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "dj-agent-test desktop app (Electron + React) over a local Python sidecar",
   "main": "electron/main.cjs",
   "type": "module",
