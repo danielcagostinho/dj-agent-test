@@ -37,8 +37,11 @@ The app isn't code-signed yet, so your computer will warn you the first time.
    **More info → Run anyway**.
 2. Follow the installer.
 
-**Updating to a new version:** install it the same way, over the old one. Your
-folders and choices are kept, and setup only shows you what's new.
+**Updating to a new version:** on Windows (from v0.6.0) the app downloads new
+versions by itself; when one is ready, click **Restart to update** at the bottom
+of the sidebar. On a Mac, click **Update available** there and install the
+download over the old app. Either way your folders and choices are kept, and
+setup only shows you what's new.
 
 **Optional: check the download.** `SHA256SUMS.txt` on the release lists each
 file's checksum. Compare with `shasum -a 256 <file>` (Mac) or

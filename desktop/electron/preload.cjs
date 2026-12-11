@@ -30,6 +30,15 @@ contextBridge.exposeInMainWorld("djAgent", {
   },
   // Text on the clipboard, when the user asks to paste a copied tracklist.
   readClipboard: () => ipcRenderer.invoke("read-clipboard"),
+  // In-app update (Windows): the version downloaded and ready to install, if
+  // any; told again when one finishes downloading; installed on request.
+  updateReady: () => ipcRenderer.invoke("update-ready"),
+  onUpdateReady: (cb) => {
+    const listener = (_e, version) => cb(version);
+    ipcRenderer.on("update-ready", listener);
+    return () => ipcRenderer.removeListener("update-ready", listener);
+  },
+  installUpdate: () => ipcRenderer.invoke("install-update"),
   // Moves a staging file to the Trash (only inside the staging folder).
   trashStagingFile: (path) => ipcRenderer.invoke("trash-staging-file", path),
   // Moves a library file to the Trash (a duplicate copy; only inside the library).

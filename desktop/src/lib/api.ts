@@ -30,6 +30,9 @@ declare global {
       readClipboard?: () => Promise<string>;
       trashStagingFile?: (path: string) => Promise<boolean>;
       trashLibraryFile?: (path: string) => Promise<boolean>;
+      updateReady?: () => Promise<string | null>;
+      onUpdateReady?: (cb: (version: string) => void) => () => void;
+      installUpdate?: () => Promise<boolean>;
       openSoulseek?: (opts?: {
         searchId?: string;
       }) => Promise<{ ok?: boolean; error?: string }>;

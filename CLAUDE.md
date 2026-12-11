@@ -253,3 +253,14 @@ the rest), and new features should cache before they call. Through the proxy an
 artist page is one request: `/dj/artist/{id}` bundles the artist, first releases
 and the Popular searches, cached at the edge for a day (partial answers, e.g.
 releases rate-limited, are `no-store`, which the app's disk cache honours).
+
+## Updates
+
+The sidecar's `/api/update` (`dj_agent/updates.py`) tells the window a newer
+release is out (link in the sidebar). On Windows the main process also
+downloads it (`electron/updates.cjs`: latest release's `.exe`, kept only if it
+matches the release's `SHA256SUMS.txt`), and "Restart to update" runs the NSIS
+installer with `--updated /S --force-run`, then quits. The installer is named
+`dj-agent-test-Setup-<version>.exe` (no spaces, so GitHub keeps the name the
+checksums use). macOS only links: replacing an unsigned app in place would need
+a Developer ID. Try it in dev with `DJ_UPDATE_CHECK=1`.

@@ -7,6 +7,7 @@ import {
   Inbox,
   Library,
   Radio,
+  RefreshCw,
   Search,
   Settings,
 } from "lucide-react";
@@ -147,6 +148,15 @@ export function Sidebar({
     return () => window.clearInterval(timer);
   }, []);
 
+  // Windows: a newer version downloaded in the background, ready to install.
+  const [ready, setReady] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
+  useEffect(() => {
+    const bridge = window.djAgent;
+    void bridge?.updateReady?.().then((v) => v && setReady(v));
+    return bridge?.onUpdateReady?.(setReady);
+  }, []);
+
   const item = (id: ViewId, label: string, Icon: NavItem["icon"]) => (
     <button
       key={id}
@@ -234,7 +244,28 @@ export function Sidebar({
       <div className="flex flex-col gap-0.5 border-t border-border/60 px-3 py-2">
         {item("settings", "Settings", Settings)}
       </div>
-      {update ? (
+      {ready ? (
+        <button
+          type="button"
+          disabled={installing}
+          onClick={() => {
+            setInstalling(true);
+            void window.djAgent?.installUpdate?.();
+          }}
+          title={`Installs v${ready} and reopens the app (you have v${__APP_VERSION__})`}
+          className="mx-3 mb-3 flex items-center gap-2 rounded-md bg-sky-500/15 px-2 py-1.5 text-left text-xs text-sky-300 hover:bg-sky-500/25 disabled:opacity-60"
+        >
+          <RefreshCw
+            className={cn("h-3.5 w-3.5 shrink-0", installing && "animate-spin")}
+          />
+          <span className="min-w-0">
+            {installing ? "Updating…" : `Restart to update to v${ready}`}
+            <span className="block text-[10px] text-sky-300/70">
+              You have v{__APP_VERSION__}
+            </span>
+          </span>
+        </button>
+      ) : update ? (
         <a
           href={update.url}
           target="_blank"

@@ -634,11 +634,74 @@ function coversViaSidecar() {
   );
 }
 
+// In-app updates (Windows): the newest release's installer is downloaded in the
+// background, checked against the release's SHA256SUMS.txt, and installed
+// silently when the user clicks "Restart to update". macOS can't replace an
+// unsigned app this way, so there the window only links to the download.
+// DJ_UPDATE_CHECK=1 turns it on in a dev run, to try it.
+const updates = require("./updates.cjs");
+const RELEASES_API =
+  "https://api.github.com/repos/danielcagostinho/dj-agent-test/releases/latest";
+let updateReady = null; // { version, file }
+
+async function checkForUpdate() {
+  if (updateReady) return;
+  try {
+    const res = await fetch(RELEASES_API, {
+      headers: { "User-Agent": "dj-agent-test", Accept: "application/vnd.github+json" },
+    });
+    if (!res.ok) return;
+    const found = updates.findUpdate(
+      await res.json(),
+      app.getVersion(),
+      process.platform,
+      process.arch,
+    );
+    if (!found) return;
+    const sumsRes = await fetch(found.sums);
+    if (!sumsRes.ok) return;
+    const sha256 = updates.expectedSha256(await sumsRes.text(), found.installer.name);
+    if (!sha256) return;
+    const dir = path.join(app.getPath("temp"), "dj-agent-test-update");
+    fs.rmSync(dir, { recursive: true, force: true }); // older downloads
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, found.installer.name);
+    await updates.downloadVerified(found.installer.browser_download_url, sha256, file);
+    updateReady = { version: found.version, file };
+    win?.webContents.send("update-ready", found.version);
+  } catch (err) {
+    console.error(`update check failed: ${err.message}`);
+  }
+}
+
+function startUpdateChecks() {
+  if (!IS_WIN || !(app.isPackaged || process.env.DJ_UPDATE_CHECK === "1")) return;
+  setTimeout(checkForUpdate, 20_000); // after launch settles
+  setInterval(checkForUpdate, 6 * 3600 * 1000);
+}
+
+ipcMain.handle("update-ready", (event) =>
+  fromApp(event) ? (updateReady?.version ?? null) : null,
+);
+ipcMain.handle("install-update", (event) => {
+  if (!fromApp(event) || !updateReady) return false;
+  // electron-builder's NSIS installer: --updated skips the "app is running"
+  // prompt, /S installs silently into the same place, --force-run reopens it.
+  spawn(updateReady.file, ["--updated", "/S", "--force-run"], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  }).unref();
+  app.quit(); // stops the sidecar (and its slskd) so the installer can replace them
+  return true;
+});
+
 app.whenReady().then(async () => {
   identifyToYouTube();
   coversViaSidecar();
   await startSidecar(); // before the window, whose preload reads the port
   createWindow();
+  startUpdateChecks();
   app.on("activate", () => {
     // macOS keeps the app alive after its window closes (which stops the
     // sidecar), so reopening from the Dock has to bring the sidecar back too.
