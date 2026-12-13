@@ -16,6 +16,7 @@ import {
   HelpCircle,
   ListPlus,
   Pause,
+  Radio,
   Play,
   X,
 } from "lucide-react";
@@ -258,7 +259,54 @@ export function WishlistView({
   const wanted =
     items?.filter((i) => !i.arrival && !i.got_at && i.kind !== "id") ?? [];
   // Long wishlists page, so the IDs and Got it sections stay in reach.
-  const pages = Math.max(1, Math.ceil(wanted.length / PAGE_SIZE));
+  // Still looking, grouped by the saved set each came from (or plays it),
+  // newest first; a wish in several sets shows once, under where it came from.
+  const [bySet, setBySet] = useState(
+    () => localStorage.getItem("wishlist.bySet") === "1",
+  );
+  useEffect(
+    () => localStorage.setItem("wishlist.bySet", bySet ? "1" : "0"),
+    [bySet],
+  );
+  const setGroups = (() => {
+    const groups = new Map<
+      string,
+      { key: string; id: string | null; title: string; items: WishItem[] }
+    >();
+    for (const i of wanted) {
+      const s = i.from_set ?? i.in_sets?.[0] ?? null;
+      const key = s?.id ?? "other";
+      const g = groups.get(key) ?? {
+        key,
+        id: s?.id ?? null,
+        title: s?.title ?? "Not from a saved set",
+        items: [],
+      };
+      g.items.push(i);
+      groups.set(key, g);
+    }
+    const newest = (g: { items: WishItem[] }) =>
+      Math.max(...g.items.map((i) => i.added_at));
+    return [...groups.values()].sort(
+      (a, b) =>
+        Number(a.key === "other") - Number(b.key === "other") ||
+        newest(b) - newest(a),
+    );
+  })();
+  // Which groups are open (the first, to begin with).
+  const [openGroups, setOpenGroups] = useState<Set<string> | null>(null);
+  const isOpen = (key: string) =>
+    openGroups ? openGroups.has(key) : key === setGroups[0]?.key;
+  const toggleGroup = (key: string) =>
+    setOpenGroups((cur) => {
+      const next = new Set(
+        cur ?? (setGroups[0] ? [setGroups[0].key] : []),
+      );
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const pages = bySet ? 1 : Math.max(1, Math.ceil(wanted.length / PAGE_SIZE));
   const shown = Math.min(page, pages - 1); // e.g. after removing the last on a page
   // Unidentified tracks, grouped by the tracklist they came from.
   const idGroups = new Map<string, WishItem[]>();
@@ -580,10 +628,25 @@ export function WishlistView({
             </div>
           </div>
         )}
-        {(review.length > 0 || idGroups.size > 0 || pages > 1) &&
+        {(review.length > 0 || idGroups.size > 0 || pages > 1 || bySet) &&
           wanted.length > 0 && (
             <div className="mb-1 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold">Still looking</h2>
+              <div className="flex items-center gap-3">
+                <h2 className="text-sm font-semibold">Still looking</h2>
+                <button
+                  onClick={() => setBySet((b) => !b)}
+                  aria-pressed={bySet}
+                  title="Group the tracks by the set they came from"
+                  className={cn(
+                    "flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs",
+                    bySet
+                      ? "border-primary/60 bg-primary/15 text-foreground"
+                      : "border-border text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Radio className="h-3.5 w-3.5" /> By set
+                </button>
+              </div>
               {pages > 1 && (
                 <div className="flex items-center gap-1 text-xs text-muted-foreground">
                   <button
@@ -613,11 +676,51 @@ export function WishlistView({
               )}
             </div>
           )}
-        <ul className="space-y-1">
-          {wanted
-            .slice(shown * PAGE_SIZE, (shown + 1) * PAGE_SIZE)
-            .map((i) => row(i))}
-        </ul>
+        {bySet ? (
+          <div className="space-y-1">
+            {setGroups.map((g) => (
+              <section key={g.key}>
+                <div className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent/40">
+                  <button
+                    onClick={() => toggleGroup(g.key)}
+                    aria-expanded={isOpen(g.key)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
+                  >
+                    <ChevronRight
+                      className={cn(
+                        "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                        isOpen(g.key) && "rotate-90",
+                      )}
+                    />
+                    <span className="truncate font-medium">{g.title}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {g.items.length}
+                    </span>
+                  </button>
+                  {g.id && (
+                    <button
+                      onClick={() => openSet(g.id!)}
+                      className="shrink-0 text-xs text-muted-foreground hover:text-foreground hover:underline"
+                    >
+                      Open set
+                    </button>
+                  )}
+                </div>
+                {isOpen(g.key) && (
+                  <ul className="mb-2 ml-4 space-y-1">
+                    {g.items.map((i) => row(i))}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
+        ) : (
+          <ul className="space-y-1">
+            {wanted
+              .slice(shown * PAGE_SIZE, (shown + 1) * PAGE_SIZE)
+              .map((i) => row(i))}
+          </ul>
+        )}
 
         {idGroups.size > 0 && (
           <section className="mt-6">
