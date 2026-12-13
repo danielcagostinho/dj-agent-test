@@ -1,7 +1,7 @@
 import { Check, Download, ExternalLink, Eye, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ShareBanner } from "@/components/Soulseek";
+import { ShareBanner } from "@/features/soulseek/Soulseek";
 import { Button } from "@/components/ui/button";
 import { type SoulseekResult, openSoulseek, soulseekApi } from "@/lib/api";
 import { useEscape } from "@/lib/useEscape";

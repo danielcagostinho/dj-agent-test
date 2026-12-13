@@ -2,7 +2,7 @@ import { Check, Loader2, Send } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { canReport, emailReport, sendReport } from "@/lib/feedback";
+import { canReport, emailReport, sendReport } from "@/features/feedback/feedback";
 
 function minutes(seconds: number): string {
   if (seconds < 90) return "a couple of minutes";

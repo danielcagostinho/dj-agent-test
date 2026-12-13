@@ -1,12 +1,12 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ArrivalToast } from "@/components/ArrivalToast";
-import { PlayerProvider } from "@/components/PlayerProvider";
-import { SetPlayerProvider } from "@/components/SetPlayer";
-import { Sidebar, type ViewId } from "@/components/Sidebar";
-import { TracklistsPanel } from "@/components/TracklistsPanel";
-import { SETS_CHANGED } from "@/components/SetPlayer";
-import { SoulseekFoundToast, SoulseekView } from "@/components/Soulseek";
-import { useSoulseekFinds } from "@/lib/useSoulseekFinds";
+import { ArrivalToast } from "@/features/wishlist/ArrivalToast";
+import { PlayerProvider } from "@/features/player/PlayerProvider";
+import { SetPlayerProvider } from "@/features/sets/SetPlayer";
+import { Sidebar, type ViewId } from "@/app/Sidebar";
+import { TracklistsPanel } from "@/features/tracklists/TracklistsPanel";
+import { SETS_CHANGED } from "@/features/sets/SetPlayer";
+import { SoulseekFoundToast, SoulseekView } from "@/features/soulseek/Soulseek";
+import { useSoulseekFinds } from "@/features/soulseek/useSoulseekFinds";
 import {
   OPEN_1001,
   OPEN_SOULSEEK,
@@ -14,19 +14,19 @@ import {
   api,
   setsApi,
 } from "@/lib/api";
-import { OPEN_SET } from "@/lib/openSet";
-import { useWishlistArrivals } from "@/lib/useWishlistArrivals";
-import { LibraryView } from "@/views/Library";
+import { OPEN_SET } from "@/features/sets/openSet";
+import { useWishlistArrivals } from "@/features/wishlist/useWishlistArrivals";
+import { LibraryView } from "@/features/library/Library";
 import {
   ONBOARDING_STEPS,
   OnboardingView,
   type StepId,
-} from "@/views/Onboarding";
-import { SetsView } from "@/views/Sets";
-import { SettingsView } from "@/views/Settings";
-import { SpotifyView } from "@/views/Spotify";
-import { WishlistView } from "@/views/Wishlist";
-import { StagingView } from "@/views/Staging";
+} from "@/features/settings/Onboarding";
+import { SetsView } from "@/features/sets/Sets";
+import { SettingsView } from "@/features/settings/Settings";
+import { SpotifyView } from "@/features/search/Search";
+import { WishlistView } from "@/features/wishlist/Wishlist";
+import { StagingView } from "@/features/staging/Staging";
 
 const VIEWS: ViewId[] = [
   "spotify",

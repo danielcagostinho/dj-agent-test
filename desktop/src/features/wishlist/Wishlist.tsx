@@ -1,9 +1,9 @@
-import { useSetPlayer } from "@/components/SetPlayer";
+import { useSetPlayer } from "@/features/sets/SetPlayer";
 import { clock } from "@/lib/clock";
-import { openSet } from "@/lib/openSet";
+import { openSet } from "@/features/sets/openSet";
 import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
-import { SoulseekSearch } from "@/components/SoulseekSearch";
-import { WishlistLookup } from "@/components/WishlistLookup";
+import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
+import { WishlistLookup } from "@/features/wishlist/WishlistLookup";
 import { useFeatures } from "@/lib/useFeatures";
 import {
   Check,
@@ -21,8 +21,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { usePlayer } from "@/components/PlayerProvider";
-import { TracklistImport } from "@/components/TracklistImport";
+import { usePlayer } from "@/features/player/PlayerProvider";
+import { TracklistImport } from "@/features/wishlist/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { SearchInput } from "@/components/ui/search-input";
@@ -41,7 +41,7 @@ import {
 } from "@/lib/api";
 import { useEscape } from "@/lib/useEscape";
 import { useFolderChanges } from "@/lib/useFolderChanges";
-import { useWishlist } from "@/lib/useWishlist";
+import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
 
 function addedOn(ts: number): string {

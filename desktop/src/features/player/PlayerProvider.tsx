@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AudioPlayer, type PlayerHandle } from "@/components/AudioPlayer";
+import { AudioPlayer, type PlayerHandle } from "@/features/player/AudioPlayer";
 import { api, type LibraryRow } from "@/lib/api";
 
 interface PlayerApi {

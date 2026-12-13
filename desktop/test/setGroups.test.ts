@@ -8,7 +8,7 @@ import {
   inProgress,
   sortSets,
   yearOf,
-} from "../src/lib/setGroups.ts";
+} from "../src/features/sets/setGroups.ts";
 
 const T2026 = Date.UTC(2026, 5, 1) / 1000;
 const mk = (title: string, extra: Record<string, unknown> = {}) => ({

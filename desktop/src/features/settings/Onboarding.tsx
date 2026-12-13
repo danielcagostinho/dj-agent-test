@@ -12,11 +12,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { ReportProblem } from "@/components/ReportProblem";
+import { ReportProblem } from "@/features/feedback/ReportProblem";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { useSpotify } from "@/lib/useSpotify";
+import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 
 /** Every onboarding step, in order. A step's id is recorded once the user gets

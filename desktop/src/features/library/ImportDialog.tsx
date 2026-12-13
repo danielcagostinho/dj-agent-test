@@ -9,8 +9,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { usePlayer } from "@/components/PlayerProvider";
-import { QualityBadge } from "@/components/Quality";
+import { usePlayer } from "@/features/player/PlayerProvider";
+import { QualityBadge } from "@/features/library/Quality";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";

@@ -20,12 +20,12 @@ import {
   MetadataScanButtons,
   MetadataScanStatus,
   useMetadata,
-} from "@/components/Metadata";
-import { usePlayer } from "@/components/PlayerProvider";
-import { Duplicates } from "@/components/Duplicates";
-import { ImportDialog } from "@/components/ImportDialog";
-import { TrackDetails } from "@/components/TrackDetails";
-import { QualityBadge, QualityDialog, useQuality } from "@/components/Quality";
+} from "@/features/library/Metadata";
+import { usePlayer } from "@/features/player/PlayerProvider";
+import { Duplicates } from "@/features/library/Duplicates";
+import { ImportDialog } from "@/features/library/ImportDialog";
+import { TrackDetails } from "@/features/library/TrackDetails";
+import { QualityBadge, QualityDialog, useQuality } from "@/features/library/Quality";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
@@ -37,8 +37,8 @@ import {
   libraryApi,
 } from "@/lib/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
-import { CamelotKey, camelotOrder } from "@/components/CamelotKey";
-import { useSpotify } from "@/lib/useSpotify";
+import { CamelotKey, camelotOrder } from "@/features/library/CamelotKey";
+import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 
 type SortKey =

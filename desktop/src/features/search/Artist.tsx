@@ -1,7 +1,7 @@
 import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
 import { ArrowLeft, Disc3, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Cover, TrackRow, WishButton } from "@/components/SpotifyParts";
+import { Cover, TrackRow, WishButton } from "@/features/search/SpotifyParts";
 import { Button } from "@/components/ui/button";
 import {
   type ArtistRef,
@@ -11,7 +11,7 @@ import {
   spotify,
   spotifyLimitText,
 } from "@/lib/api";
-import { useWishlist } from "@/lib/useWishlist";
+import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
 
 // Pages are cached for the session: a prolific artist's releases take several

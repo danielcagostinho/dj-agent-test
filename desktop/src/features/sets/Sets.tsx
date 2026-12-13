@@ -1,4 +1,4 @@
-import { setSearchQuery } from "@/lib/setQuery";
+import { setSearchQuery } from "@/features/sets/setQuery";
 import { useFeatures } from "@/lib/useFeatures";
 import {
   ClipboardPaste,
@@ -25,11 +25,11 @@ import {
   SETS_CHANGED,
   SetPlayerSlot,
   useSetPlayer,
-} from "@/components/SetPlayer";
+} from "@/features/sets/SetPlayer";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
-import { SoulseekSearch } from "@/components/SoulseekSearch";
-import { TracklistImport } from "@/components/TracklistImport";
-import { ForYouView } from "@/views/ForYou";
+import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
+import { TracklistImport } from "@/features/wishlist/TracklistImport";
+import { ForYouView } from "@/features/sets/ForYou";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { Input } from "@/components/ui/input";
@@ -42,14 +42,14 @@ import {
   type CrateView,
   FAVOURITES,
   ListOptions,
-} from "@/components/SetCrates";
+} from "@/features/sets/SetCrates";
 import {
   type GroupBy,
   type SortBy,
   groupSets,
   inProgress,
   sortSets,
-} from "@/lib/setGroups";
+} from "@/features/sets/setGroups";
 import {
   type Crate,
   type SavedSet,
@@ -60,9 +60,9 @@ import {
   readClipboard,
   setsApi,
 } from "@/lib/api";
-import { OPEN_SET, takePendingSet } from "@/lib/openSet";
+import { OPEN_SET, takePendingSet } from "@/features/sets/openSet";
 import { useFolderChanges } from "@/lib/useFolderChanges";
-import { useSpotify } from "@/lib/useSpotify";
+import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 
 const PLATFORM = { youtube: "YouTube", soundcloud: "SoundCloud" } as const;

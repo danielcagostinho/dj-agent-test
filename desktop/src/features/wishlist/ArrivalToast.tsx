@@ -1,7 +1,7 @@
 import { Heart, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { usePlayer } from "@/components/PlayerProvider";
-import { useSetPlayer } from "@/components/SetPlayer";
+import { usePlayer } from "@/features/player/PlayerProvider";
+import { useSetPlayer } from "@/features/sets/SetPlayer";
 import type { WishItem } from "@/lib/api";
 import { cn } from "@/lib/utils";
 

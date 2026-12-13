@@ -1,12 +1,12 @@
 import { useFeatures } from "@/lib/useFeatures";
-import { ExperimentalSettings } from "@/components/Soulseek";
+import { ExperimentalSettings } from "@/features/soulseek/Soulseek";
 import { ArrowRight, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ReportProblem } from "@/components/ReportProblem";
+import { ReportProblem } from "@/features/feedback/ReportProblem";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { useSpotify } from "@/lib/useSpotify";
+import { useSpotify } from "@/features/spotify/useSpotify";
 
 function PathRow({
   label,

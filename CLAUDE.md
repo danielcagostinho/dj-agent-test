@@ -29,6 +29,12 @@ See README.md for the layout and commands.
   Trash after an inline confirmation, via the main process (`trashInside`),
   which checks it's inside the saved folder. `tests/test_api.py` pins every
   non-GET route; all others write the app's own files.
+- **Frontend layout** (`desktop/src`): by feature. `app/` is the shell (App,
+  Sidebar); `features/<name>/` holds one feature's pages, components, hooks and
+  helpers (library, staging, wishlist, sets, soulseek, search, spotify,
+  tracklists, settings, player, feedback); `components/` is only what several
+  features share (`ui/` primitives, icons); `lib/` is shared helpers and the API
+  client. New code goes in its feature's folder.
 - **Local history** (`dj_agent/history.py`): append-only `history.jsonl` of track
   added/removed/played events, by identity (never file paths). **Opt-in**
   (`Config.history_enabled`, default off; set in onboarding or Settings): nothing is
@@ -91,7 +97,7 @@ and the build ships a CSP.
 Settings live in `~/.dj-agent-test-app/config.json`, outside the app, so they
 survive upgrades. `onboarding_completed` records the step ids a user has got past;
 on launch the app shows only the steps not in it (`ONBOARDING_STEPS` in
-`desktop/src/views/Onboarding.tsx`). To add a step, give it a new id and add it
+`desktop/src/features/settings/Onboarding.tsx`). To add a step, give it a new id and add it
 there: existing users will see just that step. Never rename or reuse an id. Configs
 from before this was tracked count `welcome`/`library`/`staging` as done.
 
@@ -138,7 +144,7 @@ YouTube search (`/api/sets/search` → Worker `/yt/search`) costs 100 of YouTube
 10,000 units a day: cached a day at the edge and on disk, 5/min per IP.
 
 Organising: the list groups by event, artist or year read from the title
-(`desktop/src/lib/setGroups.ts`, tested on real titles) and sorts by added,
+(`desktop/src/features/sets/setGroups.ts`, tested on real titles) and sorts by added,
 played (`played_at`, saved with the position) or title; choices kept in
 localStorage. "Continue listening" is sets a minute or more in (the player resets
 a finished set to 0). Crates are the user's own collections (`sets.json`

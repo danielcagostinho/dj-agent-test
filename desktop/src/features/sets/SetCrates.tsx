@@ -3,7 +3,7 @@
 import { Check, FolderPlus, Pencil, Plus, Star, Trash2, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { Crate, SavedSet } from "@/lib/api";
-import type { GroupBy, SortBy } from "@/lib/setGroups";
+import type { GroupBy, SortBy } from "@/features/sets/setGroups";
 import { cn } from "@/lib/utils";
 
 /** "all", "favourites", or a crate's id. */

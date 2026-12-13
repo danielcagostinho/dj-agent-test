@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { setSearchQuery } from "../src/lib/setQuery.ts";
+import { setSearchQuery } from "../src/features/sets/setQuery.ts";
 
 test("the event after a bar is kept", () => {
   assert.equal(setSearchQuery("ILLENIUM WE1 | Tomorrowland 2026"), "ILLENIUM Tomorrowland 2026");

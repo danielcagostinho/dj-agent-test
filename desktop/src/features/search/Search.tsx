@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ReportProblem } from "@/components/ReportProblem";
+import { ReportProblem } from "@/features/feedback/ReportProblem";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,10 +27,10 @@ import {
   spotify,
   spotifyLimitText,
 } from "@/lib/api";
-import { Cover, TrackRow, WishButton } from "@/components/SpotifyParts";
-import { AlbumPage, ArtistPage, prefetchArtist } from "@/views/SpotifyArtist";
-import { useSpotify } from "@/lib/useSpotify";
-import { useWishlist } from "@/lib/useWishlist";
+import { Cover, TrackRow, WishButton } from "@/features/search/SpotifyParts";
+import { AlbumPage, ArtistPage, prefetchArtist } from "@/features/search/Artist";
+import { useSpotify } from "@/features/spotify/useSpotify";
+import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
 
 // ---- cache + prefetch --------------------------------------------------------

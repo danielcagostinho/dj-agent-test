@@ -12,13 +12,13 @@ import {
 import { useEffect, useState } from "react";
 import { ArrivedNote, NewTag, useArrived } from "@/components/ArrivedNote";
 import { FolderNotSet } from "@/components/FolderNotSet";
-import { usePlayer } from "@/components/PlayerProvider";
-import { QualityBadge, QualityDialog, useQuality } from "@/components/Quality";
+import { usePlayer } from "@/features/player/PlayerProvider";
+import { QualityBadge, QualityDialog, useQuality } from "@/features/library/Quality";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { type LibraryRow, type StagingRow, api, stagingApi } from "@/lib/api";
-import { StagingEditor, type StagingForm } from "@/components/StagingEditor";
+import { StagingEditor, type StagingForm } from "@/features/staging/StagingEditor";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { cn } from "@/lib/utils";
 

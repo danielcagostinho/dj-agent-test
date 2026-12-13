@@ -3,7 +3,7 @@ import { Disc3, ListMusic, Pause, Play, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { PlatformIcon } from "@/components/PlatformIcon";
-import { QualityBadge } from "@/components/Quality";
+import { QualityBadge } from "@/features/library/Quality";
 import { clock } from "@/lib/clock";
 import {
   type LibraryRow,
@@ -13,7 +13,7 @@ import {
   api,
   trackApi,
 } from "@/lib/api";
-import { openSet } from "@/lib/openSet";
+import { openSet } from "@/features/sets/openSet";
 
 /** A library track's details: what it is, its quality, and the saved sets
  *  it was played in. */
