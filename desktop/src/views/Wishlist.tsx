@@ -372,14 +372,7 @@ export function WishlistView({
           Remix · original found
         </span>
       )}
-      {i.kind === "manual" ? (
-        <span
-          title="Not found online: kept as written, and still matched when the file turns up"
-          className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-        >
-          Added as written
-        </span>
-      ) : (
+      {i.kind === "manual" ? null : (
         <button
           onClick={() => openInSpotify(i.original_uri ?? i.uri, i.url)}
           title={

@@ -47,7 +47,7 @@ export function WishlistLookup({ onDone }: { onDone: () => void }) {
         <Button
           variant="outline"
           size="sm"
-          title={`Look up the ${state.waiting} tracks added as written on Deezer: their covers and links`}
+          title={`Look for the ${state.waiting} tracks not found yet on Deezer, for their covers and links`}
           onClick={() =>
             void wishlistApi.lookup().then(setState, () => undefined)
           }

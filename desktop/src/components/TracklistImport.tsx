@@ -562,11 +562,11 @@ function TracklistRow({
               ? "Couldn’t check Spotify"
               : row.local?.owned
                 ? "Already in your library"
-                : "Couldn’t check Deezer: added as written"
+                : "Couldn’t check Deezer"
           : !m
             ? forPlaylist
               ? "Not found on Spotify"
-              : "Not found on Deezer: added as written"
+              : "Not found on Deezer"
             : result?.wished
               ? "Already on your wishlist"
               : result?.owned
