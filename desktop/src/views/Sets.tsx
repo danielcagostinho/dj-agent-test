@@ -33,6 +33,22 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import {
+  ALL,
+  CrateBar,
+  CratePicker,
+  type CrateView,
+  FAVOURITES,
+  ListOptions,
+} from "@/components/SetCrates";
+import {
+  type GroupBy,
+  type SortBy,
+  groupSets,
+  inProgress,
+  sortSets,
+} from "@/lib/setGroups";
+import {
+  type Crate,
   type SavedSet,
   type YouTubeResult,
   isTracklistsUrl,
@@ -123,10 +139,15 @@ function SetDetail({
   onChanged,
   onRemoved,
   onSave,
+  crates,
+  onCreateCrate,
 }: {
   set: SavedSet;
   onChanged: (s: SavedSet) => void;
   onRemoved: () => void;
+  /** The user's crates, to file this set into (saved sets only). */
+  crates?: Crate[];
+  onCreateCrate?: (name: string) => Promise<Crate | null>;
   /** Given for a set shown without saving it (a For you suggestion): its
    *  page offers Save, and leaves out what needs a saved set. */
   onSave?: () => void;
@@ -286,6 +307,19 @@ function SetDetail({
             >
               <Minimize2 className="h-4 w-4" /> Minimize
             </Button>
+          )}
+          {!preview && crates && onCreateCrate && (
+            <CratePicker
+              set={set}
+              crates={crates}
+              onCreate={onCreateCrate}
+              onSet={(ids) =>
+                void setsApi
+                  .setCrates(set.id, ids)
+                  .then(onChanged)
+                  .catch(() => {})
+              }
+            />
           )}
           <a
             href={set.url}
@@ -644,11 +678,15 @@ export function SetsView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sets]);
 
+  const [crates, setCrates] = useState<Crate[]>([]);
   useEffect(() => {
     const reload = () =>
       void setsApi
-        .all()
-        .then(setSets)
+        .withCrates()
+        .then((r) => {
+          setSets(r.sets);
+          setCrates(r.crates);
+        })
         .catch(() => {});
     window.addEventListener(SETS_CHANGED, reload);
     return () => window.removeEventListener(SETS_CHANGED, reload);
@@ -656,13 +694,62 @@ export function SetsView() {
 
   useEffect(() => {
     setsApi
-      .all()
-      .then((all) => {
+      .withCrates()
+      .then(({ sets: all, crates }) => {
         setSets(all);
+        setCrates(crates);
         setSelected((cur) => cur ?? player.current?.id ?? all[0]?.id ?? null);
       })
       .catch((e) => setError(String(e)));
   }, []);
+
+  // How the list is organised: which crate, grouped and sorted how (kept).
+  const [view, setView] = useState<CrateView>(ALL);
+  const [groupBy, setGroupBy] = useState<GroupBy>(
+    () => (localStorage.getItem("sets.groupBy") as GroupBy) || "none",
+  );
+  const [sortBy, setSortBy] = useState<SortBy>(
+    () => (localStorage.getItem("sets.sortBy") as SortBy) || "added",
+  );
+  useEffect(() => localStorage.setItem("sets.groupBy", groupBy), [groupBy]);
+  useEffect(() => localStorage.setItem("sets.sortBy", sortBy), [sortBy]);
+
+  async function createCrate(name: string): Promise<Crate | null> {
+    try {
+      const crate = await setsApi.addCrate(name);
+      setCrates((cur) =>
+        cur.some((c) => c.id === crate.id) ? cur : [...cur, crate],
+      );
+      return crate;
+    } catch (e) {
+      setError(String(e));
+      return null;
+    }
+  }
+  async function renameCrate(id: string, name: string) {
+    try {
+      const crate = await setsApi.renameCrate(id, name);
+      setCrates((cur) => cur.map((c) => (c.id === id ? crate : c)));
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  async function removeCrate(id: string) {
+    try {
+      await setsApi.removeCrate(id);
+      setCrates((cur) => cur.filter((c) => c.id !== id));
+      setSets(
+        (cur) =>
+          cur?.map((s) => ({
+            ...s,
+            crates: (s.crates ?? []).filter((c) => c !== id),
+          })) ?? null,
+      );
+      setView(ALL);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
 
   const [results, setResults] = useState<YouTubeResult[] | null>(null);
   // A For you suggestion opened without saving it.
@@ -780,8 +867,34 @@ export function SetsView() {
           .includes(w),
       ),
   );
-  const favorites = matching?.filter((s) => s.favorite) ?? [];
-  const others = matching?.filter((s) => !s.favorite) ?? [];
+  const inView = (matching ?? []).filter((s) =>
+    view === ALL
+      ? true
+      : view === FAVOURITES
+        ? s.favorite
+        : s.crates?.includes(view),
+  );
+  const sorted = sortSets(inView, sortBy);
+  // Favourites keep their own section at the top of the plain list.
+  const plain = groupBy === "none" && view === ALL;
+  const favorites = plain ? sorted.filter((s) => s.favorite) : [];
+  const groups = groupSets(
+    plain ? sorted.filter((s) => !s.favorite) : sorted,
+    groupBy,
+  );
+  // Sets partway through, most recently played first (the full list only).
+  const resume =
+    view === ALL && !words.length
+      ? sortSets((sets ?? []).filter(inProgress), "played").slice(0, 3)
+      : [];
+  const heading = (text: string, count?: number) => (
+    <div className="flex items-baseline gap-1.5 px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+      {text}
+      {count !== undefined && (
+        <span className="font-normal normal-case tracking-normal">{count}</span>
+      )}
+    </div>
+  );
 
   const setRow = (s: SavedSet) => (
     <li key={s.id} className="group relative">
@@ -813,6 +926,7 @@ export function SetsView() {
           <div className="truncate text-xs text-muted-foreground">
             {s.author ?? PLATFORM[s.platform]}
             {s.tracklist ? ` · ${s.tracklist.length} tracks` : ""}
+            {inProgress(s) ? ` · ${clock(s.position ?? 0)} in` : ""}
           </div>
         </div>
       </button>
@@ -1011,17 +1125,40 @@ export function SetsView() {
             </span>
           </button>
           {!!sets?.length && (
-            <SearchInput
-              value={setFilter}
-              onChange={setSetFilter}
-              placeholder="Filter sets or artists"
-              size="sm"
-              className="mb-2"
-            />
+            <>
+              <SearchInput
+                value={setFilter}
+                onChange={setSetFilter}
+                placeholder="Filter sets or artists"
+                size="sm"
+                className="mb-2"
+              />
+              <CrateBar
+                crates={crates}
+                sets={sets}
+                view={view}
+                onView={setView}
+                onCreate={(name) =>
+                  void createCrate(name).then((c) => c && setView(c.id))
+                }
+                onRename={(id, name) => void renameCrate(id, name)}
+                onRemove={(id) => void removeCrate(id)}
+              />
+              <ListOptions
+                group={groupBy}
+                sort={sortBy}
+                onGroup={setGroupBy}
+                onSort={setSortBy}
+              />
+            </>
           )}
-          {words.length > 0 && matching?.length === 0 && (
+          {!!sets?.length && inView.length === 0 && (
             <p className="px-2 py-3 text-xs text-muted-foreground">
-              No saved sets match.
+              {words.length
+                ? "No saved sets match."
+                : view === FAVOURITES
+                  ? "No favourites yet: star a set to keep it here."
+                  : "No sets in this crate yet. Open a set and use its Crate button to add it."}
             </p>
           )}
           {sets === null && !error && <ListSkeleton rows={5} />}
@@ -1031,20 +1168,29 @@ export function SetsView() {
               Paste a link to a set on YouTube or SoundCloud to keep it here.
             </div>
           )}
-          {favorites.length > 0 && (
+          {resume.length > 0 && (
             <>
-              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-                Favourites
-              </div>
-              <ul className="mb-3 space-y-1">{favorites.map(setRow)}</ul>
-              {others.length > 0 && (
-                <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-                  All sets
-                </div>
-              )}
+              {heading("Continue listening")}
+              <ul className="mb-3 space-y-1">{resume.map(setRow)}</ul>
             </>
           )}
-          <ul className="space-y-1">{others.map(setRow)}</ul>
+          {favorites.length > 0 && (
+            <>
+              {heading("Favourites")}
+              <ul className="mb-3 space-y-1">{favorites.map(setRow)}</ul>
+            </>
+          )}
+          {groups.map((g) =>
+            g.sets.length === 0 ? null : (
+              <div key={g.key} className="mb-3">
+                {g.label
+                  ? heading(g.label, g.sets.length)
+                  : (favorites.length > 0 || resume.length > 0) &&
+                    heading("All sets")}
+                <ul className="space-y-1">{g.sets.map(setRow)}</ul>
+              </div>
+            ),
+          )}
         </aside>
         <section className="flex min-w-0 flex-1 flex-col">
           {selected === PREVIEW && previewSet ? (
@@ -1086,6 +1232,8 @@ export function SetsView() {
                 )
               }
               onRemoved={() => void remove(current.id)}
+              crates={crates}
+              onCreateCrate={createCrate}
             />
           ) : (
             sets &&

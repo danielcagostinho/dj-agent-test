@@ -176,19 +176,26 @@ class SetsStore:
     def __init__(self, path: str | Path = DEFAULT_SETS_PATH):
         self._path = Path(path)
         self._lock = threading.Lock()
-        self._sets = self._load()
+        self._sets, self._crates = self._load()
 
-    def _load(self) -> list[dict]:
+    def _load(self) -> tuple[list[dict], list[dict]]:
         try:
-            sets = json.loads(self._path.read_text(encoding="utf-8"))["sets"]
-            return [s for s in sets if isinstance(s, dict) and s.get("id")]
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+            sets = [s for s in data["sets"] if isinstance(s, dict) and s.get("id")]
         except (OSError, ValueError, KeyError, TypeError):
-            return []
+            return [], []
+        crates = data.get("crates") if isinstance(data.get("crates"), list) else []
+        crates = [
+            {"id": c["id"], "name": c["name"]}
+            for c in crates
+            if isinstance(c, dict) and c.get("id") and c.get("name")
+        ]
+        return sets, crates
 
     def _save(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"sets": self._sets}), encoding="utf-8")
+        tmp.write_text(json.dumps({"sets": self._sets, "crates": self._crates}), encoding="utf-8")
         tmp.replace(self._path)
 
     def all(self) -> list[dict]:
@@ -202,6 +209,7 @@ class SetsStore:
                     s["tracklist"] = parse_tracklist(s["tracklist_text"]) or None
                 s["favorite"] = bool(s.get("favorite"))
                 s["position"] = int(s.get("position") or 0)
+                s["crates"] = list(s.get("crates") or [])
                 s["tracklist_checked"] = bool(s.get("tracklist_checked") or s.get("tracklist"))
                 out.append(s)
             return sorted(out, key=lambda s: (s["favorite"], s.get("added_at", 0)), reverse=True)
@@ -264,15 +272,83 @@ class SetsStore:
                     s["tracklist_checked"] = True
                     self._save()
 
-    def set_position(self, set_id: str, at: float) -> bool:
-        """Where the user got to in the set (whole seconds), to resume from."""
+    def set_position(
+        self,
+        set_id: str,
+        at: float,
+        *,
+        duration: float | None = None,
+        now: float | None = None,
+    ) -> bool:
+        """Where the user got to in the set (whole seconds), to resume from;
+        when (for "Recently played") and the set's length, when the player knows
+        it (for "Continue listening")."""
         with self._lock:
             s = next((x for x in self._sets if x["id"] == set_id), None)
             if not s:
                 return False
             s["position"] = max(0, int(at))
+            s["played_at"] = time.time() if now is None else now
+            if duration and duration > 0:
+                s["duration"] = int(duration)
             self._save()
             return True
+
+    # ---- Crates: the user's own collections of sets ----------------------------
+
+    def crates(self) -> list[dict]:
+        with self._lock:
+            return [dict(c) for c in self._crates]
+
+    def add_crate(self, name: str) -> dict:
+        """A new crate, or the one already called that (any case)."""
+        name = " ".join(name.split())[:60]
+        if not name:
+            raise ValueError("a crate needs a name")
+        with self._lock:
+            same = next((c for c in self._crates if c["name"].lower() == name.lower()), None)
+            if same:
+                return dict(same)
+            crate = {"id": uuid.uuid4().hex[:8], "name": name}
+            self._crates.append(crate)
+            self._save()
+            return dict(crate)
+
+    def rename_crate(self, crate_id: str, name: str) -> dict | None:
+        name = " ".join(name.split())[:60]
+        if not name:
+            raise ValueError("a crate needs a name")
+        with self._lock:
+            crate = next((c for c in self._crates if c["id"] == crate_id), None)
+            if not crate:
+                return None
+            crate["name"] = name
+            self._save()
+            return dict(crate)
+
+    def remove_crate(self, crate_id: str) -> bool:
+        """Delete a crate; its sets stay saved, just no longer in it."""
+        with self._lock:
+            kept = [c for c in self._crates if c["id"] != crate_id]
+            if len(kept) == len(self._crates):
+                return False
+            self._crates = kept
+            for s in self._sets:
+                if crate_id in (s.get("crates") or []):
+                    s["crates"] = [c for c in s["crates"] if c != crate_id]
+            self._save()
+            return True
+
+    def set_crates(self, set_id: str, crate_ids: list[str]) -> dict | None:
+        """Which crates a set is in (unknown ids are dropped)."""
+        with self._lock:
+            s = next((x for x in self._sets if x["id"] == set_id), None)
+            if not s:
+                return None
+            known = {c["id"] for c in self._crates}
+            s["crates"] = list(dict.fromkeys(c for c in crate_ids if c in known))
+            self._save()
+        return next(x for x in self.all() if x["id"] == set_id)
 
     def remove(self, set_id: str) -> bool:
         with self._lock:

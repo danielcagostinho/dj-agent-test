@@ -258,6 +258,78 @@ def test_the_api_saves_a_position(monkeypatch, tmp_path):
     assert client.put("/api/sets/nope/position", json={"at": 1}).status_code == 404
 
 
+def _two_sets(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    a, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "A"}, now=T0)
+    b, _ = store.add(parse_set_url("https://soundcloud.com/x/b"), {"title": "B"}, now=T0 + 1)
+    return store, a["id"], b["id"]
+
+
+def test_a_position_remembers_when_it_was_played_and_how_long_the_set_is(tmp_path):
+    store, a, _ = _two_sets(tmp_path)
+
+    store.set_position(a, 600, duration=3600.4, now=T0 + 50)
+
+    got = next(s for s in SetsStore(tmp_path / "sets.json").all() if s["id"] == a)
+    assert (got["position"], got["duration"], got["played_at"]) == (600, 3600, T0 + 50)
+
+
+def test_crates_are_made_renamed_filled_and_removed(tmp_path):
+    store, a, b = _two_sets(tmp_path)
+
+    peak = store.add_crate("Peak time")
+    warm = store.add_crate("  Warm-up ")
+    assert store.add_crate("peak TIME")["id"] == peak["id"]  # same name: same crate
+    assert [c["name"] for c in store.crates()] == ["Peak time", "Warm-up"]
+
+    assert store.set_crates(a, [peak["id"], warm["id"], "nope"])["crates"] == [
+        peak["id"],
+        warm["id"],
+    ]
+    store.set_crates(b, [peak["id"]])
+    reloaded = SetsStore(tmp_path / "sets.json")
+    assert {s["id"]: s["crates"] for s in reloaded.all()} == {
+        a: [peak["id"], warm["id"]],
+        b: [peak["id"]],
+    }
+
+    assert store.rename_crate(warm["id"], "Opening")["name"] == "Opening"
+    assert store.remove_crate(peak["id"]) is True
+    assert [c["name"] for c in store.crates()] == ["Opening"]
+    assert {s["id"]: s["crates"] for s in store.all()} == {a: [warm["id"]], b: []}
+    assert store.remove_crate(peak["id"]) is False
+    assert store.set_crates("nope", []) is None
+
+
+def test_a_blank_crate_name_is_refused(tmp_path):
+    store, _, _ = _two_sets(tmp_path)
+    with pytest.raises(ValueError):
+        store.add_crate("   ")
+
+
+def test_the_api_files_sets_into_crates(monkeypatch, tmp_path):
+    store, a, _ = _two_sets(tmp_path)
+    monkeypatch.setattr(server, "sets", store)
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    crate = client.post("/api/sets/crates", json={"name": "Peak time"}).json()["crate"]
+    assert client.post("/api/sets/crates", json={"name": " "}).status_code == 400
+    put = client.put(f"/api/sets/{a}/crates", json={"crates": [crate["id"]]})
+    assert put.json()["set"]["crates"] == [crate["id"]]
+    renamed = client.put(f"/api/sets/crates/{crate['id']}", json={"name": "Peak"})
+    assert renamed.json()["crate"]["name"] == "Peak"
+
+    body = client.get("/api/sets").json()
+    assert body["crates"] == [{"id": crate["id"], "name": "Peak"}]
+
+    assert client.delete(f"/api/sets/crates/{crate['id']}").status_code == 204
+    assert client.delete(f"/api/sets/crates/{crate['id']}").status_code == 404
+    assert client.put("/api/sets/nope/crates", json={"crates": []}).status_code == 404
+    client.put(f"/api/sets/{a}/position", json={"at": 90, "duration": 3000})
+    got = next(s for s in client.get("/api/sets").json()["sets"] if s["id"] == a)
+    assert (got["position"], got["duration"], got["crates"]) == (90, 3000, [])
+
+
 SC_DESCRIPTION = """By far my favourite set.
 
 FOLLOW TINY TEAZE:

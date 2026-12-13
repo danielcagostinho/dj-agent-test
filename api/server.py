@@ -1474,7 +1474,50 @@ sets = SetsStore()
 
 @api.get("/api/sets")
 def sets_all() -> dict:
-    return {"sets": sets.all()}
+    return {"sets": sets.all(), "crates": sets.crates()}
+
+
+class CrateIn(BaseModel):
+    name: str
+
+
+@api.post("/api/sets/crates")
+def sets_add_crate(req: CrateIn) -> dict:
+    try:
+        return {"crate": sets.add_crate(req.name)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@api.put("/api/sets/crates/{crate_id}")
+def sets_rename_crate(crate_id: str, req: CrateIn) -> dict:
+    try:
+        crate = sets.rename_crate(crate_id, req.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not crate:
+        raise HTTPException(status_code=404, detail="no such crate")
+    return {"crate": crate}
+
+
+@api.delete("/api/sets/crates/{crate_id}")
+def sets_remove_crate(crate_id: str) -> Response:
+    """Deletes the crate only; its sets stay saved."""
+    if not sets.remove_crate(crate_id):
+        raise HTTPException(status_code=404, detail="no such crate")
+    return Response(status_code=204)
+
+
+class SetCratesIn(BaseModel):
+    crates: list[str]
+
+
+@api.put("/api/sets/{set_id}/crates")
+def sets_set_crates(set_id: str, req: SetCratesIn) -> dict:
+    s = sets.set_crates(set_id, req.crates)
+    if not s:
+        raise HTTPException(status_code=404, detail="no such set")
+    return {"set": s}
 
 
 # ---- For you: sets by the user's artists -----------------------------------------
@@ -1815,12 +1858,13 @@ def sets_favorite(set_id: str, req: FavoriteIn) -> dict:
 
 class PositionIn(BaseModel):
     at: float
+    duration: float | None = None  # the set's length, when the player knows it
 
 
 @api.put("/api/sets/{set_id}/position")
 def sets_position(set_id: str, req: PositionIn) -> Response:
     """Remember where the user got to, so the set resumes there."""
-    if not sets.set_position(set_id, req.at):
+    if not sets.set_position(set_id, req.at, duration=req.duration):
         raise HTTPException(status_code=404, detail="no such set")
     return Response(status_code=204)
 

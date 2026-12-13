@@ -313,7 +313,7 @@ export function SetPlayerProvider({
     if (!id || time < 1 || isPreview(id)) return; // previews aren't saved
     const at = duration && time > duration - 30 ? 0 : Math.floor(time);
     positions.current.set(id, at);
-    void setsApi.savePosition(id, at).catch(() => {});
+    void setsApi.savePosition(id, at, duration).catch(() => {});
   }, []);
   useEffect(() => {
     if (current) latest.current = { id: current.id, ...status };

@@ -721,6 +721,17 @@ export interface SavedSet {
   favorite?: boolean;
   /** Where the user got to (seconds), to resume from. */
   position?: number;
+  /** When it was last played (epoch seconds) and its length, if known. */
+  played_at?: number;
+  duration?: number;
+  /** Ids of the user's crates it's in. */
+  crates?: string[];
+}
+
+/** A collection of sets the user made ("Peak time", "Warm-up"). */
+export interface Crate {
+  id: string;
+  name: string;
 }
 
 /** A YouTube video found by searching (to save as a set). */
@@ -807,6 +818,27 @@ export const setsApi = {
     return (body as { items: YouTubeResult[] }).items;
   },
   all: () => getJSON<{ sets: SavedSet[] }>("/api/sets").then((r) => r.sets),
+  /** The sets and the user's crates. */
+  withCrates: () =>
+    getJSON<{ sets: SavedSet[]; crates: Crate[] }>("/api/sets"),
+  addCrate: (name: string) =>
+    sendJSON<{ crate: Crate }>("POST", "/api/sets/crates", { name }).then(
+      (r) => r.crate,
+    ),
+  renameCrate: (id: string, name: string) =>
+    sendJSON<{ crate: Crate }>(
+      "PUT",
+      `/api/sets/crates/${encodeURIComponent(id)}`,
+      { name },
+    ).then((r) => r.crate),
+  removeCrate: (id: string) =>
+    sendJSON<void>("DELETE", `/api/sets/crates/${encodeURIComponent(id)}`),
+  setCrates: (id: string, crates: string[]) =>
+    sendJSON<{ set: SavedSet }>(
+      "PUT",
+      `/api/sets/${encodeURIComponent(id)}/crates`,
+      { crates },
+    ).then((r) => r.set),
   /** Save a set; throws with the server's reason (not a set link, private…). */
   add: async (url: string) => {
     const res = await fetch(`${API_BASE}/api/sets`, {
@@ -827,9 +859,10 @@ export const setsApi = {
     ).then((r) => r.set),
   remove: (id: string) =>
     sendJSON<void>("DELETE", `/api/sets/${encodeURIComponent(id)}`),
-  savePosition: (id: string, at: number) =>
+  savePosition: (id: string, at: number, duration?: number) =>
     sendJSON<void>("PUT", `/api/sets/${encodeURIComponent(id)}/position`, {
       at,
+      duration: duration || null,
     }),
   favorite: (id: string, favorite: boolean) =>
     sendJSON<{ set: SavedSet }>(

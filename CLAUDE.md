@@ -137,6 +137,14 @@ oEmbed description; tracklists are re-read from their saved text on every read.
 YouTube search (`/api/sets/search` → Worker `/yt/search`) costs 100 of YouTube's
 10,000 units a day: cached a day at the edge and on disk, 5/min per IP.
 
+Organising: the list groups by event, artist or year read from the title
+(`desktop/src/lib/setGroups.ts`, tested on real titles) and sorts by added,
+played (`played_at`, saved with the position) or title; choices kept in
+localStorage. "Continue listening" is sets a minute or more in (the player resets
+a finished set to 0). Crates are the user's own collections (`sets.json`
+`crates`, a set's `crates` ids; `/api/sets/crates`, `PUT /api/sets/{id}/crates`);
+deleting a crate never deletes its sets.
+
 In the window, `SetPlayer` is one app-level `<iframe>` moved with CSS (never
 re-mounted): docked over the Sets page's slot, else in a full-width bar driven
 by the players' postMessage APIs. The CSP allows only those two players
