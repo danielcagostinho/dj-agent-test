@@ -9,6 +9,7 @@ import {
   Check,
   Download,
   Eye,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -23,6 +24,7 @@ import { useEffect, useState } from "react";
 import { usePlayer } from "@/components/PlayerProvider";
 import { TracklistImport } from "@/components/TracklistImport";
 import { Button } from "@/components/ui/button";
+import { Menu } from "@/components/ui/menu";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import {
@@ -36,6 +38,7 @@ import {
   setsApi,
   soulseekApi,
 } from "@/lib/api";
+import { useEscape } from "@/lib/useEscape";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useWishlist } from "@/lib/useWishlist";
 import { cn } from "@/lib/utils";
@@ -276,6 +279,11 @@ export function WishlistView({
     version: string;
     uri: string;
   } | null>(null);
+  // Wishes watched on Soulseek (the Watching report).
+  const watching = (w.items ?? []).filter(
+    (i) => i.soulseek?.watched && !i.got_at,
+  );
+  const [showWatching, setShowWatching] = useState(false);
   const row = (i: WishItem, done = false) => (
     <li
       key={i.uri}
@@ -343,13 +351,9 @@ export function WishlistView({
         <div>{addedOn(done && i.got_at ? i.got_at : i.added_at)}</div>
       </div>
       {!done && features.soulseek && i.kind !== "id" && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-8 w-8 shrink-0 p-0"
-          title="Search on Soulseek"
-          aria-label="Search on Soulseek"
-          onClick={() =>
+        <SoulseekMenu
+          item={i}
+          onSearch={() =>
             setSlsk({
               artist: i.artist,
               title: i.title,
@@ -357,12 +361,8 @@ export function WishlistView({
               uri: i.uri,
             })
           }
-        >
-          <Download className="h-4 w-4" />
-        </Button>
-      )}
-      {!done && features.soulseek && i.kind !== "id" && (
-        <WatchToggle item={i} onChange={() => void w.reload()} />
+          onChange={() => void w.reload()}
+        />
       )}
       {i.kind === "remix" && (
         <span
@@ -411,6 +411,17 @@ export function WishlistView({
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
+          {features.soulseek && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowWatching(true)}
+              title="What you're watching on Soulseek, and how it's going"
+            >
+              <Eye className="h-4 w-4" /> Watching
+              {watching.length > 0 && ` (${watching.length})`}
+            </Button>
+          )}
           <WishlistLookup onDone={reloadWishes} />
           <form
             onSubmit={(e) => {
@@ -654,6 +665,26 @@ export function WishlistView({
           </section>
         )}
       </div>
+      {showWatching && (
+        <WatchingReport
+          items={watching}
+          onSearch={(i) =>
+            setSlsk({
+              artist: i.artist,
+              title: i.title,
+              version: i.version ?? "",
+              uri: i.uri,
+            })
+          }
+          onStop={(i) =>
+            void soulseekApi
+              .watch(i.uri, false)
+              .catch(() => {})
+              .then(() => w.reload())
+          }
+          onClose={() => setShowWatching(false)}
+        />
+      )}
       {slsk && (
         <SoulseekSearch
           want={slsk}
@@ -668,25 +699,21 @@ export function WishlistView({
   );
 }
 
-/** Watch a wish on Soulseek (checked once a day; a find is announced), and
- *  what was found. */
-function WatchToggle({
+/** A wish's Soulseek dropdown: search and download it now, or watch it
+ *  (checked once a day; a find is announced). Shows what was found. */
+function SoulseekMenu({
   item,
+  onSearch,
   onChange,
 }: {
   item: WishItem;
+  onSearch: () => void;
   onChange: () => void;
 }) {
   const f = item.soulseek;
-  const [busy, setBusy] = useState(false);
-  async function toggle() {
-    setBusy(true);
-    try {
-      await soulseekApi.watch(item.uri, !f?.watched);
-      onChange();
-    } finally {
-      setBusy(false);
-    }
+  async function toggleWatch() {
+    await soulseekApi.watch(item.uri, !f?.watched).catch(() => {});
+    onChange();
   }
   const dl = f?.download;
   return (
@@ -704,30 +731,155 @@ function WatchToggle({
           On Soulseek{f.best ? ` · ${f.best}` : ""}
         </span>
       )}
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={busy}
-        onClick={() => void toggle()}
-        title={
-          f?.watched
-            ? "Watching on Soulseek: checked once a day. Click to stop."
-            : "Watch on Soulseek: check once a day and tell me when it's there"
+      <Menu
+        label={f?.watched ? "Soulseek (watching)" : "Soulseek"}
+        triggerClassName={cn("shrink-0", f?.watched && "text-sky-300")}
+        trigger={
+          <>
+            <Download className="h-4 w-4" />
+            {f?.watched && <Eye className="h-3 w-3" />}
+            <ChevronDown className="h-3 w-3 opacity-60" />
+          </>
         }
-        aria-label={
-          f?.watched ? "Stop watching on Soulseek" : "Watch on Soulseek"
-        }
-        aria-pressed={!!f?.watched}
-        className={cn(
-          "h-8 w-8 shrink-0 p-0",
-          f?.watched
-            ? "text-sky-300 hover:text-sky-200"
-            : "text-muted-foreground hover:text-foreground",
-        )}
-      >
-        <Eye className="h-4 w-4" />
-      </Button>
+        items={[
+          {
+            label: "Search and download",
+            icon: <Download />,
+            onSelect: onSearch,
+          },
+          {
+            label: f?.watched ? "Stop watching" : "Watch: check once a day",
+            icon: <Eye />,
+            title: f?.watched
+              ? "Stop checking Soulseek for this track"
+              : "Check Soulseek for this track once a day and tell me when it's there",
+            onSelect: () => void toggleWatch(),
+          },
+        ]}
+      />
     </>
+  );
+}
+
+/** "3h ago", "2 days ago". */
+function ago(ts: number): string {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 90) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 36 * 3600) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+
+/** Everything watched on Soulseek: found yet or not, when it was last
+ *  checked, and any download started for it. */
+function WatchingReport({
+  items,
+  onSearch,
+  onStop,
+  onClose,
+}: {
+  items: WishItem[];
+  onSearch: (i: WishItem) => void;
+  onStop: (i: WishItem) => void;
+  onClose: () => void;
+}) {
+  useEscape(onClose);
+  // Found ones first, then the longest since a check.
+  const sorted = [...items].sort(
+    (a, b) =>
+      Number(!!b.soulseek?.found_at) - Number(!!a.soulseek?.found_at) ||
+      (a.soulseek?.checked_at ?? 0) - (b.soulseek?.checked_at ?? 0),
+  );
+  const found = items.filter((i) => i.soulseek?.found_at).length;
+  return (
+    <div
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
+    >
+      <div className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-card shadow-2xl">
+        <div className="flex items-start justify-between gap-4 border-b border-border/60 p-5">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <Eye className="h-4 w-4 text-sky-300" /> Watching on Soulseek
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {items.length} {items.length === 1 ? "track" : "tracks"}, {found}{" "}
+              found so far. Each is checked once a day; you’re told when one
+              turns up.
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {items.length === 0 && (
+          <p className="p-8 text-center text-sm text-muted-foreground">
+            You’re not watching anything yet. On a wishlist track, open the
+            Soulseek menu and pick “Watch: check once a day”.
+          </p>
+        )}
+        <ul className="min-h-0 flex-1 divide-y divide-border/40 overflow-auto px-2 py-1">
+          {sorted.map((i) => {
+            const f = i.soulseek ?? {};
+            return (
+              <li key={i.uri} className="flex items-center gap-3 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm">
+                    <span className="text-muted-foreground">{i.artist}</span> –{" "}
+                    {i.title}
+                    {i.version && (
+                      <span className="text-muted-foreground"> ({i.version})</span>
+                    )}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {f.checked_at
+                      ? `Checked ${ago(f.checked_at)}`
+                      : "Waiting for its first check"}
+                  </div>
+                </div>
+                {f.download ? (
+                  <DownloadTag dl={f.download} />
+                ) : f.found_at ? (
+                  <span
+                    title={`First found ${ago(f.found_at)}`}
+                    className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+                  >
+                    {f.count
+                      ? `Found${f.best ? ` · ${f.best}` : ""} · ${f.count} ${f.count === 1 ? "file" : "files"}`
+                      : "Found before · offline at the last check"}
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    Not found yet
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onSearch(i)}
+                  title="Search Soulseek for it now"
+                >
+                  <Download className="h-3.5 w-3.5" /> Search
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onStop(i)}
+                  title="Stop watching this track"
+                  className="text-muted-foreground"
+                >
+                  Stop
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
   );
 }
 

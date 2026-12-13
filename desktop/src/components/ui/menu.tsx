@@ -16,10 +16,15 @@ export interface MenuItem {
 export function Menu({
   items,
   label = "More",
+  trigger,
+  triggerClassName,
 }: {
   /** Falsy entries are left out, so items can be listed conditionally. */
   items: (MenuItem | false | null | undefined)[];
   label?: string;
+  /** What the button shows, instead of "⋯". */
+  trigger?: ReactNode;
+  triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -46,11 +51,13 @@ export function Menu({
         title={label}
         aria-expanded={open}
         className={cn(
-          "flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+          "flex h-8 min-w-8 items-center justify-center gap-0.5 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+          trigger && "px-1.5",
           open && "bg-accent text-foreground",
+          triggerClassName,
         )}
       >
-        <MoreHorizontal className="h-4 w-4" />
+        {trigger ?? <MoreHorizontal className="h-4 w-4" />}
       </button>
       {open && (
         <div
