@@ -556,15 +556,24 @@ def test_a_sets_tracks_say_which_are_owned_or_wished_for(monkeypatch, tmp_path):
         url=None,
     )
     monkeypatch.setattr(server, "sets", store)
+    from api import soulseek_routes as sk
+    from dj_agent.soulseek_watch import FoundStore
+
+    found = FoundStore(tmp_path / "found.json")
+    wish = wl.all()[0]["uri"]
+    found.watch(wish, True)
+    monkeypatch.setattr(sk, "soulseek_found", found)
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     res = client.get(f"/api/sets/{s['id']}/status").json()
 
+    none = {"wish": None, "watched": False}
     assert res["tracks"] == [
-        {"owned": True, "wished": False},
-        {"owned": False, "wished": True},
-        {"owned": False, "wished": False},
-        {"owned": False, "wished": False},
+        {"owned": True, "wished": False, **none},
+        # The wish it matches, so a Soulseek download from the set counts for it.
+        {"owned": False, "wished": True, "wish": wish, "watched": True},
+        {"owned": False, "wished": False, **none},
+        {"owned": False, "wished": False, **none},
     ]
     assert client.get("/api/sets/nope/status").status_code == 404
     unsaved = client.post(
@@ -573,7 +582,7 @@ def test_a_sets_tracks_say_which_are_owned_or_wished_for(monkeypatch, tmp_path):
             "tracks": [{"artist": "Knock2", "title": "crank the bass", "version": "", "id": False}]
         },
     ).json()
-    assert unsaved["tracks"] == [{"owned": False, "wished": True}]
+    assert unsaved["tracks"] == [{"owned": False, "wished": True, "wish": wish, "watched": True}]
 
 
 def test_a_track_lists_the_saved_sets_it_was_played_in(monkeypatch, tmp_path):

@@ -698,6 +698,15 @@ export const wishlistApi = {
 /** A wish whose track has turned up and hasn't been reviewed yet. */
 export const awaitingReview = (i: WishItem) => !!i.arrival && !i.got_at;
 
+/** A set's track: in the library, or on the wishlist (which wish, and
+ *  whether it's watched on Soulseek). */
+export interface TrackStatus {
+  owned: boolean;
+  wished: boolean;
+  wish?: string | null;
+  watched?: boolean;
+}
+
 /** A saved YouTube / SoundCloud set (see dj_agent/sets.py). */
 export interface SavedSet {
   id: string;
@@ -774,11 +783,11 @@ export const setsApi = {
   forYou: () => getJSON<ForYou>("/api/sets/for-you"),
   /** Per track: already in the library / on the wishlist. */
   status: (id: string) =>
-    getJSON<{ tracks: { owned: boolean; wished: boolean }[] }>(
+    getJSON<{ tracks: TrackStatus[] }>(
       `/api/sets/${encodeURIComponent(id)}/status`,
     ).then((r) => r.tracks),
   tracklistStatus: (tracks: TracklistLine[]) =>
-    sendJSON<{ tracks: { owned: boolean; wished: boolean }[] }>(
+    sendJSON<{ tracks: TrackStatus[] }>(
       "POST",
       "/api/sets/tracklist-status",
       { tracks },

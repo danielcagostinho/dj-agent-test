@@ -53,6 +53,7 @@ import {
 import {
   type Crate,
   type SavedSet,
+  type TrackStatus,
   type YouTubeResult,
   isTracklistsUrl,
   open1001,
@@ -168,6 +169,9 @@ function SetDetail({
     artist: string;
     title: string;
     version: string;
+    /** The wish it is, if on the wishlist: the download counts for it. */
+    uri?: string;
+    watched?: boolean;
   } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const tracks = set.tracklist ?? [];
@@ -248,7 +252,7 @@ function SetDetail({
   // Which tracks are already in the library or on the wishlist (by name; no
   // Spotify calls). Refreshed when the library changes.
   const [status, setStatus] = useState<
-    { owned: boolean; wished: boolean }[] | null
+    TrackStatus[] | null
   >(null);
   const loadStatus = () => {
     if (!tracks.length) return setStatus(null);
@@ -591,6 +595,8 @@ function SetDetail({
                           artist: t.artist,
                           title: t.title,
                           version: t.version ?? "",
+                          uri: st?.wish ?? undefined,
+                          watched: !!st?.watched,
                         });
                       }}
                       title="Find and download this track on Soulseek"
@@ -636,7 +642,17 @@ function SetDetail({
           }}
         />
       )}
-      {slsk && <SoulseekSearch want={slsk} onClose={() => setSlsk(null)} />}
+      {slsk && (
+        <SoulseekSearch
+          want={slsk}
+          watched={slsk.watched}
+          onWatchChange={loadStatus}
+          onClose={() => {
+            setSlsk(null);
+            loadStatus();
+          }}
+        />
+      )}
       {makingPlaylist && set.tracklist_text && (
         <TracklistImport
           initial={{ text: set.tracklist_text, name: set.title }}

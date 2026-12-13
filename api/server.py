@@ -1716,7 +1716,12 @@ def _tracks_status(lines: list[dict]) -> list[dict]:
     library = _library_index()
     wished = LibraryIndex(
         [
-            {"artist": i.get("artist") or "", "title": i.get("title"), "version": i.get("version")}
+            {
+                "artist": i.get("artist") or "",
+                "title": i.get("title"),
+                "version": i.get("version"),
+                "uri": i["uri"],
+            }
             for i in wishlist.all()
             if i.get("kind") != "id" and not i.get("got_at")
         ]
@@ -1730,10 +1735,14 @@ def _tracks_status(lines: list[dict]) -> list[dict]:
             "version": t.get("version") or "",
         }
         known = not t.get("id")
+        # The wish it is, so a Soulseek download from the set counts for it.
+        wish = (wished.find(track) or [{}])[0].get("uri") if known else None
         out.append(
             {
                 "owned": known and bool(library and library.owns(track)),
-                "wished": known and wished.owns(track),
+                "wished": bool(wish),
+                "wish": wish,
+                "watched": bool(wish) and sk.soulseek_found.watched(wish),
             }
         )
     return out
