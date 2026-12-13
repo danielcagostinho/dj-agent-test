@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
   RefreshCw,
+  Download,
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
@@ -26,6 +27,7 @@ import {
   useSetPlayer,
 } from "@/components/SetPlayer";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
+import { SoulseekSearch } from "@/components/SoulseekSearch";
 import { TracklistImport } from "@/components/TracklistImport";
 import { ForYouView } from "@/views/ForYou";
 import { Button } from "@/components/ui/button";
@@ -161,6 +163,12 @@ function SetDetail({
   const sp = useSpotify();
   const { features } = useFeatures();
   const [added, setAdded] = useState<number | null>(null);
+  // A track being looked for on Soulseek (the search and download dialog).
+  const [slsk, setSlsk] = useState<{
+    artist: string;
+    title: string;
+    version: string;
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const tracks = set.tracklist ?? [];
   const [fetching, setFetching] = useState(false);
@@ -528,7 +536,7 @@ function SetDetail({
                   onClick={seekable ? () => playFrom(t.at!) : undefined}
                   title={seekable ? "Play from here" : undefined}
                   className={cn(
-                    "flex items-center gap-3 rounded-md px-2 text-sm",
+                    "group/row flex items-center gap-3 rounded-md px-2 text-sm",
                     seekable && "cursor-pointer hover:bg-accent/40",
                     together ? "pb-1.5 pt-0" : "py-1.5",
                     playing && "bg-accent/60",
@@ -575,6 +583,23 @@ function SetDetail({
                       On wishlist
                     </span>
                   )}
+                  {features.soulseek && !t.id && !st?.owned && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation(); // not the row's "play from here"
+                        setSlsk({
+                          artist: t.artist,
+                          title: t.title,
+                          version: t.version ?? "",
+                        });
+                      }}
+                      title="Find and download this track on Soulseek"
+                      aria-label="Find on Soulseek"
+                      className="shrink-0 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   {t.id && (
                     <button
                       onClick={(e) => {
@@ -611,6 +636,7 @@ function SetDetail({
           }}
         />
       )}
+      {slsk && <SoulseekSearch want={slsk} onClose={() => setSlsk(null)} />}
       {makingPlaylist && set.tracklist_text && (
         <TracklistImport
           initial={{ text: set.tracklist_text, name: set.title }}
