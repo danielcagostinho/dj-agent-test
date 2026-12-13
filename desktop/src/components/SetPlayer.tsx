@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 
 // One player for saved sets, owned by the app rather than the Sets view, so a
 // set keeps playing while you use the rest of the app. On the Sets page it sits
-// in the page's player slot; anywhere else (or minimized) it moves into a
+// in the page's player slot; anywhere else it moves into a
 // full-width bar at the bottom, like the library player, with its own
 // controls. It's always the same <iframe>, only moved with CSS, so playback
 // never restarts. The bar drives the site's player through its postMessage API
@@ -40,7 +40,6 @@ type Status = { playing: boolean; time: number; duration: number };
 
 type SetPlayer = {
   current: SavedSet | null;
-  minimized: boolean;
   status: Status;
   /** Which tracklist entry is playing (by its timestamp), or -1. */
   trackIndex: number;
@@ -56,8 +55,6 @@ type SetPlayer = {
   /** The stretch highlighted on the timeline, if any. */
   highlight: { from: number; to: number | null } | null;
   toggle: () => void;
-  minimize: () => void;
-  restore: () => void;
   close: () => void;
   /** The Sets page's placeholder the full-size player covers, for one set. */
   setSlot: (slot: { el: HTMLElement; setId: string } | null) => void;
@@ -96,7 +93,6 @@ export function SetPlayerProvider({
   onExpand: () => void;
 }) {
   const [current, setCurrent] = useState<SavedSet | null>(null);
-  const [minimized, setMinimized] = useState(false);
   const [slotState, setSlot] = useState<{
     el: HTMLElement;
     setId: string;
@@ -117,10 +113,10 @@ export function SetPlayerProvider({
   const startAt = useRef(0);
   const autoplay = useRef(false); // start playing as soon as it loads
 
-  // Docked on the Sets page of the set that's playing, unless minimized.
+  // Docked on the Sets page of the set that's playing.
   const pageSlot =
     slotState && slotState.setId === current?.id ? slotState.el : null;
-  const docked = !!pageSlot && !minimized;
+  const docked = !!pageSlot;
   const target = docked ? pageSlot : barSlot;
 
   // Follow the player's spot (it moves when the page scrolls or resizes).
@@ -302,7 +298,6 @@ export function SetPlayerProvider({
       autoplay.current = !!opts?.play;
       return set;
     });
-    setMinimized(false);
   }, []);
 
   // Remember where the user got to, so coming back resumes there: every 10s
@@ -364,7 +359,6 @@ export function SetPlayerProvider({
     const path = audio.current?.path;
     if (path && path !== lastTrack.current && current) {
       setCurrent(null);
-      setMinimized(false);
     }
     lastTrack.current = path;
   }, [audio.current, current]);
@@ -391,7 +385,6 @@ export function SetPlayerProvider({
       startAt.current = at;
       autoplay.current = true;
       setCurrent(set);
-      setMinimized(false);
     },
     [current, seek],
   );
@@ -410,7 +403,6 @@ export function SetPlayerProvider({
   const showBar = !!current?.embed && (!docked || started);
   const value: SetPlayer = {
     current,
-    minimized,
     status,
     trackIndex,
     barShown: showBar,
@@ -419,12 +411,7 @@ export function SetPlayerProvider({
     playAt,
     highlight: shownHighlight,
     toggle,
-    minimize: () => setMinimized(true),
-    restore: () => setMinimized(false),
-    close: () => {
-      setCurrent(null);
-      setMinimized(false);
-    },
+    close: () => setCurrent(null),
     setSlot,
   };
 
@@ -483,10 +470,7 @@ export function SetPlayerProvider({
             </button>
 
             <button
-              onClick={() => {
-                setMinimized(false);
-                onExpand();
-              }}
+              onClick={onExpand}
               title="Open the set"
               className="w-80 min-w-0 shrink text-left"
             >
@@ -604,10 +588,7 @@ export function SetPlayerProvider({
             )}
             {!docked && !isPreview(current.id) && (
               <button
-                onClick={() => {
-                  setMinimized(false);
-                  onExpand();
-                }}
+                onClick={onExpand}
                 title="Back to the set"
                 className="shrink-0 text-muted-foreground hover:text-foreground"
               >
@@ -651,10 +632,7 @@ export function SetPlayerProvider({
             // In the bar, the video is a way back to the set (the bar's
             // buttons play and pause), so clicks don't reach the player.
             <button
-              onClick={() => {
-                setMinimized(false);
-                onExpand();
-              }}
+              onClick={onExpand}
               title="Open the set"
               aria-label="Open the set"
               className="absolute inset-0 z-10 cursor-pointer"
@@ -682,7 +660,7 @@ export function SetPlayerProvider({
 }
 
 /** The Sets page's place for the player. The set that's playing shows here at
- *  full size (or a note when minimized); another set offers to play instead,
+ *  full size; another set offers to play instead,
  *  so browsing your sets never stops the one you're listening to. */
 export function SetPlayerSlot({ set }: { set: SavedSet }) {
   const player = useSetPlayer();
@@ -714,20 +692,9 @@ export function SetPlayerSlot({ set }: { set: SavedSet }) {
         className={cn(
           "w-full rounded-lg",
           size,
-          (!mine || player.minimized) && "invisible",
+          !mine && "invisible",
         )}
       />
-      {mine && player.minimized && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border text-sm text-muted-foreground">
-          Playing in the player bar below.
-          <button
-            onClick={player.restore}
-            className="flex items-center gap-1 text-sky-300 hover:underline"
-          >
-            <Maximize2 className="h-3.5 w-3.5" /> Bring it back here
-          </button>
-        </div>
-      )}
       {!mine && (
         <button
           onClick={() => load(set, { play: true })}

@@ -7,7 +7,6 @@ import {
   ListMusic,
   ListPlus,
   Loader2,
-  Minimize2,
   Play,
   Plus,
   Radio,
@@ -289,7 +288,7 @@ function SetDetail({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto pb-8">
+    <div className="min-h-0 flex-1 overflow-auto pb-8 pr-5">
       <SetPlayerSlot set={set} />
       <div className="mt-4 flex items-start justify-between gap-4">
         <div className="min-w-0">
@@ -300,16 +299,6 @@ function SetDetail({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {player.current?.id === set.id && !player.minimized && set.embed && (
-            <Button
-              size="sm"
-              variant="ghost"
-              title="Keep playing in a small player while you use the app"
-              onClick={player.minimize}
-            >
-              <Minimize2 className="h-4 w-4" /> Minimize
-            </Button>
-          )}
           {!preview && crates && onCreateCrate && (
             <CratePicker
               set={set}

@@ -67,15 +67,13 @@
   }
 }
 
-/* Thin, unobtrusive scrollbars that fit the dark theme. */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+/* Thin scrollbars that fit the dark theme, shown only while their box scrolls
+   (src/lib/scrollbars.ts adds .is-scrolling). The standard properties, not
+   ::-webkit-scrollbar: Chromium doesn't repaint those when the class goes. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
 }
-::-webkit-scrollbar-thumb {
-  background: hsl(var(--border));
-  border-radius: 8px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
+.is-scrolling {
+  scrollbar-color: hsl(var(--border)) transparent;
 }
