@@ -26,6 +26,7 @@ import { TracklistImport } from "@/components/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { SearchInput } from "@/components/ui/search-input";
+import { Select } from "@/components/ui/select";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import {
   type LibraryRow,
@@ -220,9 +221,26 @@ export function WishlistView({
   // where it came from (like the Library's search).
   const [filter, setFilter] = useState("");
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // And by saved set: the tracks a set plays that are on the wishlist.
+  const [inSet, setInSet] = useState("");
+  const setOptions = (() => {
+    const by = new Map<string, { id: string; title: string; n: number }>();
+    for (const i of w.items ?? []) {
+      if (i.got_at) continue;
+      for (const s of i.in_sets ?? []) {
+        const o = by.get(s.id) ?? { ...s, n: 0 };
+        o.n += 1;
+        by.set(s.id, o);
+      }
+    }
+    return [...by.values()].sort((a, b) => a.title.localeCompare(b.title));
+  })();
+  // A set that's gone (deleted, or nothing left wished from it): all sets.
+  const activeSet = setOptions.some((o) => o.id === inSet) ? inSet : "";
   const items = w.items?.filter(
     (i) =>
-      !words.length ||
+      (!activeSet || !!i.in_sets?.some((s) => s.id === activeSet)) &&
+      (!words.length ||
       words.every((wd) =>
         [
           i.artist,
@@ -235,7 +253,7 @@ export function WishlistView({
           .join(" ")
           .toLowerCase()
           .includes(wd),
-      ),
+      )),
   );
   const review = items?.filter(awaitingReview) ?? [];
   const wanted =
@@ -476,7 +494,26 @@ export function WishlistView({
             placeholder="Filter your wishlist…"
             className="w-72"
           />
-          {words.length > 0 && (
+          {setOptions.length > 0 && (
+            <Select
+              size="sm"
+              value={activeSet}
+              onChange={(e) => {
+                setInSet(e.target.value);
+                setPage(0);
+              }}
+              title="Only the tracks a saved set plays"
+              className="max-w-xs"
+            >
+              <option value="">All sets</option>
+              {setOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.title} ({o.n})
+                </option>
+              ))}
+            </Select>
+          )}
+          {(words.length > 0 || !!activeSet) && (
             <span className="text-xs text-muted-foreground">
               {(items?.length ?? 0).toLocaleString()} of{" "}
               {w.items.length.toLocaleString()}

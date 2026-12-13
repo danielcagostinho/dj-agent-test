@@ -691,6 +691,36 @@ def test_a_wish_from_a_saved_sets_tracklist_links_back_to_when_it_plays(monkeypa
     assert "from_set" not in items["spotify:track:other"]
 
 
+def test_each_wish_lists_the_saved_sets_that_play_it(monkeypatch, tmp_path):
+    from dj_agent.sets import SetsStore
+
+    client = _client(monkeypatch, tmp_path)
+    store = SetsStore(tmp_path / "sets.json")
+    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(server, "load_config", lambda: Config())
+    a, _ = store.add(
+        {"url": "https://www.youtube.com/watch?v=aaa", "platform": "youtube", "key": "aaa"},
+        {"title": "Set A"},
+    )
+    b, _ = store.add(
+        {"url": "https://www.youtube.com/watch?v=bbb", "platform": "youtube", "key": "bbb"},
+        {"title": "Set B"},
+    )
+    store.set_tracklist(a["id"], text="0:00 Dixon, Trikk - MAD NESS\n5:00 Bicep - Glue", url=None)
+    store.set_tracklist(b["id"], text="0:00 Dixon - MAD NESS", url=None)
+    # Wished for from a Spotify playlist, but both sets play it.
+    server.wishlist.add(_track(uri="spotify:track:mad", artists=("Dixon",), title="MAD NESS"))
+    server.wishlist.add(_track(uri="spotify:track:other", title="Elsewhere"))
+
+    items = {i["uri"]: i for i in client.get("/api/wishlist").json()["items"]}
+
+    assert items["spotify:track:mad"]["in_sets"] == [
+        {"id": a["id"], "title": "Set A"},
+        {"id": b["id"], "title": "Set B"},
+    ]
+    assert items["spotify:track:other"]["in_sets"] == []
+
+
 def test_a_sets_wishes_can_be_cleared_from_the_wishlist(monkeypatch, tmp_path):
     from dj_agent.sets import SetsStore
 

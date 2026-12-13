@@ -1190,6 +1190,7 @@ def wishlist_items() -> dict:
                 wishlist.confirm(i["uri"])
     items = wishlist.all()
     _link_to_sets(items)
+    _sets_playing(items)
     if load_config().features.get("soulseek"):
         # Watched on Soulseek, when it was first found there, and a download
         # the user started for it (with its progress in slskd).
@@ -1249,6 +1250,32 @@ def _link_to_sets(items: list[dict]) -> None:
         if hit:
             at = hit.get("at")
         i["from_set"] = {"id": s["id"], "title": s["title"], "at": at}
+
+
+def _sets_playing(items: list[dict]) -> None:
+    """Each wish's `in_sets`: the saved sets whose tracklist plays it (by name,
+    however it was wished for) or that it was added from, A-Z, so the
+    wishlist can be filtered by set."""
+    rows = [
+        {**t, "set": {"id": s["id"], "title": s["title"]}}
+        for s in sets.all()
+        for t in s.get("tracklist") or []
+        if not t["id"]
+    ]
+    index = LibraryIndex(rows) if rows else None
+    for i in items:
+        found: dict[str, dict] = {}
+        if index and i.get("kind") != "id":
+            want = {
+                "artists": i.get("artists") or split_artists(i.get("artist") or ""),
+                "title": i.get("title"),
+                "version": i.get("version") or "",
+            }
+            for r in index.find(want):
+                found.setdefault(r["set"]["id"], r["set"])
+        if fs := i.get("from_set"):
+            found.setdefault(fs["id"], {"id": fs["id"], "title": fs["title"]})
+        i["in_sets"] = sorted(found.values(), key=lambda x: x["title"].lower())
 
 
 def _set_wishes(set_id: str) -> list[dict]:

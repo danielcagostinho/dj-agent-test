@@ -597,6 +597,8 @@ export interface WishItem {
   line?: string;
   /** The saved set its tracklist belongs to, and when it plays there (s). */
   from_set?: { id: string; title: string; at: number | null };
+  /** The saved sets that play it (or it was added from), A-Z. */
+  in_sets?: { id: string; title: string }[];
   /** Where it was added from, e.g. a Spotify playlist. */
   source: {
     playlist_id?: string;
