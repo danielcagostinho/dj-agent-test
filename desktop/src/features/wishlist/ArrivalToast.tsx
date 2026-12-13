@@ -2,7 +2,7 @@ import { Heart, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePlayer } from "@/features/player/PlayerProvider";
 import { useSetPlayer } from "@/features/sets/SetPlayer";
-import type { WishItem } from "@/lib/api";
+import type { WishItem } from "@/features/wishlist/api";
 import { cn } from "@/lib/utils";
 
 const FOLDER = { staging: "Staging", library: "your Library" } as const;

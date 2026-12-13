@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { type WishItem, wishlistApi } from "@/lib/api";
+import { type WishItem, wishlistApi } from "@/features/wishlist/api";
 import { useFeatures } from "@/lib/useFeatures";
 
 // Watched wishes the app's Soulseek check has found: each announced once

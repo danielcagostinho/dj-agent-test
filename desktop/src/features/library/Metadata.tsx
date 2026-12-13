@@ -6,18 +6,8 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import {
-  type MetadataEdits,
-  type MetadataEntry,
-  type MetadataStatus,
-  type ScanState,
-  type SpotifyTrack,
-  SpotifyApiError,
-  metadata,
-  openInSpotify,
-  spotify,
-  spotifyLimitText,
-} from "@/lib/api";
+import { type MetadataEdits, type MetadataEntry, type MetadataStatus, type ScanState, metadata } from "@/features/library/api";
+import { type SpotifyTrack, SpotifyApiError, openInSpotify, spotify, spotifyLimitText } from "@/features/spotify/api";
 import { cn } from "@/lib/utils";
 
 type Track = Omit<SpotifyTrack, "owned">;

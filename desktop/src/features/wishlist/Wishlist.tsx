@@ -28,17 +28,12 @@ import { Menu } from "@/components/ui/menu";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import {
-  type LibraryRow,
-  type WishItem,
-  awaitingReview,
-  isTracklistsUrl,
-  open1001,
-  openInSpotify,
-  wishlistApi,
-  setsApi,
-  soulseekApi,
-} from "@/lib/api";
+import { setsApi } from "@/features/sets/api";
+import { soulseekApi } from "@/features/soulseek/api";
+import { openInSpotify } from "@/features/spotify/api";
+import { isTracklistsUrl, open1001 } from "@/features/tracklists/api";
+import { type WishItem, awaitingReview, wishlistApi } from "@/features/wishlist/api";
+import { type LibraryRow } from "@/lib/api";
 import { useEscape } from "@/lib/useEscape";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useWishlist } from "@/features/wishlist/useWishlist";

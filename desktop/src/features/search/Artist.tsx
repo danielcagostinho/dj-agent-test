@@ -3,14 +3,7 @@ import { ArrowLeft, Disc3, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Cover, TrackRow, WishButton } from "@/features/search/SpotifyParts";
 import { Button } from "@/components/ui/button";
-import {
-  type ArtistRef,
-  type SpotifyRelease,
-  type SpotifyTrack,
-  openInSpotify,
-  spotify,
-  spotifyLimitText,
-} from "@/lib/api";
+import { type ArtistRef, type SpotifyRelease, type SpotifyTrack, openInSpotify, spotify, spotifyLimitText } from "@/features/spotify/api";
 import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
 

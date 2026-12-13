@@ -2,7 +2,8 @@ import { EyeOff, Pin, PinOff, Play, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { type ForYou, open1001, setsApi } from "@/lib/api";
+import { type ForYou, setsApi } from "@/features/sets/api";
+import { open1001 } from "@/features/tracklists/api";
 import { cn } from "@/lib/utils";
 
 /** Sets by the user's artists (from their library, wishlist and saved sets)

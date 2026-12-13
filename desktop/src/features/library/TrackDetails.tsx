@@ -5,14 +5,8 @@ import { createPortal } from "react-dom";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { QualityBadge } from "@/features/library/Quality";
 import { clock } from "@/lib/clock";
-import {
-  type LibraryRow,
-  type Neighbour,
-  type QualityReport,
-  type TrackSet,
-  api,
-  trackApi,
-} from "@/lib/api";
+import { type Neighbour, type QualityReport, type TrackSet, trackApi } from "@/features/library/api";
+import { type LibraryRow, api } from "@/lib/api";
 import { openSet } from "@/features/sets/openSet";
 
 /** A library track's details: what it is, its quality, and the saved sets

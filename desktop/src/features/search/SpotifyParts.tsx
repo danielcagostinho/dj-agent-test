@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Heart, ListMusic, Plus } from "lucide-react";
 import { Fragment } from "react";
-import type { ArtistRef, SpotifyTrack } from "@/lib/api";
+import type { ArtistRef, SpotifyTrack } from "@/features/spotify/api";
 import { cn } from "@/lib/utils";
 
 // Pieces shared by the Spotify tab, the search preview and artist/release pages.

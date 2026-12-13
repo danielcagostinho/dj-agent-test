@@ -7,13 +7,10 @@ import { TracklistsPanel } from "@/features/tracklists/TracklistsPanel";
 import { SETS_CHANGED } from "@/features/sets/SetPlayer";
 import { SoulseekFoundToast, SoulseekView } from "@/features/soulseek/Soulseek";
 import { useSoulseekFinds } from "@/features/soulseek/useSoulseekFinds";
-import {
-  OPEN_1001,
-  OPEN_SOULSEEK,
-  type TracklistsTarget,
-  api,
-  setsApi,
-} from "@/lib/api";
+import { setsApi } from "@/features/sets/api";
+import { OPEN_SOULSEEK } from "@/features/soulseek/api";
+import { OPEN_1001, type TracklistsTarget } from "@/features/tracklists/api";
+import { api } from "@/lib/api";
 import { OPEN_SET } from "@/features/sets/openSet";
 import { useWishlistArrivals } from "@/features/wishlist/useWishlistArrivals";
 import { LibraryView } from "@/features/library/Library";

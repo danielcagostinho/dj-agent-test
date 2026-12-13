@@ -4,12 +4,8 @@ import { usePlayer } from "@/features/player/PlayerProvider";
 import { QualityBadge } from "@/features/library/Quality";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import {
-  type DuplicateGroup,
-  type LibraryRow,
-  type QualityReport,
-  libraryApi,
-} from "@/lib/api";
+import { type DuplicateGroup, type QualityReport, libraryApi } from "@/features/library/api";
+import { type LibraryRow } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** The same cut of a track more than once in the library, best copy first.

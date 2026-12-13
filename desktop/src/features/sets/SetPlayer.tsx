@@ -20,7 +20,7 @@ import {
 } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { usePlayer } from "@/features/player/PlayerProvider";
-import { type SavedSet, setsApi } from "@/lib/api";
+import { type SavedSet, setsApi } from "@/features/sets/api";
 import { clock } from "@/lib/clock";
 import { cn } from "@/lib/utils";
 

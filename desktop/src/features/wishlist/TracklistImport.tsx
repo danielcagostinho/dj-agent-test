@@ -12,19 +12,10 @@ import {
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  SpotifyApiError,
-  type SpotifyPlaylist,
-  open1001,
-  openInSpotify,
-  readClipboard,
-  type TracklistLine,
-  type TracklistMatch,
-  spotify,
-  setsApi,
-  spotifyLimitText,
-  wishlistApi,
-} from "@/lib/api";
+import { setsApi } from "@/features/sets/api";
+import { SpotifyApiError, type SpotifyPlaylist, openInSpotify, spotify, spotifyLimitText } from "@/features/spotify/api";
+import { open1001, readClipboard } from "@/features/tracklists/api";
+import { type TracklistLine, type TracklistMatch, wishlistApi } from "@/features/wishlist/api";
 import { cn } from "@/lib/utils";
 
 type Row = {

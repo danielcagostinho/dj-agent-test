@@ -50,16 +50,8 @@ import {
   inProgress,
   sortSets,
 } from "@/features/sets/setGroups";
-import {
-  type Crate,
-  type SavedSet,
-  type TrackStatus,
-  type YouTubeResult,
-  isTracklistsUrl,
-  open1001,
-  readClipboard,
-  setsApi,
-} from "@/lib/api";
+import { type Crate, type SavedSet, type TrackStatus, type YouTubeResult, setsApi } from "@/features/sets/api";
+import { isTracklistsUrl, open1001, readClipboard } from "@/features/tracklists/api";
 import { OPEN_SET, takePendingSet } from "@/features/sets/openSet";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useSpotify } from "@/features/spotify/useSpotify";

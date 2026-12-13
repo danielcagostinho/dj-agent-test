@@ -33,8 +33,10 @@ See README.md for the layout and commands.
   Sidebar); `features/<name>/` holds one feature's pages, components, hooks and
   helpers (library, staging, wishlist, sets, soulseek, search, spotify,
   tracklists, settings, player, feedback); `components/` is only what several
-  features share (`ui/` primitives, icons); `lib/` is shared helpers and the API
-  client. New code goes in its feature's folder.
+  features share (`ui/` primitives, icons); `lib/` is shared helpers. Calls to
+  the sidecar: each feature's in `features/<name>/api.ts`, the core ones (settings,
+  library and staging lists) in `lib/api.ts`, the token and request helpers in
+  `lib/http.ts`. New code goes in its feature's folder.
 - **Local history** (`dj_agent/history.py`): append-only `history.jsonl` of track
   added/removed/played events, by identity (never file paths). **Opt-in**
   (`Config.history_enabled`, default off; set in onboarding or Settings): nothing is

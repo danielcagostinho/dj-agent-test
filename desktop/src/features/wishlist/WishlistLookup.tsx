@@ -2,7 +2,7 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { type WishLookup, wishlistApi } from "@/lib/api";
+import { type WishLookup, wishlistApi } from "@/features/wishlist/api";
 
 /** "Find on Deezer": looks the wishes added as written (tracklist lines not
  *  found before) up again, for their covers and links. */

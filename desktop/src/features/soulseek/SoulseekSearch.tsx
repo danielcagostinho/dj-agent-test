@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ShareBanner } from "@/features/soulseek/Soulseek";
 import { Button } from "@/components/ui/button";
-import { type SoulseekResult, openSoulseek, soulseekApi } from "@/lib/api";
+import { type SoulseekResult, openSoulseek, soulseekApi } from "@/features/soulseek/api";
 import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
 

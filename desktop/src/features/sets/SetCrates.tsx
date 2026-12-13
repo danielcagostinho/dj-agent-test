@@ -2,7 +2,7 @@
 // shows, and the picker on a set's page that files it into crates.
 import { Check, FolderPlus, Pencil, Plus, Star, Trash2, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import type { Crate, SavedSet } from "@/lib/api";
+import type { Crate, SavedSet } from "@/features/sets/api";
 import type { GroupBy, SortBy } from "@/features/sets/setGroups";
 import { cn } from "@/lib/utils";
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type SpotifyTrack, type WishItem, wishlistApi } from "@/lib/api";
+import { type SpotifyTrack } from "@/features/spotify/api";
+import { type WishItem, wishlistApi } from "@/features/wishlist/api";
 
 // Same cut = same first artist, title and version (mirrors dj_agent/wishlist.py),
 // so a track Spotify lists under another ID still shows as already wished.

@@ -16,17 +16,8 @@ import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import {
-  type ArtistRef,
-  type SpotifyArtist,
-  type SpotifyPlaylist,
-  type SpotifyTrack,
-  SpotifyApiError,
-  api,
-  openInSpotify,
-  spotify,
-  spotifyLimitText,
-} from "@/lib/api";
+import { type ArtistRef, type SpotifyArtist, type SpotifyPlaylist, type SpotifyTrack, SpotifyApiError, openInSpotify, spotify, spotifyLimitText } from "@/features/spotify/api";
+import { api } from "@/lib/api";
 import { Cover, TrackRow, WishButton } from "@/features/search/SpotifyParts";
 import { AlbumPage, ArtistPage, prefetchArtist } from "@/features/search/Artist";
 import { useSpotify } from "@/features/spotify/useSpotify";

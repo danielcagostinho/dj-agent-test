@@ -2,7 +2,7 @@ import { Disc3, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { type StagingDetails, type StagingMatch, stagingApi } from "@/lib/api";
+import { type StagingDetails, type StagingMatch, stagingApi } from "@/features/staging/api";
 import { cn } from "@/lib/utils";
 
 /** What Approve will write: the details, plus the Deezer match if any. */

@@ -30,12 +30,8 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import {
-  type LibraryResponse,
-  type LibraryRow,
-  api,
-  libraryApi,
-} from "@/lib/api";
+import { libraryApi } from "@/features/library/api";
+import { type LibraryResponse, type LibraryRow, api } from "@/lib/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { CamelotKey, camelotOrder } from "@/features/library/CamelotKey";
 import { useSpotify } from "@/features/spotify/useSpotify";

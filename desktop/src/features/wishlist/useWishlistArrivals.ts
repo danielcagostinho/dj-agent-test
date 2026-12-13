@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type WishItem, awaitingReview, wishlistApi } from "@/lib/api";
+import { type WishItem, awaitingReview, wishlistApi } from "@/features/wishlist/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 
 /**

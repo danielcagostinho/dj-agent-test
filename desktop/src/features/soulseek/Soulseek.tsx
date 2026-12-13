@@ -2,12 +2,9 @@ import { Loader2, RotateCw, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  type SoulseekStatus,
-  type WishItem,
-  api,
-  soulseekApi,
-} from "@/lib/api";
+import { type SoulseekStatus, soulseekApi } from "@/features/soulseek/api";
+import { type WishItem } from "@/features/wishlist/api";
+import { api } from "@/lib/api";
 import { useFeatures } from "@/lib/useFeatures";
 
 /** Settings → Experimental: the Soulseek flag, and the Soulseek account the

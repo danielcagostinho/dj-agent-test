@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type SpotifyStatus, spotify } from "@/lib/api";
+import { type SpotifyStatus, spotify } from "@/features/spotify/api";
 
 // Signing in happens in the user's browser; the app polls until the sidecar has
 // the tokens. Give up after a few minutes so an abandoned tab doesn't poll forever.

@@ -14,15 +14,10 @@ import { QualityBadge } from "@/features/library/Quality";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
-import {
-  type ImportItem,
-  type LibraryRow,
-  type QualityReport,
-  type SpotifyTrack,
-  importApi,
-  qualityApi,
-  wishlistApi,
-} from "@/lib/api";
+import { type ImportItem, type QualityReport, importApi, qualityApi } from "@/features/library/api";
+import { type SpotifyTrack } from "@/features/spotify/api";
+import { wishlistApi } from "@/features/wishlist/api";
+import { type LibraryRow } from "@/lib/api";
 import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
 

@@ -17,7 +17,8 @@ import { QualityBadge, QualityDialog, useQuality } from "@/features/library/Qual
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { type LibraryRow, type StagingRow, api, stagingApi } from "@/lib/api";
+import { stagingApi } from "@/features/staging/api";
+import { type LibraryRow, type StagingRow, api } from "@/lib/api";
 import { StagingEditor, type StagingForm } from "@/features/staging/StagingEditor";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { cn } from "@/lib/utils";

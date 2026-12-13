@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { TracklistsState, TracklistsTarget } from "@/lib/api";
+import type { TracklistsState, TracklistsTarget } from "@/features/tracklists/api";
 import { cn } from "@/lib/utils";
 
 /** 1001Tracklists inside the app: a toolbar, and a space the page (a view the

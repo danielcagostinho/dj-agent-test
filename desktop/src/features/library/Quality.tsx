@@ -2,7 +2,7 @@ import { useEscape } from "@/lib/useEscape";
 import { Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { type QualityReport, type Spectrogram, qualityApi } from "@/lib/api";
+import { type QualityReport, type Spectrogram, qualityApi } from "@/features/library/api";
 import { cn } from "@/lib/utils";
 
 /** What a report says, in a few words, and how worried to be. */
