@@ -307,10 +307,13 @@ export function WishlistView({
       className="group flex items-center gap-3 rounded-md px-2 py-2 hover:bg-accent/50"
     >
       <Cover src={i.image} />
-      <div className="min-w-0 flex-1">
-        <TrackName i={i} />
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="min-w-0">
+          <TrackName i={i} />
+        </div>
+        {!done && <WishTags i={i} soulseek={features.soulseek} />}
       </div>
-      <div className="hidden shrink-0 text-right text-xs text-muted-foreground sm:block">
+      <div className="hidden w-64 shrink-0 text-right text-xs text-muted-foreground sm:block">
         {done && i.arrival ? (
           <div className="max-w-[14rem] truncate">
             in your {FOLDER[i.arrival.folder]}
@@ -367,48 +370,66 @@ export function WishlistView({
         )}
         <div>{addedOn(done && i.got_at ? i.got_at : i.added_at)}</div>
       </div>
-      {!done && features.soulseek && i.kind !== "id" && (
-        <SoulseekMenu
-          item={i}
-          onSearch={() =>
-            setSlsk({
-              artist: i.artist,
-              title: i.title,
-              version: i.version ?? "",
-              uri: i.uri,
-            })
-          }
-          onChange={() => void w.reload()}
+      {/* The same actions on every row, in the same places. */}
+      <div className="flex shrink-0 items-center gap-0.5">
+        {!done && features.soulseek && i.kind !== "id" ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 w-8 shrink-0 p-0"
+            title="Search and download on Soulseek"
+            aria-label="Search on Soulseek"
+            onClick={() =>
+              setSlsk({
+                artist: i.artist,
+                title: i.title,
+                version: i.version ?? "",
+                uri: i.uri,
+              })
+            }
+          >
+            <Download className="h-4 w-4" />
+          </Button>
+        ) : (
+          features.soulseek && <span className="w-8" />
+        )}
+        <Menu
+          label="More"
+          items={[
+            i.kind !== "manual" && {
+              label:
+                i.kind === "remix"
+                  ? `Hear the original on ${SERVICE_NAME[serviceOf(i.original_uri ?? i.uri)]}`
+                  : `Open in ${SERVICE_NAME[serviceOf(i.uri)]}`,
+              icon: <ServiceIcon uri={i.original_uri ?? i.uri} />,
+              onSelect: () => openInSpotify(i.original_uri ?? i.uri, i.url),
+            },
+            !done &&
+              features.soulseek &&
+              i.kind !== "id" && {
+                label: i.soulseek?.watched
+                  ? "Stop watching on Soulseek"
+                  : "Watch on Soulseek: check once a day",
+                icon: <Eye />,
+                title: i.soulseek?.watched
+                  ? "Stop checking Soulseek for this track"
+                  : "Check Soulseek for this track once a day and tell me when it's there",
+                onSelect: () =>
+                  void soulseekApi
+                    .watch(i.uri, !i.soulseek?.watched)
+                    .catch(() => {})
+                    .then(() => w.reload()),
+              },
+          ]}
         />
-      )}
-      {i.kind === "remix" && (
-        <span
-          title="Only the original was found: this remix is what's wished for"
-          className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-        >
-          Remix · original found
-        </span>
-      )}
-      {i.kind === "manual" ? null : (
         <button
-          onClick={() => openInSpotify(i.original_uri ?? i.uri, i.url)}
-          title={
-            i.kind === "remix"
-              ? `Hear the original on ${SERVICE_NAME[serviceOf(i.original_uri ?? i.uri)]}`
-              : `Open in ${SERVICE_NAME[serviceOf(i.uri)]}`
-          }
-          className="shrink-0 rounded p-1.5 hover:bg-accent"
+          onClick={() => void w.remove(i.uri)}
+          title="Remove from wishlist"
+          className="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          <ServiceIcon uri={i.original_uri ?? i.uri} />
+          <X className="h-4 w-4" />
         </button>
-      )}
-      <button
-        onClick={() => void w.remove(i.uri)}
-        title="Remove from wishlist"
-        className="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-      >
-        <X className="h-4 w-4" />
-      </button>
+      </div>
     </li>
   );
 
@@ -735,23 +756,12 @@ export function WishlistView({
   );
 }
 
-/** A wish's Soulseek controls: search and download it now, and (in its ⋯
- *  menu) watch it, checked once a day, a find announced. Shows what was found. */
-function SoulseekMenu({
-  item,
-  onSearch,
-  onChange,
-}: {
-  item: WishItem;
-  onSearch: () => void;
-  onChange: () => void;
-}) {
-  const f = item.soulseek;
-  async function toggleWatch() {
-    await soulseekApi.watch(item.uri, !f?.watched).catch(() => {});
-    onChange();
-  }
+/** A wish's state beside its name: how a Soulseek download is going, found
+ *  there, watched, a remix only found as the original. */
+function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
+  const f = soulseek ? i.soulseek : undefined;
   const dl = f?.download;
+  const tag = "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium";
   return (
     <>
       {dl && <DownloadTag dl={dl} />}
@@ -762,45 +772,27 @@ function SoulseekMenu({
               ? `${f.count} matching file${f.count === 1 ? "" : "s"} at the last check`
               : "Found before; nobody sharing it was online at the last check"
           }
-          className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+          className={cn(tag, "bg-sky-500/15 text-sky-300")}
         >
           On Soulseek{f.best ? ` · ${f.best}` : ""}
         </span>
       )}
-      {f?.watched && (
+      {f?.watched && !f.found_at && !dl && (
         <span
           title="Watching on Soulseek: checked once a day"
-          className="flex shrink-0 items-center gap-1 rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+          className={cn(tag, "flex items-center gap-1 bg-sky-500/10 text-sky-300")}
         >
           <Eye className="h-3 w-3" /> Watching
         </span>
       )}
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-8 w-8 shrink-0 p-0"
-        title="Search and download on Soulseek"
-        aria-label="Search on Soulseek"
-        onClick={onSearch}
-      >
-        <Download className="h-4 w-4" />
-      </Button>
-      <Menu
-        label="More"
-        triggerClassName="shrink-0"
-        items={[
-          {
-            label: f?.watched
-              ? "Stop watching on Soulseek"
-              : "Watch on Soulseek: check once a day",
-            icon: <Eye />,
-            title: f?.watched
-              ? "Stop checking Soulseek for this track"
-              : "Check Soulseek for this track once a day and tell me when it's there",
-            onSelect: () => void toggleWatch(),
-          },
-        ]}
-      />
+      {i.kind === "remix" && (
+        <span
+          title="Only the original was found: this remix is what's wished for"
+          className={cn(tag, "bg-muted font-normal text-muted-foreground")}
+        >
+          Remix · original found
+        </span>
+      )}
     </>
   );
 }
