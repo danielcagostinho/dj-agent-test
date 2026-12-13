@@ -5,23 +5,8 @@ import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
 import { WishlistLookup } from "@/features/wishlist/WishlistLookup";
 import { useFeatures } from "@/lib/useFeatures";
-import {
-  Check,
-  Download,
-  Eye,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  Heart,
-  HelpCircle,
-  ListPlus,
-  Pause,
-  Radio,
-  Play,
-  X,
-} from "lucide-react";
+import { Download, Eye, ChevronLeft, ChevronRight, ExternalLink, Heart, HelpCircle, ListPlus, Radio, Play, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { usePlayer } from "@/features/player/PlayerProvider";
 import { TracklistImport } from "@/features/wishlist/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
@@ -33,11 +18,11 @@ import { soulseekApi } from "@/features/soulseek/api";
 import { openInSpotify } from "@/features/spotify/api";
 import { isTracklistsUrl, open1001 } from "@/features/tracklists/api";
 import { type WishItem, awaitingReview, wishlistApi } from "@/features/wishlist/api";
-import { type LibraryRow } from "@/lib/api";
-import { useEscape } from "@/lib/useEscape";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
+import { WatchingReport } from "@/features/wishlist/WatchingReport";
+import { FOLDER, Cover, TrackName, ArrivalCard, WishTags } from "@/features/wishlist/WishParts";
 
 function addedOn(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString(undefined, {
@@ -47,7 +32,6 @@ function addedOn(ts: number): string {
   });
 }
 
-const FOLDER = { staging: "Staging", library: "Library" } as const;
 
 /** A tracklist page: 1001Tracklists ones in the app (signed in), others in
  *  the browser. */
@@ -56,116 +40,6 @@ function checkTracklist(url: string) {
   else window.open(url, "_blank");
 }
 const PAGE_SIZE = 20;
-
-/** The arrived file, as the player wants it. */
-function arrivalRow(i: WishItem): LibraryRow {
-  const name = i.arrival!.name;
-  return {
-    artist: i.artist,
-    title: i.title,
-    version: i.version,
-    format: name.split(".").pop()?.toLowerCase() ?? "",
-    size_mb: null,
-    folder: "",
-    file: name,
-    path: i.arrival!.path,
-  };
-}
-
-function Cover({ src }: { src: string | null }) {
-  return src ? (
-    <img src={src} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />
-  ) : (
-    <div className="h-10 w-10 shrink-0 rounded bg-muted" />
-  );
-}
-
-function TrackName({ i }: { i: WishItem }) {
-  return (
-    <>
-      <div className="truncate text-sm">
-        {i.title}
-        {i.version && (
-          <span className="text-muted-foreground"> ({i.version})</span>
-        )}
-      </div>
-      <div className="truncate text-xs text-muted-foreground">{i.artist}</div>
-    </>
-  );
-}
-
-/** A wished-for track that turned up: the Spotify track beside the file that
- *  matched it, to play and confirm (or not). */
-function ArrivalCard({
-  i,
-  busy,
-  onConfirm,
-  onReject,
-}: {
-  i: WishItem;
-  busy: boolean;
-  onConfirm: () => void;
-  onReject: () => void;
-}) {
-  const { current, isPlaying, play, toggle } = usePlayer();
-  const a = i.arrival!;
-  const active = current?.path === a.path;
-  return (
-    <li className="rounded-lg border border-sky-500/25 bg-sky-500/[0.04] p-3">
-      <div className="flex items-center gap-3">
-        <Cover src={i.image} />
-        <div className="min-w-0 flex-1">
-          <TrackName i={i} />
-        </div>
-        {/* Wishes added as written have no Spotify or Deezer page to open. */}
-        {i.url && i.kind !== "manual" && (
-          <button
-            onClick={() => openInSpotify(i.uri, i.url)}
-            title={`Hear it on ${SERVICE_NAME[serviceOf(i.uri)]}`}
-            className="shrink-0 rounded p-1.5 hover:bg-accent"
-          >
-            <ServiceIcon uri={i.uri} />
-          </button>
-        )}
-      </div>
-      <div className="mt-2 flex items-center gap-3 rounded-md bg-background/60 p-2">
-        <Button
-          variant="secondary"
-          size="icon"
-          className="h-8 w-8 shrink-0"
-          title={active && isPlaying ? "Pause" : "Play the file"}
-          onClick={() => (active ? toggle() : play(arrivalRow(i)))}
-        >
-          {active && isPlaying ? (
-            <Pause className="h-4 w-4" />
-          ) : (
-            <Play className="ml-0.5 h-4 w-4" />
-          )}
-        </Button>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm" title={a.path}>
-            {a.name}
-          </div>
-          <div className="text-xs text-muted-foreground">
-            Found in {FOLDER[a.folder]}
-          </div>
-        </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={onReject}
-          title="Not the right track: it won't be matched to this wish again"
-        >
-          Not this one
-        </Button>
-        <Button size="sm" disabled={busy} onClick={onConfirm}>
-          <Check className="h-4 w-4" /> That’s it
-        </Button>
-      </div>
-    </li>
-  );
-}
 
 /** Tracks the user wants and doesn't have yet, and the ones that turned up. */
 export function WishlistView({
@@ -854,216 +728,3 @@ export function WishlistView({
   );
 }
 
-/** A wish's state beside its name: how a Soulseek download is going, found
- *  there, watched, a remix only found as the original. */
-function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
-  const f = soulseek ? i.soulseek : undefined;
-  const dl = f?.download;
-  const tag = "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium";
-  return (
-    <>
-      {dl && <DownloadTag dl={dl} />}
-      {f?.found_at && !dl && (
-        <span
-          title={
-            f.count
-              ? `${f.count} matching file${f.count === 1 ? "" : "s"} at the last check`
-              : "Found before; nobody sharing it was online at the last check"
-          }
-          className={cn(tag, "bg-sky-500/15 text-sky-300")}
-        >
-          On Soulseek{f.best ? ` · ${f.best}` : ""}
-        </span>
-      )}
-      {f?.watched && !f.found_at && !dl && (
-        <span
-          title="Watching on Soulseek: checked once a day"
-          className={cn(tag, "flex items-center gap-1 bg-sky-500/10 text-sky-300")}
-        >
-          <Eye className="h-3 w-3" /> Watching
-        </span>
-      )}
-      {i.kind === "remix" && (
-        <span
-          title="Only the original was found: this remix is what's wished for"
-          className={cn(tag, "bg-muted font-normal text-muted-foreground")}
-        >
-          Remix · original found
-        </span>
-      )}
-    </>
-  );
-}
-
-/** "3h ago", "2 days ago". */
-function ago(ts: number): string {
-  const s = Math.max(0, Date.now() / 1000 - ts);
-  if (s < 90) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 36 * 3600) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86400)} days ago`;
-}
-
-/** Everything watched on Soulseek: found yet or not, when it was last
- *  checked, and any download started for it. */
-function WatchingReport({
-  items,
-  onSearch,
-  onStop,
-  onClose,
-}: {
-  items: WishItem[];
-  onSearch: (i: WishItem) => void;
-  onStop: (i: WishItem) => void;
-  onClose: () => void;
-}) {
-  useEscape(onClose);
-  // Found ones first, then the longest since a check.
-  const sorted = [...items].sort(
-    (a, b) =>
-      Number(!!b.soulseek?.found_at) - Number(!!a.soulseek?.found_at) ||
-      (a.soulseek?.checked_at ?? 0) - (b.soulseek?.checked_at ?? 0),
-  );
-  const found = items.filter((i) => i.soulseek?.found_at).length;
-  return (
-    <div
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
-    >
-      <div className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-card shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-border/60 p-5">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              <Eye className="h-4 w-4 text-sky-300" /> Watching on Soulseek
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {items.length} {items.length === 1 ? "track" : "tracks"}, {found}{" "}
-              found so far. Each is checked once a day; you’re told when one
-              turns up.
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {items.length === 0 && (
-          <p className="p-8 text-center text-sm text-muted-foreground">
-            You’re not watching anything yet. On a wishlist track, open the
-            Soulseek menu and pick “Watch: check once a day”.
-          </p>
-        )}
-        <ul className="min-h-0 flex-1 divide-y divide-border/40 overflow-auto px-2 py-1">
-          {sorted.map((i) => {
-            const f = i.soulseek ?? {};
-            return (
-              <li key={i.uri} className="flex items-center gap-3 px-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm">
-                    <span className="text-muted-foreground">{i.artist}</span> –{" "}
-                    {i.title}
-                    {i.version && (
-                      <span className="text-muted-foreground"> ({i.version})</span>
-                    )}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {f.checked_at
-                      ? `Checked ${ago(f.checked_at)}`
-                      : "Waiting for its first check"}
-                  </div>
-                </div>
-                {f.download ? (
-                  <DownloadTag dl={f.download} />
-                ) : f.found_at ? (
-                  <span
-                    title={`First found ${ago(f.found_at)}`}
-                    className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
-                  >
-                    {f.count
-                      ? `Found${f.best ? ` · ${f.best}` : ""} · ${f.count} ${f.count === 1 ? "file" : "files"}`
-                      : "Found before · offline at the last check"}
-                  </span>
-                ) : (
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    Not found yet
-                  </span>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onSearch(i)}
-                  title="Search Soulseek for it now"
-                >
-                  <Download className="h-3.5 w-3.5" /> Search
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onStop(i)}
-                  title="Stop watching this track"
-                  className="text-muted-foreground"
-                >
-                  Stop
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-/** How a download started from Find on Soulseek is going. */
-function DownloadTag({
-  dl,
-}: {
-  dl: NonNullable<NonNullable<WishItem["soulseek"]>["download"]>;
-}) {
-  const [label, tone, tip] =
-    dl.state === "done"
-      ? [
-          "Downloaded",
-          "bg-emerald-500/15 text-emerald-300",
-          `${dl.name}: in your downloads folder`,
-        ]
-      : dl.state === "failed" && /share/i.test(dl.reason ?? "")
-        ? [
-            "Turned down: not sharing",
-            "bg-red-500/15 text-red-300",
-            `${dl.name}: this person only sends to users who share. Share a folder in Settings → Experimental → Soulseek, then try again.`,
-          ]
-        : dl.state === "failed"
-          ? [
-              "Download failed",
-              "bg-red-500/15 text-red-300",
-              `${dl.name}: ${dl.reason ?? "failed"}`,
-            ]
-          : dl.state === "downloading"
-            ? [
-                `Downloading ${dl.percent ?? 0}%`,
-                "bg-sky-500/15 text-sky-300",
-                dl.name,
-              ]
-            : dl.state === "queued"
-              ? [
-                  "Queued",
-                  "bg-sky-500/15 text-sky-300",
-                  `${dl.name}: waiting for the peer`,
-                ]
-              : ["Download started", "bg-muted text-muted-foreground", dl.name];
-  return (
-    <span
-      title={tip}
-      className={cn(
-        "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
-        tone,
-      )}
-    >
-      {label}
-    </span>
-  );
-}
