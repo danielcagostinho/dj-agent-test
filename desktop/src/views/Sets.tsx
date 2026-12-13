@@ -16,6 +16,7 @@ import {
   Star,
   Trash2,
   X,
+  RefreshCw,
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
@@ -29,6 +30,7 @@ import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { TracklistImport } from "@/components/TracklistImport";
 import { ForYouView } from "@/views/ForYou";
 import { Button } from "@/components/ui/button";
+import { Menu } from "@/components/ui/menu";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -297,7 +299,7 @@ function SetDetail({
             {set.author ?? "Unknown"} · {PLATFORM[set.platform]}
           </p>
         </div>
-        <div className="flex shrink-0 gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {player.current?.id === set.id && !player.minimized && set.embed && (
             <Button
               size="sm"
@@ -321,58 +323,53 @@ function SetDetail({
               }
             />
           )}
-          <a
-            href={set.url}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <PlatformIcon platform={set.platform} className="h-3.5 w-3.5" />
-            Open on {PLATFORM[set.platform]}{" "}
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-          {preview ? (
+          {preview && (
             <Button size="sm" onClick={onSave}>
               <Plus className="h-4 w-4" /> Save set
             </Button>
-          ) : confirming ? (
-            <span className="flex items-center gap-1">
-              <Button
-                size="sm"
-                className="bg-red-600 text-white hover:bg-red-600/90"
-                onClick={onRemoved}
-              >
-                Remove
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setConfirming(false)}
-              >
-                Cancel
-              </Button>
-            </span>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              title="Remove from your sets"
-              onClick={() => setConfirming(true)}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
           )}
+          <Menu
+            label="More for this set"
+            items={[
+              {
+                label: `Open on ${PLATFORM[set.platform]}`,
+                icon: <ExternalLink />,
+                onSelect: () => window.open(set.url, "_blank"),
+              },
+              !preview && {
+                label: "Remove set",
+                icon: <Trash2 />,
+                danger: true,
+                onSelect: () => setConfirming(true),
+              },
+            ]}
+          />
         </div>
       </div>
+      {confirming && (
+        <div className="mt-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
+          Remove this set from your sets?
+          <Button
+            size="sm"
+            className="bg-red-600 text-white hover:bg-red-600/90"
+            onClick={onRemoved}
+          >
+            Remove
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+            Cancel
+          </Button>
+        </div>
+      )}
 
       <section className="mt-6">
-        <div className="mb-3 flex flex-col gap-2">
+        <div className="mb-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
               <ListMusic className="h-4 w-4" /> Tracklist
             </h3>
             {tracks.length > 0 && (
-              <p className="whitespace-nowrap pl-6 text-xs text-muted-foreground">
+              <p className="truncate pl-6 text-xs text-muted-foreground">
                 {tracks.length} tracks
                 {set.tracklist_source === "youtube" &&
                   " · from the video's chapters"}
@@ -380,40 +377,13 @@ function SetDetail({
                   " · from the SoundCloud description"}
                 {set.tracklist_source === "youtube_comment" &&
                   " · from a YouTube comment"}
+                {set.tracklist_source === "pasted" && " · pasted"}
+                {fetching && " · reading again…"}
               </p>
             )}
           </div>
           {tracks.length > 0 && !editing && (
-            <div className="-ml-2 flex flex-wrap items-center gap-1">
-              {set.tracklist_url &&
-                (isTracklistsUrl(set.tracklist_url) ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      open1001({
-                        url: set.tracklist_url!,
-                        target: {
-                          kind: "set",
-                          setId: set.id,
-                          title: set.title,
-                        },
-                      })
-                    }
-                    className="text-sky-300 hover:text-sky-200"
-                  >
-                    Tracklist page <ExternalLink className="h-3.5 w-3.5" />
-                  </Button>
-                ) : (
-                  <a
-                    href={set.tracklist_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-8 items-center gap-1 rounded-md px-3 text-xs text-sky-300 hover:bg-accent hover:text-sky-200"
-                  >
-                    Tracklist page <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                ))}
+            <div className="flex shrink-0 items-center gap-1">
               {nowPlaying >= 0 && (
                 <Button
                   size="sm"
@@ -424,8 +394,6 @@ function SetDetail({
                   <Crosshair className="h-3.5 w-3.5" /> Now playing
                 </Button>
               )}
-              {!set.tracklist_url && !preview && find1001}
-              {!preview && chaptersButton}
               <Button
                 size="sm"
                 variant="outline"
@@ -433,57 +401,84 @@ function SetDetail({
               >
                 <ListPlus className="h-4 w-4" /> Add to wishlist
               </Button>
-              {wishCount > 0 &&
-                (clearing === "ask" ? (
-                  <span className="flex items-center gap-1 text-xs">
-                    <span className="mr-1 text-muted-foreground">
-                      Remove {wishCount} {wishCount === 1 ? "track" : "tracks"}{" "}
-                      from your wishlist?
-                    </span>
-                    <Button
-                      size="sm"
-                      className="bg-red-600 text-white hover:bg-red-600/90"
-                      onClick={() => void clearWishes()}
-                    >
-                      Remove
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setClearing(null)}
-                    >
-                      Cancel
-                    </Button>
-                  </span>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={clearing === "busy"}
-                    onClick={() => setClearing("ask")}
-                    title="Take every track from this set off your wishlist (tracks you already got stay)"
-                  >
-                    <X className="h-4 w-4" /> Remove from wishlist ({wishCount})
-                  </Button>
-                ))}
-              {features.spotify && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!sp.connected}
-                  onClick={() => setMakingPlaylist(true)}
-                  title={
-                    sp.connected
+              <Menu
+                label="More for this tracklist"
+                items={[
+                  set.tracklist_url
+                    ? {
+                        label: "Open tracklist page",
+                        icon: <ExternalLink />,
+                        onSelect: () =>
+                          isTracklistsUrl(set.tracklist_url)
+                            ? open1001({
+                                url: set.tracklist_url!,
+                                target: {
+                                  kind: "set",
+                                  setId: set.id,
+                                  title: set.title,
+                                },
+                              })
+                            : window.open(set.tracklist_url!, "_blank"),
+                      }
+                    : !preview && {
+                        label: "Find on 1001Tracklists",
+                        icon: <ExternalLink />,
+                        title:
+                          "Search 1001Tracklists for this set (in its own window; sign in once)",
+                        onSelect: () =>
+                          open1001({
+                            query: findQuery,
+                            target: { kind: "set", setId: set.id, title: set.title },
+                          }),
+                      },
+                  !preview && {
+                    label: yt ? "Read again from chapters" : "Read again from SoundCloud",
+                    icon: <RefreshCw />,
+                    disabled: fetching,
+                    title: yt
+                      ? "Read the tracks from the video's chapters (its description's timestamps)"
+                      : "Read the tracklist from the SoundCloud description",
+                    onSelect: () => void getChapters(),
+                  },
+                  features.spotify && {
+                    label: "Make Spotify playlist",
+                    icon: <SpotifyIcon />,
+                    disabled: !sp.connected,
+                    title: sp.connected
                       ? "Make a Spotify playlist of this set's tracks, in order"
-                      : "Connect Spotify (Settings) to make playlists"
-                  }
-                >
-                  <SpotifyIcon /> Make playlist
-                </Button>
-              )}
+                      : "Connect Spotify (Settings) to make playlists",
+                    onSelect: () => setMakingPlaylist(true),
+                  },
+                  wishCount > 0 && {
+                    label: `Take ${wishCount} off wishlist`,
+                    icon: <X />,
+                    danger: true,
+                    disabled: clearing === "busy",
+                    title:
+                      "Take every track from this set off your wishlist (tracks you already got stay)",
+                    onSelect: () => setClearing("ask"),
+                  },
+                ]}
+              />
             </div>
           )}
         </div>
+        {clearing === "ask" && (
+          <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
+            Take {wishCount} {wishCount === 1 ? "track" : "tracks"} from this
+            set off your wishlist?
+            <Button
+              size="sm"
+              className="bg-red-600 text-white hover:bg-red-600/90"
+              onClick={() => void clearWishes()}
+            >
+              Take off
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setClearing(null)}>
+              Cancel
+            </Button>
+          </div>
+        )}
         {(tracks.length === 0 || editing) && !preview && (
           <div className="mb-2 flex items-center gap-1">
             {chaptersButton}
