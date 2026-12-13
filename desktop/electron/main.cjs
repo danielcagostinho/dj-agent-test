@@ -137,6 +137,10 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: "#0f0f11",
+    // Windows/Linux dev runs (a packaged app uses the icon it was built with).
+    ...(!app.isPackaged && !IS_MAC
+      ? { icon: path.join(__dirname, "..", "resources", "icon.png") }
+      : {}),
     // macOS: frameless with inset traffic lights (the UI leaves room for them).
     // Windows/Linux: keep the native frame so the window controls exist.
     ...(IS_MAC ? { titleBarStyle: "hiddenInset" } : { autoHideMenuBar: true }),
@@ -697,6 +701,11 @@ ipcMain.handle("install-update", (event) => {
 });
 
 app.whenReady().then(async () => {
+  // A packaged app carries its icon (resources/icon.png, made into the .icns
+  // and .ico by electron-builder); a dev run shows it in the Dock too.
+  if (!app.isPackaged && IS_MAC) {
+    app.dock?.setIcon(path.join(__dirname, "..", "resources", "icon.png"));
+  }
   identifyToYouTube();
   coversViaSidecar();
   await startSidecar(); // before the window, whose preload reads the port

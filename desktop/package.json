@@ -45,7 +45,8 @@
     "appId": "local.djagenttest.desktop",
     "productName": "dj-agent-test",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "resources"
     },
     "files": [
       "dist/**",

@@ -1,0 +1,20 @@
+<!-- The app's OS icon: the sidebar's logo (lucide "Disc3", ISC licence) in the
+     app's green on its dark background, on Apple's 1024 icon grid (824 square,
+     100 margin). Rendered to icon.png (resources/, the build resources folder), which electron-builder turns into the
+     .icns and .ico. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c1c22"/>
+      <stop offset="1" stop-color="#0e0e11"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+  <g transform="translate(212 212) scale(25)" fill="none" stroke="hsl(142 70% 48%)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"/>
+    <path d="M6 12c0-1.7.7-3.2 1.8-4.2"/>
+    <circle cx="12" cy="12" r="2"/>
+    <path d="M18 12c0 1.7-.7 3.2-1.8 4.2"/>
+  </g>
+</svg>
