@@ -9,7 +9,6 @@ import {
   Check,
   Download,
   Eye,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -736,8 +735,8 @@ export function WishlistView({
   );
 }
 
-/** A wish's Soulseek dropdown: search and download it now, or watch it
- *  (checked once a day; a find is announced). Shows what was found. */
+/** A wish's Soulseek controls: search and download it now, and (in its ⋯
+ *  menu) watch it, checked once a day, a find announced. Shows what was found. */
 function SoulseekMenu({
   item,
   onSearch,
@@ -768,24 +767,32 @@ function SoulseekMenu({
           On Soulseek{f.best ? ` · ${f.best}` : ""}
         </span>
       )}
+      {f?.watched && (
+        <span
+          title="Watching on Soulseek: checked once a day"
+          className="flex shrink-0 items-center gap-1 rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+        >
+          <Eye className="h-3 w-3" /> Watching
+        </span>
+      )}
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-8 w-8 shrink-0 p-0"
+        title="Search and download on Soulseek"
+        aria-label="Search on Soulseek"
+        onClick={onSearch}
+      >
+        <Download className="h-4 w-4" />
+      </Button>
       <Menu
-        label={f?.watched ? "Soulseek (watching)" : "Soulseek"}
-        triggerClassName={cn("shrink-0", f?.watched && "text-sky-300")}
-        trigger={
-          <>
-            <Download className="h-4 w-4" />
-            {f?.watched && <Eye className="h-3 w-3" />}
-            <ChevronDown className="h-3 w-3 opacity-60" />
-          </>
-        }
+        label="More"
+        triggerClassName="shrink-0"
         items={[
           {
-            label: "Search and download",
-            icon: <Download />,
-            onSelect: onSearch,
-          },
-          {
-            label: f?.watched ? "Stop watching" : "Watch: check once a day",
+            label: f?.watched
+              ? "Stop watching on Soulseek"
+              : "Watch on Soulseek: check once a day",
             icon: <Eye />,
             title: f?.watched
               ? "Stop checking Soulseek for this track"
