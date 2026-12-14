@@ -152,6 +152,8 @@ def test_there_is_no_way_to_write_to_the_users_files():
         ("POST", "/api/soulseek/search"),  # starts a search in the app's slskd
         ("POST", "/api/soulseek/search/{search_id}/finish"),  # stops + reads a search
         ("POST", "/api/soulseek/download"),  # slskd downloads into the app's inbox
+        # Takes a download off the Downloads panel (the app's downloads.json only).
+        ("DELETE", "/api/soulseek/transfers/{download_id}"),
     }
 
 

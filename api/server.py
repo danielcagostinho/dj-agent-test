@@ -16,6 +16,7 @@ import html
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -586,6 +587,8 @@ def staging_approve(req: StagingApproveIn) -> dict:
                 "candidates": [req.match],
             },
         )
+    # A download the Downloads panel follows: it's in the library now.
+    sk.download_log.approved(req.path, str(dest), time.time())
     return {"to": str(dest), "name": dest.name}
 
 

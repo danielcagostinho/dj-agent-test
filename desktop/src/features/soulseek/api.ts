@@ -57,6 +57,57 @@ export interface SoulseekStatus {
   error: string | null;
 }
 
+/** The track a download is meant to be. */
+export interface DownloadWant {
+  artist: string;
+  title: string;
+  version: string;
+  /** The wish it is, if on the wishlist. */
+  uri?: string;
+  /** The saved set it was found from. */
+  setId?: string;
+}
+
+/** A download started in the app, followed into Staging and the library. */
+export interface Transfer {
+  id: string;
+  username: string;
+  filename: string;
+  /** The file's name at the peer. */
+  name: string;
+  size: number;
+  artist: string;
+  title: string;
+  version: string;
+  uri: string | null;
+  set_id: string | null;
+  started_at: number;
+  /** In slskd: queued / downloading / failed / done (being moved in); then
+   *  arrived (in Staging at `path`), approved (in the library), or gone
+   *  (removed from Staging by hand). */
+  state:
+    | "queued"
+    | "downloading"
+    | "done"
+    | "failed"
+    | "unknown"
+    | "arrived"
+    | "approved"
+    | "gone";
+  percent?: number;
+  reason?: string;
+  path?: string;
+  landed_at?: number;
+  library_path?: string;
+  approved_at?: number;
+}
+
+/** Open the Downloads panel. */
+export const OPEN_DOWNLOADS = "dj-open-downloads";
+export function openDownloads() {
+  window.dispatchEvent(new Event(OPEN_DOWNLOADS));
+}
+
 async function slskdJSON<T>(
   method: string,
   path: string,
@@ -104,16 +155,32 @@ export const soulseekApi = {
       `/api/soulseek/search/${encodeURIComponent(id)}/finish`,
       want,
     ).then((r) => r.results),
-  /** `uri`: the wish it's for, whose row then shows the download. */
-  download: (r: SoulseekResult, uri?: string) =>
+  /** `want`: the track it's meant to be (`uri`: its wish, whose row then
+   *  shows the download; `setId`: the saved set it was found from). */
+  download: (r: SoulseekResult, want: DownloadWant) =>
     slskdJSON<{ queued: boolean }>("POST", "/api/soulseek/download", {
       username: r.username,
       filename: r.filename,
       size: r.size,
-      uri: uri ?? null,
+      uri: want.uri ?? null,
       // Chosen though it wasn't recognised: learnt as a name for the wish.
       picked_other: !r.match,
+      artist: want.artist,
+      title: want.title,
+      version: want.version,
+      set_id: want.setId ?? null,
     }),
+  /** Downloads started in the app, newest first (the Downloads panel). */
+  transfers: () =>
+    slskdJSON<{ downloads: Transfer[] }>("GET", "/api/soulseek/transfers").then(
+      (r) => r.downloads,
+    ),
+  /** Take one off the Downloads panel (the file stays where it is). */
+  dismissTransfer: (id: string) =>
+    slskdJSON<unknown>(
+      "DELETE",
+      `/api/soulseek/transfers/${encodeURIComponent(id)}`,
+    ),
   /** Start a search in slskd; open it with `openSoulseek(id)`. */
   search: (want: { artist: string; title: string; version: string }) =>
     slskdJSON<{ id: string }>("POST", "/api/soulseek/search", want).then(

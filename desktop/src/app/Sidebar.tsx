@@ -5,6 +5,8 @@ import {
   Download,
   Heart,
   Inbox,
+  ArrowDownToLine,
+  Loader2,
   Library,
   Radio,
   RefreshCw,
@@ -62,8 +64,13 @@ export function Sidebar({
   canBack,
   canForward,
   badges = {},
+  downloads,
+  onOpenDownloads,
 }: {
   badges?: Partial<Record<ViewId, number>>;
+  /** Soulseek downloads on their way, and arrived ones waiting to be checked. */
+  downloads?: { active: number; waiting: number };
+  onOpenDownloads?: () => void;
   active: ViewId;
   onSelect: (id: ViewId) => void;
   onBack: () => void;
@@ -239,6 +246,35 @@ export function Sidebar({
         ))}
       </nav>
       <div className="flex flex-col gap-0.5 border-t border-border/60 px-3 py-2">
+        {features.soulseek && onOpenDownloads && (
+          <button
+            onClick={onOpenDownloads}
+            className="flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-accent-foreground"
+          >
+            <ArrowDownToLine className="h-4 w-4" />
+            Downloads
+            {!!downloads?.active && (
+              <span
+                className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground"
+                title="Downloading"
+              >
+                <Loader2 className="h-3 w-3 animate-spin" />
+                {downloads.active}
+              </span>
+            )}
+            {!!downloads?.waiting && (
+              <span
+                className={cn(
+                  "rounded-full bg-sky-500/20 px-1.5 text-[11px] font-semibold text-sky-300",
+                  !downloads.active && "ml-auto",
+                )}
+                title="In Staging, waiting for you to check"
+              >
+                {downloads.waiting}
+              </span>
+            )}
+          </button>
+        )}
         {item("settings", "Settings", Settings)}
       </div>
       {ready ? (

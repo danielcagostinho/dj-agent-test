@@ -3,11 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ShareBanner } from "@/features/soulseek/Soulseek";
 import { Button } from "@/components/ui/button";
-import { type SoulseekResult, openSoulseek, soulseekApi } from "@/features/soulseek/api";
+import { type DownloadWant, type SoulseekResult, openDownloads, openSoulseek, soulseekApi } from "@/features/soulseek/api";
 import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
 
-type Want = { artist: string; title: string; version: string; uri?: string };
 
 // slskd only hands over a search's files once it has finished, and a search
 // runs 15s or more. Most answers come in the first few seconds, so stop it
@@ -25,7 +24,7 @@ export function SoulseekSearch({
   onWatchChange,
   onClose,
 }: {
-  want: Want;
+  want: DownloadWant;
   /** Whether this wish is watched (checked on Soulseek daily). */
   watched?: boolean;
   onWatchChange?: () => void;
@@ -150,13 +149,14 @@ export function SoulseekSearch({
     const key = `${r.username}|${r.filename}`;
     setQueued((q) => ({ ...q, [key]: "busy" }));
     try {
-      await soulseekApi.download(r, want.uri);
+      await soulseekApi.download(r, want);
       setQueued((q) => ({ ...q, [key]: "queued" }));
     } catch {
       setQueued((q) => ({ ...q, [key]: "failed" }));
     }
   }
 
+  const started = Object.values(queued).filter((v) => v === "queued").length;
   const matches = results?.filter((r) => r.match) ?? [];
   const others = results?.filter((r) => !r.match) ?? [];
 
@@ -204,12 +204,17 @@ export function SoulseekSearch({
           {r.free_slot ? "Free slot" : `Queue ${r.queue}`} · {r.speed_kbs} KB/s
         </span>
         {state === "queued" ? (
-          <span
-            className="flex w-9 shrink-0 justify-center text-emerald-300"
-            title="Downloading in Soulseek"
+          <button
+            className="flex h-8 w-9 shrink-0 items-center justify-center rounded-md text-emerald-300 hover:bg-accent"
+            title="Downloading: see it in Downloads"
+            aria-label="See it in Downloads"
+            onClick={() => {
+              onClose();
+              openDownloads();
+            }}
           >
             <Check className="h-4 w-4" />
-          </span>
+          </button>
         ) : (
           <Button
             size="sm"
@@ -314,10 +319,28 @@ export function SoulseekSearch({
             </>
           )}
         </div>
+        {started > 0 && (
+          <div className="flex items-center gap-3 border-t border-sky-500/30 bg-sky-500/10 px-6 py-2.5 text-sm">
+            <Loader2 className="h-4 w-4 animate-spin text-sky-300" />
+            <span className="flex-1">
+              Downloading {started === 1 ? "1 file" : `${started} files`}. It
+              lands in Staging for you to check before it goes in your library.
+            </span>
+            <Button
+              size="sm"
+              onClick={() => {
+                onClose();
+                openDownloads();
+              }}
+            >
+              See in Downloads
+            </Button>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-3">
           <p className="text-xs text-muted-foreground">
-            Downloads land in your Staging folder (just the file) and show up on
-            your wishlist.
+            Downloads land in your Staging folder (just the file), to check in
+            Downloads.
           </p>
           <div className="flex shrink-0 gap-2">
             {want.uri && (

@@ -59,6 +59,7 @@ export function SetDetail({
     /** The wish it is, if on the wishlist: the download counts for it. */
     uri?: string;
     watched?: boolean;
+    setId?: string;
   } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const tracks = set.tracklist ?? [];
@@ -474,6 +475,7 @@ export function SetDetail({
                           version: t.version ?? "",
                           uri: st?.wish ?? undefined,
                           watched: !!st?.watched,
+                          setId: preview ? undefined : set.id,
                         });
                       }}
                       title="Find and download this track on Soulseek"

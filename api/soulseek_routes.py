@@ -15,10 +15,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from dj_agent import soulseek
 from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
+from dj_agent.downloads import DownloadLog
 from dj_agent.slskd_runtime import SlskdRuntime
 from dj_agent.soulseek_watch import FoundStore, SoulseekWatcher, ranked_results
 
@@ -64,11 +66,16 @@ def slskd_inbox() -> Path:
 soulseek_arrivals = soulseek.ArrivalLog(Path(DEFAULT_CONFIG_PATH).parent / "soulseek_arrivals.json")
 
 
+download_log = DownloadLog(Path(DEFAULT_CONFIG_PATH).parent / "downloads.json")
+
+
 def _collect_once(inbox: Path, target: str, *, now: float | None = None) -> None:
     """Move finished downloads in (just the file) and remember they're from
-    Soulseek, for Staging's tag."""
-    moved = soulseek.collect(inbox, target)
-    soulseek_arrivals.add(moved, time.time() if now is None else now)
+    Soulseek, for Staging's tag, and which download each was."""
+    now = time.time() if now is None else now
+    moved = soulseek.collect_named(inbox, target)
+    soulseek_arrivals.add([t for _, t in moved], now)
+    download_log.landed(moved, now)
 
 
 def _collect_downloads(stop: threading.Event) -> None:
@@ -314,6 +321,12 @@ class SlskdDownloadIn(BaseModel):
     uri: str | None = None
     # Not recognised as the track, but chosen: learn its name for the wish.
     picked_other: bool = False
+    # The track it's meant to be, and the saved set it was found from, for
+    # the Downloads panel.
+    artist: str = ""
+    title: str = ""
+    version: str = ""
+    set_id: str | None = None
 
 
 @router.post("/api/soulseek/download", status_code=202)
@@ -329,7 +342,45 @@ def soulseek_download(req: SlskdDownloadIn) -> dict:
         soulseek_found.downloading(
             req.uri, req.username, req.filename, time.time(), picked_other=req.picked_other
         )
+    download_log.add(
+        req.username,
+        req.filename,
+        req.size,
+        {"artist": req.artist, "title": req.title, "version": req.version},
+        uri=req.uri,
+        set_id=req.set_id,
+        now=time.time(),
+    )
     return {"queued": True}
+
+
+@router.get("/api/soulseek/transfers")
+def soulseek_transfers() -> dict:
+    """Downloads started in the app, newest first: queued / downloading
+    (percent) / failed / done (being moved in) in slskd, then "arrived" (in
+    Staging, at `path`), "approved" (in the library) or "gone" (removed from
+    Staging by hand)."""
+    _soulseek_on()
+    states = download_states()
+    out = []
+    for d in download_log.items():
+        if d.get("approved_at"):
+            d["state"] = "approved"
+        elif d.get("path"):
+            d["state"] = "arrived" if Path(d["path"]).exists() else "gone"
+        else:
+            d.update(states.get((d["username"], d["filename"]), {"state": "unknown"}))
+        out.append(d)
+    return {"downloads": out}
+
+
+@router.delete("/api/soulseek/transfers/{download_id}", status_code=204)
+def soulseek_transfer_dismiss(download_id: str) -> Response:
+    """Take a download off the Downloads panel (the file stays where it is)."""
+    _soulseek_on()
+    if not download_log.dismiss(download_id):
+        raise HTTPException(status_code=404, detail="no such download")
+    return Response(status_code=204)
 
 
 def _running_client() -> soulseek.SlskdClient | None:

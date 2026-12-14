@@ -23,6 +23,7 @@ import { type LibraryRow, type StagingRow, api } from "@/lib/api";
 import { StagingEditor, type StagingForm } from "@/features/staging/StagingEditor";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { cn } from "@/lib/utils";
+import { approveStaged } from "@/features/staging/approve";
 
 // The player speaks LibraryRow; a staging file only has partial info, so fill the
 // rest with harmless defaults (the player reads path/title/version/artist/format).
@@ -141,19 +142,7 @@ export function StagingView({
     setApproving(r.path);
     setRemoveNote(null);
     try {
-      const f = await formFor(r);
-      const m = f.meta?.match ?? null;
-      const res = await stagingApi.approve({
-        path: r.path,
-        artist: f.artist,
-        title: f.title,
-        version: f.version,
-        genre: f.genre,
-        album: m?.album ?? "",
-        year: f.meta?.year ?? "",
-        match: m,
-        match_kind: f.meta?.kind ?? "exact",
-      });
+      const res = await approveStaged(r.path, await formFor(r));
       setRows((cur) => cur.filter((x) => x.path !== r.path));
       setEditing((cur) => (cur === r.path ? null : cur));
       setRemoveNote(`Added to your library: ${res.name}`);

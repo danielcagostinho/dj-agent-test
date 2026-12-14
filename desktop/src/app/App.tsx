@@ -25,6 +25,9 @@ import { SpotifyView } from "@/features/search/Search";
 import { WishlistView } from "@/features/wishlist/Wishlist";
 import { StagingView } from "@/features/staging/Staging";
 import { readStored, writeStored } from "@/lib/stored";
+import { DownloadsPanel } from "@/features/soulseek/DownloadsPanel";
+import { useTransfers } from "@/features/soulseek/useTransfers";
+import { OPEN_DOWNLOADS } from "@/features/soulseek/api";
 
 const VIEWS: ViewId[] = [
   "spotify",
@@ -44,6 +47,17 @@ export default function App() {
   // Wished-for tracks that turned up in staging or the library.
   const arrivals = useWishlistArrivals();
   const finds = useSoulseekFinds();
+  // Soulseek downloads, followed into Staging (the Downloads panel).
+  const transfers = useTransfers();
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      setDownloadsOpen(true);
+      void transfers.reload();
+    };
+    window.addEventListener(OPEN_DOWNLOADS, open);
+    return () => window.removeEventListener(OPEN_DOWNLOADS, open);
+  }, [transfers.reload]);
   // 1001Tracklists, shown over the main area when opened from anywhere.
   const [tracklistsOpen, setTracklistsOpen] = useState(false);
   // Where it was opened from: a set or the wishlist can import a tracklist.
@@ -188,7 +202,15 @@ export default function App() {
             canBack={hiRef.current > 0}
             canForward={hiRef.current < histRef.current.length - 1}
             badges={{ wishlist: arrivals.waiting.length }}
+            downloads={{ active: transfers.active, waiting: transfers.waiting }}
+            onOpenDownloads={() => setDownloadsOpen(true)}
           />
+          {downloadsOpen && (
+            <DownloadsPanel
+              transfers={transfers}
+              onClose={() => setDownloadsOpen(false)}
+            />
+          )}
           <main className="relative min-w-0 flex-1">
             {tracklistsOpen && (
               <TracklistsPanel

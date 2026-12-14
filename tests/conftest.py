@@ -15,6 +15,14 @@ def _soulseek_routes_follow_server_config(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _downloads_stay_in_the_test(monkeypatch, tmp_path):
+    # Downloads started through the API are logged: never into the user's own log.
+    from dj_agent.downloads import DownloadLog
+
+    monkeypatch.setattr(sk, "download_log", DownloadLog(tmp_path / "downloads-log.json"))
+
+
+@pytest.fixture(autouse=True)
 def _bpm_key_estimates_stay_in_the_test(monkeypatch, tmp_path):
     # /api/library analyses files without tags: never into the user's own cache.
     from dj_agent.analysis import AnalysisCache

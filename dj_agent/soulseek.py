@@ -212,6 +212,11 @@ def collect(inbox: str | Path, dest: str | Path) -> list[Path]:
     """Move finished downloads (slskd only puts complete files in `inbox`) into
     `dest` as just the file, not the sharer's folders. Music files only; never
     overwrites (a taken name gets " (2)"); emptied folders are removed."""
+    return [target for _, target in collect_named(inbox, dest)]
+
+
+def collect_named(inbox: str | Path, dest: str | Path) -> list[tuple[str, Path]]:
+    """`collect`, saying what each file was called in the inbox."""
     inbox, dest = Path(inbox), Path(dest)
     if not inbox.is_dir() or not dest.is_dir():
         return []
@@ -220,7 +225,7 @@ def collect(inbox: str | Path, dest: str | Path) -> list[Path]:
         if f.is_file() and f.suffix.lower() in AUDIO:
             target = _free(dest / f.name)
             shutil.move(str(f), target)
-            moved.append(target)
+            moved.append((f.name, target))
     for d in sorted((p for p in inbox.rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
         with contextlib.suppress(OSError):
             d.rmdir()  # only if empty
