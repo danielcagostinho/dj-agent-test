@@ -2,7 +2,7 @@
 // track, add to the wishlist, find on Soulseek).
 import { setSearchQuery } from "@/features/sets/setQuery";
 import { useFeatures } from "@/lib/useFeatures";
-import { Crosshair, ExternalLink, ListMusic, ListPlus, Loader2, Plus, Trash2, X, RefreshCw, Download } from "lucide-react";
+import { Crosshair, ExternalLink, ListMusic, ListPlus, Loader2, Plus, Trash2, X, Download, PenLine } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { clock } from "@/lib/clock";
@@ -13,12 +13,13 @@ import { TracklistImport } from "@/features/wishlist/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { CratePicker } from "@/features/sets/SetCrates";
-import { type Crate, type SavedSet, type TrackStatus, setsApi } from "@/features/sets/api";
+import { type Crate, type SavedSet, type TracklistSource, type TrackStatus, setsApi } from "@/features/sets/api";
 import { isTracklistsUrl, open1001 } from "@/features/tracklists/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 import { TracklistEditor } from "@/features/sets/TracklistEditor";
+import { SOURCE_LABEL, TracklistSources } from "@/features/sets/TracklistSources";
 
 export const PLATFORM = { youtube: "YouTube", soundcloud: "SoundCloud" } as const;
 
@@ -42,7 +43,9 @@ export function SetDetail({
 }) {
   const preview = !!onSave;
   const player = useSetPlayer();
-  const [editing, setEditing] = useState(false);
+  // Editing the shown tracklist, or writing one from scratch: either way it's
+  // saved as the user's own.
+  const [editing, setEditing] = useState<"edit" | "new" | null>(null);
   const [importing, setImporting] = useState(false);
   const [makingPlaylist, setMakingPlaylist] = useState(false);
   const sp = useSpotify();
@@ -59,71 +62,42 @@ export function SetDetail({
   } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const tracks = set.tracklist ?? [];
-  const [fetching, setFetching] = useState(false);
-  const [chapterNote, setChapterNote] = useState<string | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [sourceNote, setSourceNote] = useState<string | null>(null);
 
-  async function getChapters() {
-    setFetching(true);
-    setChapterNote(null);
+  async function lookAgain() {
+    setLooking(true);
+    setSourceNote(null);
     try {
-      onChanged(await setsApi.chapters(set.id));
-      setEditing(false);
+      onChanged(await setsApi.refreshSources(set.id));
     } catch (e) {
-      setChapterNote(e instanceof Error ? e.message : String(e));
+      setSourceNote(e instanceof Error ? e.message : String(e));
     } finally {
-      setFetching(false);
+      setLooking(false);
     }
   }
-  // A set with no tracklist that hasn't been looked at yet (e.g. saved by an
-  // older version): look on its page now instead of asking for a paste.
+  async function pickSource(source: TracklistSource) {
+    setSourceNote(null);
+    setEditing(null);
+    try {
+      onChanged(await setsApi.selectSource(set.id, source));
+    } catch (e) {
+      setSourceNote(e instanceof Error ? e.message : String(e));
+    }
+  }
+  // A set whose page hasn't been looked at for its tracklists yet (e.g. saved
+  // by an older version): look now, once.
   useEffect(() => {
-    if (!tracks.length && !set.tracklist_checked) void getChapters();
+    if (!preview && !set.sources_checked) void lookAgain();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set.id]);
-  const yt = set.platform === "youtube";
   const findQuery = setSearchQuery(set.title);
-  const find1001 = (
-    <Button
-      size="sm"
-      variant="ghost"
-      onClick={() =>
-        open1001({
-          query: findQuery,
-          target: { kind: "set", setId: set.id, title: set.title },
-        })
-      }
-      title="Search 1001Tracklists for this set (in its own window; sign in once)"
-      className="shrink-0 text-sky-300 hover:text-sky-200"
-    >
-      Find on 1001Tracklists <ExternalLink className="h-3.5 w-3.5" />
-    </Button>
-  );
-  const chaptersButton = (
-    <Button
-      size="sm"
-      variant="ghost"
-      onClick={() => void getChapters()}
-      disabled={fetching}
-      title={
-        yt
-          ? "Read the tracks from the video's chapters (its description's timestamps)"
-          : "Read the tracklist from the SoundCloud description"
-      }
-    >
-      {fetching ? (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-      ) : (
-        <ListMusic className="h-3.5 w-3.5" />
-      )}
-      {tracks.length
-        ? yt
-          ? "Refresh from chapters"
-          : "Refresh from SoundCloud"
-        : yt
-          ? "Get chapters from YouTube"
-          : "Get tracklist from SoundCloud"}
-    </Button>
-  );
+  const find1001 = () =>
+    open1001({
+      query: findQuery,
+      target: { kind: "set", setId: set.id, title: set.title },
+    });
+  const source = set.tracklist_source ?? null;
   const canSeek = !!set.embed;
   function playFrom(at: number) {
     if (player.current?.id !== set.id) player.load(set, { play: true });
@@ -256,14 +230,8 @@ export function SetDetail({
             {tracks.length > 0 && (
               <p className="truncate pl-6 text-xs text-muted-foreground">
                 {tracks.length} tracks
-                {set.tracklist_source === "youtube" &&
-                  " · from the video's chapters"}
-                {set.tracklist_source === "soundcloud" &&
-                  " · from the SoundCloud description"}
-                {set.tracklist_source === "youtube_comment" &&
-                  " · from a YouTube comment"}
-                {set.tracklist_source === "pasted" && " · pasted"}
-                {fetching && " · reading again…"}
+                {source && ` · ${SOURCE_LABEL[source]}`}
+                {looking && " · looking again…"}
               </p>
             )}
           </div>
@@ -277,6 +245,20 @@ export function SetDetail({
                   title="Scroll the tracklist to the track playing now"
                 >
                   <Crosshair className="h-3.5 w-3.5" /> Now playing
+                </Button>
+              )}
+              {!preview && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setEditing("edit")}
+                  title={
+                    source === "custom"
+                      ? "Edit your tracklist"
+                      : "Edit this tracklist (saved as your own; this one stays)"
+                  }
+                >
+                  <PenLine className="h-3.5 w-3.5" /> Edit
                 </Button>
               )}
               <Button
@@ -305,26 +287,7 @@ export function SetDetail({
                               })
                             : window.open(set.tracklist_url!, "_blank"),
                       }
-                    : !preview && {
-                        label: "Find on 1001Tracklists",
-                        icon: <ExternalLink />,
-                        title:
-                          "Search 1001Tracklists for this set (in its own window; sign in once)",
-                        onSelect: () =>
-                          open1001({
-                            query: findQuery,
-                            target: { kind: "set", setId: set.id, title: set.title },
-                          }),
-                      },
-                  !preview && {
-                    label: yt ? "Read again from chapters" : "Read again from SoundCloud",
-                    icon: <RefreshCw />,
-                    disabled: fetching,
-                    title: yt
-                      ? "Read the tracks from the video's chapters (its description's timestamps)"
-                      : "Read the tracklist from the SoundCloud description",
-                    onSelect: () => void getChapters(),
-                  },
+                    : null,
                   features.spotify && {
                     label: "Make Spotify playlist",
                     icon: <SpotifyIcon />,
@@ -364,14 +327,20 @@ export function SetDetail({
             </Button>
           </div>
         )}
-        {(tracks.length === 0 || editing) && !preview && (
-          <div className="mb-2 flex items-center gap-1">
-            {chaptersButton}
-            {find1001}
+        {!preview && (
+          <div className="mb-2">
+            <TracklistSources
+              set={set}
+              looking={looking}
+              onPick={(src) => void pickSource(src)}
+              onFind1001={find1001}
+              onWriteOwn={() => setEditing("new")}
+              onLookAgain={() => void lookAgain()}
+            />
           </div>
         )}
-        {chapterNote && (
-          <p className="mb-2 text-xs text-amber-300">{chapterNote}</p>
+        {sourceNote && (
+          <p className="mb-2 text-xs text-amber-300">{sourceNote}</p>
         )}
         {added !== null && (
           <p className="mb-2 text-xs text-sky-300">
@@ -379,7 +348,22 @@ export function SetDetail({
           </p>
         )}
 
-        {tracks.length === 0 && fetching ? (
+        {editing ? (
+          <TracklistEditor
+            set={set}
+            initial={editing === "edit" ? set.tracklist_text ?? "" : ""}
+            note={
+              editing === "edit" && source && source !== "custom"
+                ? `Your changes are saved as Your own. The ${SOURCE_LABEL[source]} tracklist stays, to switch back to.`
+                : null
+            }
+            onSaved={(s) => {
+              onChanged(s);
+              setEditing(null);
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        ) : tracks.length === 0 && looking ? (
           <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Looking for a tracklist
             on {PLATFORM[set.platform]}…
@@ -389,15 +373,10 @@ export function SetDetail({
             No tracklist found on {PLATFORM[set.platform]}. Save the set to add
             one (or find it on 1001Tracklists).
           </p>
-        ) : tracks.length === 0 || editing ? (
-          <TracklistEditor
-            set={set}
-            onSaved={(s) => {
-              onChanged(s);
-              setEditing(false);
-            }}
-            onCancel={editing ? () => setEditing(false) : undefined}
-          />
+        ) : tracks.length === 0 ? (
+          <p className="rounded-md border border-dashed border-border/60 px-4 py-6 text-center text-sm text-muted-foreground">
+            No tracklist yet. Find it on 1001Tracklists, or write your own.
+          </p>
         ) : (
           <ol
             ref={listRef}

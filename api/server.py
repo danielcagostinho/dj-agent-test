@@ -17,6 +17,7 @@ import os
 import re
 import threading
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -55,8 +56,8 @@ from dj_agent.quality import QualityCache, QualityScanner
 from dj_agent.sets import (
     SearchBusy,
     SetsStore,
-    fetch_chapters,
     fetch_details,
+    fetch_youtube_sources,
     parse_set_url,
     search_youtube,
     tracklist_from_description,
@@ -1651,11 +1652,13 @@ def sets_preview(url: str) -> dict:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail="couldn't reach the site; try again") from exc
-    # Its tracklist too (chapters, a top comment, the description), so it can be
+    # Its tracklists too (chapters, description, a top comment), so it can be
     # looked at before saving. Best effort.
-    text, source = "", None
+    found: dict[str, str] = {}
     with contextlib.suppress(Exception):
-        text, source = _description_tracklist(link, details)
+        found = _page_sources(link, details)
+    source = next(iter(found), None)
+    text = found.get(source, "") if source else ""
     return {
         "set": {
             "id": f"preview:{link['platform']}:{link['key']}",
@@ -1668,7 +1671,9 @@ def sets_preview(url: str) -> dict:
             "tracklist": parse_tracklist(text) or None if text else None,
             "tracklist_text": text or None,
             "tracklist_url": None,
-            "tracklist_source": source if text else None,
+            "tracklist_source": source,
+            "tracklist_sources": found,
+            "sources_checked": True,
             "tracklist_checked": True,
         },
         "saved": None,
@@ -1701,22 +1706,20 @@ def sets_add(req: SetIn) -> JSONResponse:
         # The video's chapters, or the SoundCloud description's tracklist, are
         # often the set's tracklist. Best effort: never fails a save.
         with contextlib.suppress(Exception):
-            text, source = _description_tracklist(link, details)
-            if text:
-                s = sets.set_tracklist(s["id"], text=text, url=None, source=source) or s
+            s = sets.set_sources(s["id"], _page_sources(link, details)) or s
         sets.mark_checked(s["id"])
         s = next((x for x in sets.all() if x["id"] == s["id"]), s)
     return JSONResponse({"set": s, "added": added}, status_code=201 if added else 200)
 
 
-def _description_tracklist(link: dict, details: dict | None = None) -> tuple[str, str]:
-    """A set's tracklist from its page: a YouTube video's chapters, or the
-    tracklist in a SoundCloud upload's description. ("", source) if none."""
+def _page_sources(link: dict, details: dict | None = None) -> dict[str, str]:
+    """The tracklists a set's page offers: a YouTube video's chapters,
+    description and top comment, or a SoundCloud upload's description."""
     if link["platform"] == "youtube":
-        text, where = fetch_chapters(link["key"], with_source=True)
-        return text, "youtube" if where == "description" else "youtube_comment"
+        return fetch_youtube_sources(link["key"])
     details = details if details is not None else fetch_details(link)
-    return tracklist_from_description(details.get("description") or ""), "soundcloud"
+    text = tracklist_from_description(details.get("description") or "")
+    return {"description": text} if text else {}
 
 
 @api.get("/api/sets/{set_id}/status")
@@ -1838,35 +1841,29 @@ def _brief(t: dict, library: LibraryIndex | None) -> dict:
     }
 
 
-@api.post("/api/sets/{set_id}/chapters")
-def sets_chapters(set_id: str) -> dict:
-    """Fill a set's tracklist from its page (replacing it): a YouTube video's
-    chapters, or a SoundCloud upload's description."""
+@api.post("/api/sets/{set_id}/sources")
+def sets_sources(set_id: str) -> dict:
+    """Look on a set's page again for the tracklists it offers (chapters,
+    description, a top comment). The one shown stays the user's choice."""
     s = next((x for x in sets.all() if x["id"] == set_id), None)
     if not s:
         raise HTTPException(status_code=404, detail="no such set")
     try:
-        text, source = _description_tracklist(s)
+        found = _page_sources(s)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=502, detail="couldn't reach the site; try again later"
         ) from exc
-    sets.mark_checked(set_id)
-    if not text:
-        where = (
-            "video has no tracklist in its chapters or top comments"
-            if source.startswith("youtube")
-            else "description has no tracklist"
-        )
-        raise HTTPException(status_code=404, detail=f"this {where}")
-    return {"set": sets.set_tracklist(set_id, text=text, url=s.get("tracklist_url"), source=source)}
+    return {"set": sets.set_sources(set_id, found)}
 
 
 class SetTracklistIn(BaseModel):
     text: str
     url: str | None = None
+    # "custom": typed, pasted or edited by the user; "1001": a 1001Tracklists import.
+    source: Literal["custom", "1001"] = "custom"
 
 
 @api.put("/api/sets/{set_id}/tracklist")
@@ -1874,7 +1871,23 @@ def sets_tracklist(set_id: str, req: SetTracklistIn) -> dict:
     url = (req.url or "").strip() or None
     if url and not re.match(r"^https?://\S+$", url):
         raise HTTPException(status_code=400, detail="the tracklist link must be a web address")
-    s = sets.set_tracklist(set_id, text=req.text, url=url)
+    s = sets.set_tracklist(set_id, text=req.text, url=url, source=req.source)
+    if not s:
+        raise HTTPException(status_code=404, detail="no such set")
+    return {"set": s}
+
+
+class SourceIn(BaseModel):
+    source: Literal["1001", "chapters", "description", "comment", "custom"]
+
+
+@api.put("/api/sets/{set_id}/tracklist/source")
+def sets_tracklist_source(set_id: str, req: SourceIn) -> dict:
+    """Show the set's tracklist from another source it has."""
+    try:
+        s = sets.select_source(set_id, req.source)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="no tracklist from there yet") from exc
     if not s:
         raise HTTPException(status_code=404, detail="no such set")
     return {"set": s}

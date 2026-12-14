@@ -85,7 +85,7 @@ export default function App() {
     const target = tracklistsTarget;
     setTracklistsOpen(false);
     if (target?.kind === "set") {
-      await setsApi.setTracklist(target.setId, text, url);
+      await setsApi.setTracklist(target.setId, text, url, "1001");
       window.dispatchEvent(new Event(SETS_CHANGED));
     } else if (target?.kind === "wishlist") {
       setWishlistImport({ text, url });

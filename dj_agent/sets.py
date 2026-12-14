@@ -147,29 +147,59 @@ def _timed_lines(text: str) -> list[str]:
     return [t["line"] for t in parse_tracklist(text) if t["at"] is not None]
 
 
-def fetch_chapters(
-    video_id: str, *, http: Callable[[str], dict] = _proxy_json, with_source: bool = False
-):
-    """The track lines of a YouTube set, as text ready to store as its
-    tracklist: its chapters (the timestamped "Artist - Title" lines of the
-    description, which YouTube builds chapters from), or else the top comment
-    with the most timestamped tracks (tracklists are often posted or pinned
-    there). "" if neither has one. `with_source` also says where it came from
-    ("description" or "comment")."""
+# Where a set's tracklist can come from. The page's own: a YouTube video's
+# chapters (the description's timestamped lines), its whole description's track
+# lines, or the top comment's; a SoundCloud upload's description. Then a
+# 1001Tracklists import, and the user's own (typed, pasted, or an edit of any).
+PAGE_SOURCES = ("chapters", "description", "comment")
+SAVED_SOURCES = ("1001", "custom")
+SOURCES = ("1001", *PAGE_SOURCES, "custom")
+# What sets saved before sources were kept called theirs.
+_OLD_SOURCES = {"youtube": "chapters", "youtube_comment": "comment", "soundcloud": "description"}
+_1001_LINK = re.compile(r"^https?://(?:www\.)?(?:1001tracklists\.com|1001\.tl)/", re.I)
+
+
+def fetch_youtube_sources(
+    video_id: str, *, http: Callable[[str], dict] = _proxy_json
+) -> dict[str, str]:
+    """The tracklists a YouTube set's page offers, as text ready to store:
+    "chapters" (the description's timestamped "Artist - Title" lines, which
+    YouTube builds chapters from), "description" (every track line in it), and,
+    only when there are no chapters, "comment" (the top comment with the most
+    timestamped tracks: tracklists are often posted or pinned there). Only
+    those found."""
     base = PROXY_URL.rstrip("/").removesuffix("/v1")
     description = http(f"{base}/yt/video/{video_id}").get("description") or ""
-    lines, where = _timed_lines(description), "description"
-    if not lines:
+    found = {
+        "chapters": "\n".join(_timed_lines(description)),
+        "description": tracklist_from_description(description),
+    }
+    if not found["chapters"]:
         best: list[str] = []
         best_likes = -1
         for c in http(f"{base}/yt/comments/{video_id}").get("items") or []:
-            found = _timed_lines(c.get("text") or "")
+            lines = _timed_lines(c.get("text") or "")
             likes = c.get("likes") or 0
-            if len(found) >= MIN_COMMENT_TRACKS and (len(found), likes) > (len(best), best_likes):
-                best, best_likes = found, likes
-        lines, where = best, "comment"
-    text = "\n".join(lines)
-    return (text, where) if with_source else text
+            if len(lines) >= MIN_COMMENT_TRACKS and (len(lines), likes) > (len(best), best_likes):
+                best, best_likes = lines, likes
+        found["comment"] = "\n".join(best)
+    return {k: v for k, v in found.items() if v}
+
+
+def _with_sources(s: dict) -> dict:
+    """A stored set with `tracklist_sources` (sets saved before there were
+    sources hold just the one tracklist, named for where it came from)."""
+    if "tracklist_sources" in s:
+        return s
+    source = s.get("tracklist_source")
+    text = s.get("tracklist_text")
+    if source == "pasted":
+        source = "1001" if _1001_LINK.match(s.get("tracklist_url") or "") else "custom"
+    source = _OLD_SOURCES.get(source, source)
+    s["tracklist_source"] = source if text else None
+    s["tracklist_sources"] = {source: text} if text and source else {}
+    s["sources_checked"] = False
+    return s
 
 
 class SetsStore:
@@ -181,7 +211,7 @@ class SetsStore:
     def _load(self) -> tuple[list[dict], list[dict]]:
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
-            sets = [s for s in data["sets"] if isinstance(s, dict) and s.get("id")]
+            sets = [_with_sources(s) for s in data["sets"] if isinstance(s, dict) and s.get("id")]
         except (OSError, ValueError, KeyError, TypeError):
             return [], []
         crates = data.get("crates") if isinstance(data.get("crates"), list) else []
@@ -210,6 +240,8 @@ class SetsStore:
                 s["favorite"] = bool(s.get("favorite"))
                 s["position"] = int(s.get("position") or 0)
                 s["crates"] = list(s.get("crates") or [])
+                s["tracklist_sources"] = dict(s.get("tracklist_sources") or {})
+                s["sources_checked"] = bool(s.get("sources_checked"))
                 s["tracklist_checked"] = bool(s.get("tracklist_checked") or s.get("tracklist"))
                 out.append(s)
             return sorted(out, key=lambda s: (s["favorite"], s.get("added_at", 0)), reverse=True)
@@ -241,27 +273,79 @@ class SetsStore:
                 "tracklist_text": None,
                 "tracklist_url": None,
                 "tracklist_source": None,
+                "tracklist_sources": {},
+                "sources_checked": False,
             }
             self._sets.append(s)
             self._save()
             return s, True
 
+    def _get(self, set_id: str) -> dict | None:
+        return next((x for x in self._sets if x["id"] == set_id), None)
+
+    def _show(self, s: dict, source: str | None) -> None:
+        """Make `source`'s tracklist the one shown (none if None)."""
+        text = s["tracklist_sources"].get(source) if source else None
+        s["tracklist_source"] = source if text else None
+        s["tracklist_text"] = text or None
+        s["tracklist"] = (parse_tracklist(text) or None) if text else None
+
+    def _fresh(self, set_id: str) -> dict:
+        return next(x for x in self.all() if x["id"] == set_id)
+
     def set_tracklist(
-        self, set_id: str, *, text: str, url: str | None, source: str = "pasted"
+        self, set_id: str, *, text: str, url: str | None, source: str = "custom"
     ) -> dict | None:
-        """Attach (or replace) a set's tracklist, its page link, and where it came
-        from ("pasted", or "youtube" for the video's chapters)."""
+        """Save a tracklist the user typed, pasted or edited ("custom"), or
+        imported from 1001Tracklists ("1001"), with its page link, and show it.
+        The others found for the set stay, to switch back to."""
+        if source not in SAVED_SOURCES:
+            raise ValueError(f"not a saved source: {source}")
         with self._lock:
-            s = next((x for x in self._sets if x["id"] == set_id), None)
+            s = self._get(set_id)
             if not s:
                 return None
             text = text[:100_000]
-            s["tracklist_text"] = text
-            s["tracklist"] = parse_tracklist(text) if text.strip() else None
+            if text.strip():
+                s["tracklist_sources"][source] = text
+            else:
+                s["tracklist_sources"].pop(source, None)
             s["tracklist_url"] = url or None
-            s["tracklist_source"] = source if s["tracklist"] else None
+            self._show(s, source)
             self._save()
-        return next(x for x in self.all() if x["id"] == set_id)
+        return self._fresh(set_id)
+
+    def set_sources(self, set_id: str, found: dict[str, str]) -> dict | None:
+        """What the set's page offers now (`PAGE_SOURCES`, replacing what it
+        offered before). The tracklist shown stays the user's choice; with none
+        yet, the first found is shown (chapters, description, comment)."""
+        with self._lock:
+            s = self._get(set_id)
+            if not s:
+                return None
+            kept = {k: v for k, v in s["tracklist_sources"].items() if k not in PAGE_SOURCES}
+            new = {k: found[k] for k in PAGE_SOURCES if found.get(k)}
+            s["tracklist_sources"] = {**kept, **new}
+            current = s.get("tracklist_source")
+            if current not in s["tracklist_sources"]:
+                current = next(iter(new), None) or next(iter(kept), None)
+            self._show(s, current)
+            s["sources_checked"] = True
+            s["tracklist_checked"] = True
+            self._save()
+        return self._fresh(set_id)
+
+    def select_source(self, set_id: str, source: str) -> dict | None:
+        """Show the tracklist from `source`. KeyError if it has none."""
+        with self._lock:
+            s = self._get(set_id)
+            if not s:
+                return None
+            if not s["tracklist_sources"].get(source):
+                raise KeyError(source)
+            self._show(s, source)
+            self._save()
+        return self._fresh(set_id)
 
     def mark_checked(self, set_id: str) -> None:
         """Its page has been looked at for a tracklist (found or not), so the

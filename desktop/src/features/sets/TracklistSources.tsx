@@ -1,0 +1,138 @@
+// Where a set's tracklist comes from: one choice per source, each showing how
+// many tracks it has (or that there's none, or that it hasn't been looked for).
+import { ExternalLink, Loader2, PenLine, RefreshCw } from "lucide-react";
+import type { ReactNode } from "react";
+import type { SavedSet, TracklistSource } from "@/features/sets/api";
+import { cn } from "@/lib/utils";
+
+const PAGE_SOURCES: TracklistSource[] = ["chapters", "description", "comment"];
+
+export const SOURCE_LABEL: Record<TracklistSource, string> = {
+  "1001": "1001Tracklists",
+  chapters: "Chapters",
+  description: "Description",
+  comment: "Comment",
+  custom: "Your own",
+};
+
+/** Tracks in a stored tracklist's text (one per line). */
+function count(text: string | undefined) {
+  return text ? text.split("\n").filter((l) => l.trim()).length : 0;
+}
+
+export function TracklistSources({
+  set,
+  looking,
+  onPick,
+  onFind1001,
+  onWriteOwn,
+  onLookAgain,
+}: {
+  set: SavedSet;
+  /** The page is being looked at for its tracklists. */
+  looking: boolean;
+  onPick: (source: TracklistSource) => void;
+  onFind1001: () => void;
+  onWriteOwn: () => void;
+  onLookAgain: () => void;
+}) {
+  const yt = set.platform === "youtube";
+  const site = yt ? "YouTube" : "SoundCloud";
+  const found = set.tracklist_sources ?? {};
+  const current = set.tracklist_source ?? null;
+
+  const where: Record<TracklistSource, string> = {
+    "1001": "1001Tracklists",
+    chapters: "the video's chapters",
+    description: `the ${site} description`,
+    comment: "the top comment",
+    custom: "your own",
+  };
+
+  const options: TracklistSource[] = [
+    "1001",
+    ...(yt ? (["chapters"] as const) : []),
+    "description",
+    // A comment is only worth offering when one had a tracklist.
+    ...(found.comment ? (["comment"] as const) : []),
+    "custom",
+  ];
+
+  function option(source: TracklistSource) {
+    const n = count(found[source]);
+    const page = PAGE_SOURCES.includes(source);
+    let detail: ReactNode = n || null;
+    let title = `Show the tracklist from ${where[source]} (${n} tracks)`;
+    let onClick = () => onPick(source);
+    let disabled = false;
+    if (!n && source === "1001") {
+      detail = <ExternalLink className="h-3 w-3" />;
+      title = "Find this set on 1001Tracklists and import its tracklist";
+      onClick = onFind1001;
+    } else if (!n && source === "custom") {
+      detail = <PenLine className="h-3 w-3" />;
+      title = "Type or paste the tracklist yourself";
+      onClick = onWriteOwn;
+    } else if (!n && page && (looking || !set.sources_checked)) {
+      detail = looking ? <Loader2 className="h-3 w-3 animate-spin" /> : "?";
+      title = `Look for a tracklist in ${where[source]}`;
+      onClick = onLookAgain;
+      disabled = looking;
+    } else if (!n) {
+      detail = "None";
+      title = `No tracklist in ${where[source]}`;
+      disabled = true;
+    }
+    const on = current === source;
+    return (
+      <button
+        key={source}
+        role="radio"
+        aria-checked={on}
+        disabled={disabled}
+        title={title}
+        onClick={on ? undefined : onClick}
+        className={cn(
+          "flex items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-colors",
+          on
+            ? "bg-accent font-medium text-foreground shadow-sm"
+            : "text-muted-foreground hover:text-foreground",
+          disabled && "pointer-events-none opacity-50",
+        )}
+      >
+        {SOURCE_LABEL[source]}
+        {detail !== null && (
+          <span
+            className={cn(
+              "tabular-nums",
+              on ? "text-muted-foreground" : "text-muted-foreground/70",
+            )}
+          >
+            {detail}
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-1">
+      <div
+        role="radiogroup"
+        aria-label="Where the tracklist comes from"
+        className="flex flex-wrap items-center gap-0.5 rounded-md border border-border/60 p-0.5"
+      >
+        {options.map(option)}
+      </div>
+      <button
+        onClick={onLookAgain}
+        disabled={looking}
+        title={`Look on ${site} again for its chapters and description`}
+        aria-label={`Look on ${site} again`}
+        className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+      >
+        <RefreshCw className={cn("h-3.5 w-3.5", looking && "animate-spin")} />
+      </button>
+    </div>
+  );
+}

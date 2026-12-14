@@ -4,6 +4,8 @@ optional tracklist."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -156,14 +158,26 @@ def test_the_api_says_when_a_set_cant_be_found(monkeypatch, tmp_path):
     assert res.status_code == 404
 
 
-def test_chapters_are_read_from_the_videos_description():
-    from dj_agent.sets import fetch_chapters
+def test_a_video_offers_its_chapters_and_its_description():
+    from dj_agent.sets import fetch_youtube_sources
 
     def http(url):
         assert url.endswith("/yt/video/dQw4w9WgXcQ")
-        return {"description": "Great set!\n00:00 Intro\n02:15 Bicep - Glue\nBicep - No time"}
+        return {
+            "description": "Great set!\n00:00 Intro\n02:15 Bicep - Glue\n"
+            "Tracklist:\nBicep - No time\nFred - Delilah\nOvermono - So U Kno"
+        }
 
-    assert fetch_chapters("dQw4w9WgXcQ", http=http) == "02:15 Bicep - Glue"
+    found = fetch_youtube_sources("dQw4w9WgXcQ", http=http)
+    # Chapters: the timestamped lines. Description: every track line in it.
+    assert found["chapters"] == "02:15 Bicep - Glue"
+    assert found["description"].splitlines() == [
+        "02:15 Bicep - Glue",
+        "Bicep - No time",
+        "Fred - Delilah",
+        "Overmono - So U Kno",
+    ]
+    assert "comment" not in found  # comments are only read when there are no chapters
 
 
 def test_the_api_fills_a_youtube_sets_tracklist_from_its_chapters(monkeypatch, tmp_path):
@@ -171,31 +185,37 @@ def test_the_api_fills_a_youtube_sets_tracklist_from_its_chapters(monkeypatch, t
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
     monkeypatch.setattr(
         server,
-        "fetch_chapters",
-        lambda vid, **kw: ("02:15 Bicep - Glue\n05:00 ID - ID", "description"),
+        "fetch_youtube_sources",
+        lambda vid, **kw: {
+            "chapters": "02:15 Bicep - Glue\n05:00 ID - ID",
+            "description": "Bicep - Glue\nID - ID\nA - B",
+        },
     )
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
 
-    # Saving a YouTube set looks for chapters straight away.
+    # Saving a YouTube set looks on its page straight away; chapters come first.
     assert [t["at"] for t in made["tracklist"]] == [135, 300]
-    assert made["tracklist_source"] == "youtube"
-    again = client.post(f"/api/sets/{made['id']}/chapters").json()["set"]
+    assert made["tracklist_source"] == "chapters"
+    assert set(made["tracklist_sources"]) == {"chapters", "description"}
+    assert made["sources_checked"] is True
+    again = client.post(f"/api/sets/{made['id']}/sources").json()["set"]
     assert len(again["tracklist"]) == 2
 
 
 def test_no_chapters_is_not_an_error_when_saving(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
+    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})
     assert made.status_code == 201
     assert made.json()["set"]["tracklist"] is None
-    res = client.post(f"/api/sets/{made.json()['set']['id']}/chapters")
-    assert res.status_code == 404
+    res = client.post(f"/api/sets/{made.json()['set']['id']}/sources")
+    assert res.status_code == 200
+    assert res.json()["set"]["tracklist_sources"] == {}
 
 
 def test_favourite_sets_come_first(tmp_path):
@@ -225,7 +245,7 @@ def test_saved_tracklists_are_read_again_with_the_current_rules(tmp_path):
 def test_the_api_favourites_a_set(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
+    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
 
@@ -249,7 +269,7 @@ def test_a_set_remembers_where_you_left_off(tmp_path):
 def test_the_api_saves_a_position(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
+    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
 
@@ -363,10 +383,10 @@ def test_a_soundcloud_sets_tracklist_comes_from_its_description(monkeypatch, tmp
     ).json()["set"]
 
     assert [t["artist"] for t in made["tracklist"]] == ["YTIGAF", "RUSH", "HIGHER"]
-    assert made["tracklist_source"] == "soundcloud"
+    assert made["tracklist_source"] == "description"
 
-    # Fetching again from SoundCloud works the same way as YouTube chapters.
-    again = client.post(f"/api/sets/{made['id']}/chapters").json()["set"]
+    # Looking again on SoundCloud works the same way as on YouTube.
+    again = client.post(f"/api/sets/{made['id']}/sources").json()["set"]
     assert len(again["tracklist"]) == 3
 
 
@@ -442,8 +462,8 @@ def test_search_says_when_its_not_available_rather_than_unreachable(monkeypatch,
     assert "isn't available" in res.json()["detail"]
 
 
-def test_when_the_description_has_no_tracklist_the_best_comment_is_used():
-    from dj_agent.sets import fetch_chapters
+def test_when_the_video_has_no_chapters_the_best_comment_is_offered():
+    from dj_agent.sets import fetch_youtube_sources
 
     def http(url):
         if "/yt/video/" in url:
@@ -460,31 +480,31 @@ def test_when_the_description_has_no_tracklist_the_best_comment_is_used():
             ]
         }
 
-    text, where = fetch_chapters("dQw4w9WgXcQ", http=http, with_source=True)
-    assert where == "comment"
-    assert text.splitlines()[0] == "0:00 Artist 0 - Track 0"
+    found = fetch_youtube_sources("dQw4w9WgXcQ", http=http)
+    assert list(found) == ["comment"]
+    assert found["comment"].splitlines()[0] == "0:00 Artist 0 - Track 0"
 
 
 def test_a_comment_needs_a_real_tracklist_to_count():
-    from dj_agent.sets import fetch_chapters
+    from dj_agent.sets import fetch_youtube_sources
 
     def http(url):
         if "/yt/video/" in url:
             return {"description": ""}
         return {"items": [{"text": "0:00 A - B\n4:00 C - D", "likes": 5}]}
 
-    assert fetch_chapters("dQw4w9WgXcQ", http=http) == ""
+    assert fetch_youtube_sources("dQw4w9WgXcQ", http=http) == {}
 
 
 def test_a_set_with_no_tracklist_anywhere_is_only_checked_once(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
+    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
     assert made["tracklist_checked"] is True
-    assert client.post(f"/api/sets/{made['id']}/chapters").status_code == 404
+    assert client.post(f"/api/sets/{made['id']}/sources").json()["set"]["tracklist"] is None
     assert client.get("/api/sets").json()["sets"][0]["tracklist_checked"] is True
 
 
@@ -510,7 +530,7 @@ def test_a_set_can_be_previewed_without_saving_it(monkeypatch, tmp_path):
 def test_previewing_a_saved_set_points_to_it(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_chapters", lambda vid, **kw: ("", "description"))
+    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
 
@@ -522,14 +542,14 @@ def test_a_preview_includes_the_tracklist_from_the_page(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
     monkeypatch.setattr(
-        server, "fetch_chapters", lambda vid, **kw: ("0:00 A - B\n3:00 C - D", "comment")
+        server, "fetch_youtube_sources", lambda vid, **kw: {"comment": "0:00 A - B\n3:00 C - D"}
     )
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     res = client.get("/api/sets/preview", params={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()
 
     assert [t["title"] for t in res["set"]["tracklist"]] == ["B", "D"]
-    assert res["set"]["tracklist_source"] == "youtube_comment"
+    assert res["set"]["tracklist_source"] == "comment"
     assert client.get("/api/sets").json()["sets"] == []  # still nothing saved
 
 
@@ -633,3 +653,127 @@ def test_a_tracks_sets_say_what_was_played_around_it(monkeypatch, tmp_path):
     assert found["before"]["title"] == "Intro"
     assert found["after"]["title"] == "Stars"
     assert [t["title"] for t in found["with"]] == ["Rock Ur World"]
+
+
+# ---- Choosing where a set's tracklist comes from ---------------------------------
+
+
+def _youtube_set(store):
+    s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "A"}, now=T0)
+    return s
+
+
+def test_what_the_page_offers_is_kept_and_the_first_found_is_chosen(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    s = _youtube_set(store)
+
+    got = store.set_sources(
+        s["id"], {"description": "A - B\nC - D\nE - F", "chapters": "0:00 A - B"}
+    )
+
+    assert got["tracklist_source"] == "chapters"
+    assert [t["title"] for t in got["tracklist"]] == ["B"]
+    assert got["sources_checked"] is True
+    assert got["tracklist_checked"] is True
+
+
+def test_switching_source_shows_that_tracklist(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    s = _youtube_set(store)
+    store.set_sources(s["id"], {"chapters": "0:00 A - B", "description": "A - B\nC - D\nE - F"})
+
+    got = store.select_source(s["id"], "description")
+
+    assert got["tracklist_source"] == "description"
+    assert len(got["tracklist"]) == 3
+    with pytest.raises(KeyError):
+        store.select_source(s["id"], "1001")  # nothing from there yet
+
+
+def test_editing_a_tracklist_makes_it_your_own_and_keeps_the_original(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    s = _youtube_set(store)
+    store.set_sources(s["id"], {"chapters": "0:00 A - B\n3:00 C - D"})
+
+    got = store.set_tracklist(s["id"], text="0:00 A - B\n3:00 C - D (VIP)", url=None)
+
+    assert got["tracklist_source"] == "custom"
+    assert got["tracklist_sources"]["chapters"] == "0:00 A - B\n3:00 C - D"
+    back = store.select_source(s["id"], "chapters")
+    assert back["tracklist"][1]["version"] == ""
+    assert store.select_source(s["id"], "custom")["tracklist"][1]["version"] == "VIP"
+
+
+def test_looking_again_keeps_the_choice_and_your_own_and_1001_tracklists(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    s = _youtube_set(store)
+    store.set_tracklist(s["id"], text="A - B", url="https://1001.tl/x", source="1001")
+    store.set_tracklist(s["id"], text="A - B\nC - D", url=None)
+
+    got = store.set_sources(s["id"], {"chapters": "0:00 X - Y"})
+
+    assert got["tracklist_source"] == "custom"  # the user's choice stays
+    assert set(got["tracklist_sources"]) == {"1001", "custom", "chapters"}
+
+
+def test_sets_saved_before_sources_name_where_theirs_came_from(tmp_path):
+    path = tmp_path / "sets.json"
+    old = [
+        ("youtube", "0:00 A - B", None, "chapters"),
+        ("youtube_comment", "0:00 A - B", None, "comment"),
+        ("soundcloud", "A - B", None, "description"),
+        ("pasted", "A - B", "https://www.1001tracklists.com/tracklist/x", "1001"),
+        ("pasted", "A - B", "https://1001.tl/x", "1001"),
+        ("pasted", "A - B", None, "custom"),
+    ]
+    path.write_text(
+        json.dumps(
+            {
+                "sets": [
+                    {
+                        "id": f"s{i}",
+                        "platform": "youtube",
+                        "key": f"k{i}",
+                        "url": "u",
+                        "title": "t",
+                        "added_at": T0,
+                        "tracklist_text": text,
+                        "tracklist_url": url,
+                        "tracklist_source": src,
+                    }
+                    for i, (src, text, url, _) in enumerate(old)
+                ]
+            }
+        )
+    )
+
+    got = {s["id"]: s for s in SetsStore(path).all()}
+
+    for i, (_, text, _, now) in enumerate(old):
+        assert got[f"s{i}"]["tracklist_source"] == now
+        assert got[f"s{i}"]["tracklist_sources"] == {now: text}
+        assert got[f"s{i}"]["sources_checked"] is False  # look on the page once
+
+
+def test_the_api_switches_and_imports_tracklists(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(
+        server, "fetch_youtube_sources", lambda vid, **kw: {"chapters": "0:00 A - B"}
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})
+    sid = made.json()["set"]["id"]
+
+    imported = client.put(
+        f"/api/sets/{sid}/tracklist",
+        json={"text": "A - B\nC - D", "url": "https://1001.tl/x", "source": "1001"},
+    ).json()["set"]
+    assert imported["tracklist_source"] == "1001"
+
+    back = client.put(f"/api/sets/{sid}/tracklist/source", json={"source": "chapters"})
+    assert back.json()["set"]["tracklist_source"] == "chapters"
+    missing = client.put(f"/api/sets/{sid}/tracklist/source", json={"source": "description"})
+    assert missing.status_code == 404
+    bad = client.put(f"/api/sets/{sid}/tracklist", json={"text": "x", "source": "chapters"})
+    assert bad.status_code == 422  # only your own or a 1001Tracklists import are saved

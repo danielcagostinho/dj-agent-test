@@ -141,9 +141,17 @@ asks for confirmation first.
 
 `dj_agent/sets.py`: YouTube/SoundCloud mixes in `sets.json` (title, artwork and
 the site's own embeddable player from its public oEmbed; tracklist, favourite,
-resume position). A YouTube set's tracklist comes from its chapters (the
-description, via the Worker's `/yt/video/{id}`), a SoundCloud set's from its
-oEmbed description; tracklists are re-read from their saved text on every read.
+resume position). A set keeps every tracklist found for it, by source
+(`tracklist_sources`), and shows one (`tracklist_source`): "1001" (a
+1001Tracklists import), "chapters" (a YouTube description's timestamped lines,
+via the Worker's `/yt/video/{id}`), "description" (all its track lines; a
+SoundCloud set's from its oEmbed description), "comment" (the top YouTube
+comment's, only when there are no chapters) and "custom" (the user's own).
+Editing any of them saves it as "custom" and leaves the original to switch back
+to. Looking on the page again (`POST /api/sets/{id}/sources`) replaces only the
+page's sources and never changes the user's choice. Sets saved before sources
+name their one tracklist by its old source and look on the page once.
+Tracklists are re-read from their saved text on every read.
 YouTube search (`/api/sets/search` → Worker `/yt/search`) costs 100 of YouTube's
 10,000 units a day: cached a day at the edge and on disk, 5/min per IP.
 

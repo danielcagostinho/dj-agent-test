@@ -12,6 +12,11 @@ export interface TrackStatus {
 }
 
 /** A saved YouTube / SoundCloud set (see dj_agent/sets.py). */
+/** Where a set's tracklist came from: 1001Tracklists, the page's chapters,
+ *  description or top comment, or the user's own (typed, pasted or edited). */
+export type TracklistSource =
+  "1001" | "chapters" | "description" | "comment" | "custom";
+
 export interface SavedSet {
   id: string;
   platform: "youtube" | "soundcloud";
@@ -26,9 +31,12 @@ export interface SavedSet {
   tracklist: (TracklistLine & { at: number | null })[] | null;
   tracklist_text: string | null;
   tracklist_url: string | null;
-  /** Where the tracklist came from: pasted, or the YouTube video's chapters. */
-  tracklist_source?:
-    "pasted" | "youtube" | "youtube_comment" | "soundcloud" | null;
+  /** Which of its tracklists is shown. */
+  tracklist_source?: TracklistSource | null;
+  /** Every tracklist found for it, by where it came from. */
+  tracklist_sources?: Partial<Record<TracklistSource, string>>;
+  /** Its page has been looked at for chapters/description/comment tracklists. */
+  sources_checked?: boolean;
   /** Its page has been looked at for a tracklist (so don't look every time). */
   tracklist_checked?: boolean;
   favorite?: boolean;
@@ -164,11 +172,24 @@ export const setsApi = {
       throw new Error(body.detail ?? `couldn't save (${res.status})`);
     return body as { set: SavedSet; added: boolean };
   },
-  setTracklist: (id: string, text: string, url: string | null) =>
+  /** Save the user's own tracklist (or a 1001Tracklists import) and show it. */
+  setTracklist: (
+    id: string,
+    text: string,
+    url: string | null,
+    source: "custom" | "1001" = "custom",
+  ) =>
     sendJSON<{ set: SavedSet }>(
       "PUT",
       `/api/sets/${encodeURIComponent(id)}/tracklist`,
-      { text, url },
+      { text, url, source },
+    ).then((r) => r.set),
+  /** Show the tracklist from another source the set has. */
+  selectSource: (id: string, source: TracklistSource) =>
+    sendJSON<{ set: SavedSet }>(
+      "PUT",
+      `/api/sets/${encodeURIComponent(id)}/tracklist/source`,
+      { source },
     ).then((r) => r.set),
   remove: (id: string) =>
     sendJSON<void>("DELETE", `/api/sets/${encodeURIComponent(id)}`),
@@ -183,15 +204,15 @@ export const setsApi = {
       `/api/sets/${encodeURIComponent(id)}/favorite`,
       { favorite },
     ).then((r) => r.set),
-  /** Fill a YouTube set's tracklist from its chapters; throws with the reason. */
-  chapters: async (id: string) => {
+  /** Look on the set's page again for its tracklists; throws with the reason. */
+  refreshSources: async (id: string) => {
     const res = await fetch(
-      `${API_BASE}/api/sets/${encodeURIComponent(id)}/chapters`,
+      `${API_BASE}/api/sets/${encodeURIComponent(id)}/sources`,
       { method: "POST", headers: AUTH },
     );
     const body = await res.json().catch(() => ({}));
     if (!res.ok)
-      throw new Error(body.detail ?? `couldn't get chapters (${res.status})`);
+      throw new Error(body.detail ?? `couldn't look on the page (${res.status})`);
     return (body as { set: SavedSet }).set;
   },
 };

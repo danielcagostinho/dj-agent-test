@@ -1,4 +1,4 @@
-// Pasting or editing a saved set's tracklist and its page link.
+// Writing, pasting or editing a saved set's own tracklist and its page link.
 import { ClipboardPaste, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -6,17 +6,24 @@ import { Input } from "@/components/ui/input";
 import { type SavedSet, setsApi } from "@/features/sets/api";
 import { readClipboard } from "@/features/tracklists/api";
 
-/** Paste (or edit) a set's tracklist and its page link. */
+/** Write, paste or edit a set's tracklist (saved as the user's own) and its
+ *  page link. */
 export function TracklistEditor({
   set,
+  initial,
+  note,
   onSaved,
   onCancel,
 }: {
   set: SavedSet;
+  /** The text to start from (the shown tracklist, when editing it). */
+  initial: string;
+  /** Said above the box, e.g. that an edit is saved as the user's own. */
+  note?: string | null;
   onSaved: (s: SavedSet) => void;
   onCancel?: () => void;
 }) {
-  const [text, setText] = useState(set.tracklist_text ?? "");
+  const [text, setText] = useState(initial);
   const [url, setUrl] = useState(set.tracklist_url ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,11 +42,12 @@ export function TracklistEditor({
 
   return (
     <div className="space-y-2">
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={
-          "Paste the set's tracklist: from 1001Tracklists (Find on 1001Tracklists → Tracklist Actions → export tracklist → Copy & Close, then Paste from clipboard), the video description, or your own notes.\n\n0:00 Artist - Title\n4:12 Artist - Title (Remix)\n8:30 ID - ID"
+          "Type or paste the tracklist, one track per line (times are optional):\n\n0:00 Artist - Title\n4:12 Artist - Title (Remix)\n8:30 ID - ID"
         }
         className="min-h-[12rem] w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
@@ -67,8 +75,8 @@ export function TracklistEditor({
           </Button>
         )}
         <Button size="sm" onClick={() => void save()} disabled={saving}>
-          {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save
-          tracklist
+          {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save as
+          your own
         </Button>
       </div>
     </div>
