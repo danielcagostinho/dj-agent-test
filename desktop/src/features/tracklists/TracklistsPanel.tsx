@@ -15,6 +15,7 @@ import type {
   TracklistsTarget,
 } from "@/features/tracklists/api";
 import { cn } from "@/lib/utils";
+import { nativeViewRect } from "@/lib/nativeView";
 
 /** 1001Tracklists inside the app: a toolbar, and a space the page (a view the
  *  main process lays over the window) is drawn into. Covers the main area; the
@@ -43,16 +44,12 @@ export function TracklistsPanel({
     let raf = 0;
     let last = "";
     const tick = () => {
-      const r = el.getBoundingClientRect();
+      // Short of the Downloads panel when it's open (see lib/nativeView.ts).
+      const r = nativeViewRect(el);
       const key = `${r.x}|${r.y}|${r.width}|${r.height}`;
       if (key !== last) {
         last = key;
-        bridge.setTracklistsBounds?.({
-          x: r.x,
-          y: r.y,
-          width: r.width,
-          height: r.height,
-        });
+        bridge.setTracklistsBounds?.(r);
       }
       raf = requestAnimationFrame(tick);
     };

@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { useFeatures } from "@/lib/useFeatures";
 import { usePolling } from "@/lib/usePolling";
 import { tagClass } from "@/components/ui/tag";
+import { nativeViewRect } from "@/lib/nativeView";
 
 /** Settings → Experimental: the Soulseek flag, and the Soulseek account the
  *  app's own slskd signs in with. */
@@ -238,16 +239,12 @@ export function SoulseekView({
     let raf = 0;
     let last = "";
     const tick = () => {
-      const r = el.getBoundingClientRect();
+      // Short of the Downloads panel when it's open (see lib/nativeView.ts).
+      const r = nativeViewRect(el);
       const key = `${r.x}|${r.y}|${r.width}|${r.height}`;
       if (key !== last) {
         last = key;
-        bridge.setSoulseekBounds?.({
-          x: r.x,
-          y: r.y,
-          width: r.width,
-          height: r.height,
-        });
+        bridge.setSoulseekBounds?.(r);
       }
       raf = requestAnimationFrame(tick);
     };

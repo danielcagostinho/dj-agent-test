@@ -33,6 +33,7 @@ import {
 import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
 import { baseName, extOf, trackFileName } from "@/lib/files";
+import { COVERS_NATIVE } from "@/lib/nativeView";
 
 const wanted = (t: Transfer) =>
   t.title
@@ -85,6 +86,9 @@ export function DownloadsDrawer({
       )}
       style={{ transitionDuration: `${SLIDE_MS}ms` }}
       aria-hidden={!open}
+      // The Soulseek and 1001Tracklists pages are native views drawn above
+      // HTML: this tells them to stop where the panel starts.
+      {...{ [COVERS_NATIVE]: "" }}
     >
       <DownloadsPanel transfers={transfers} onClose={onClose} />
     </div>
