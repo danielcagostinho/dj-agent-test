@@ -24,6 +24,8 @@ import { withVersion } from "@/lib/utils";
 export interface PlayerHandle {
   toggle: () => void;
   pause: () => void;
+  /** Where it is now (seconds). */
+  time: () => number;
 }
 
 type WaveData = { low: number[]; mid: number[]; high: number[] };
@@ -42,7 +44,9 @@ interface Props {
   onNext?: () => void;
   hasPrev?: boolean;
   hasNext?: boolean;
-  /** What was playing before (a set), to go back to. */
+  /** Where to start (seconds), once: going back to a track picks up there. */
+  startAt?: React.MutableRefObject<number>;
+  /** What was playing before (a set or a track), to go back to. */
   returnTo?: ReturnTo | null;
   onReturn?: () => void;
 }
@@ -68,6 +72,7 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
       hasNext,
       returnTo,
       onReturn,
+      startAt,
     },
     ref,
   ) => {
@@ -90,6 +95,7 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
           if (a) a.paused ? a.play() : a.pause();
         },
         pause: () => audio.current?.pause(),
+        time: () => audio.current?.currentTime ?? 0,
       }),
       [],
     );
@@ -200,6 +206,10 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
           onLoadedMetadata={(e) => {
             e.currentTarget.volume = volume;
             setDur(e.currentTarget.duration);
+            if (startAt?.current) {
+              e.currentTarget.currentTime = startAt.current;
+              startAt.current = 0;
+            }
           }}
           onEnded={() => (hasNext && onNext ? onNext() : setPlaying(false))}
           onError={() => setError(true)}

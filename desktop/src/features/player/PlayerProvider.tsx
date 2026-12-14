@@ -7,6 +7,8 @@ import {
 } from "react";
 import { AudioPlayer, type PlayerHandle } from "@/features/player/AudioPlayer";
 import { api, type LibraryRow } from "@/lib/api";
+import { clock } from "@/lib/clock";
+import { withVersion } from "@/lib/utils";
 
 interface PlayerApi {
   current: LibraryRow | null;
@@ -18,8 +20,9 @@ interface PlayerApi {
   pause: () => void;
   /** Stop and close the player bar (e.g. when a set starts: one player). */
   close: () => void;
-  /** What was playing before this track took over (a set), offered on the
-   *  bar as "Back to …" until it's used, the bar closes or a set starts. */
+  /** What was playing before this track took over (a set, or another track),
+   *  offered on the bar as "Back to …" until it's used, the bar closes or a
+   *  set starts. */
   setReturnTo: (r: ReturnTo | null) => void;
 }
 
@@ -67,7 +70,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setCurrent(row);
   }
 
+  // Where to start the next track (going back to one picks up where it was).
+  const startAt = useRef(0);
+
   function play(row: LibraryRow, q?: LibraryRow[]) {
+    // Another track taking over one that was under way: offer the way back.
+    // (Prev/Next within a list don't come through here.)
+    const prev = current;
+    const at = playerRef.current?.time() ?? 0;
+    if (prev && prev.path !== row.path && at > 5) {
+      const prevQueue = queue;
+      setReturnTo({
+        title: withVersion(prev.title, prev.version),
+        at: clock(at),
+        resume: () => {
+          setQueue(prevQueue);
+          startAt.current = at;
+          select(prev);
+        },
+      });
+    }
     if (q) setQueue(q);
     select(row);
   }
@@ -123,6 +145,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               setReturnTo(null);
             }}
             returnTo={returnTo}
+            startAt={startAt}
             onReturn={() => {
               const r = returnTo;
               setReturnTo(null);
