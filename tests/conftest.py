@@ -9,9 +9,12 @@ from api import soulseek_routes as sk
 
 
 @pytest.fixture(autouse=True)
-def _soulseek_routes_follow_server_config(monkeypatch):
-    # Tests set the config on `server`; the Soulseek routes read it through it.
-    monkeypatch.setattr(sk, "load_config", lambda: server.load_config())
+def _route_modules_follow_server_config(monkeypatch):
+    # Tests set the config on `server`; the other route modules read it through it.
+    from api import sets_routes, shared
+
+    for module in (sk, sets_routes, shared):
+        monkeypatch.setattr(module, "load_config", lambda: server.load_config())
 
 
 @pytest.fixture(autouse=True)

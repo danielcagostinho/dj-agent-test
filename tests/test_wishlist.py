@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from api import server
+from api import server, shared
 from dj_agent.config import Config
 from dj_agent.wishlist import WishlistStore, find_in_catalogue
 
@@ -98,7 +98,7 @@ def test_a_corrupt_file_starts_empty(tmp_path):
 
 
 def _client(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
+    monkeypatch.setattr(shared, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
     return TestClient(server.api, base_url="http://127.0.0.1")
 
 
@@ -666,7 +666,7 @@ def test_a_wish_from_a_saved_sets_tracklist_links_back_to_when_it_plays(monkeypa
 
     client = _client(monkeypatch, tmp_path)
     store = SetsStore(tmp_path / "sets.json")
-    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(shared, "sets", store)
     monkeypatch.setattr(server, "load_config", lambda: Config())
     s, _ = store.add(
         {"url": "https://www.youtube.com/watch?v=abc", "platform": "youtube", "key": "abc"},
@@ -675,11 +675,11 @@ def test_a_wish_from_a_saved_sets_tracklist_links_back_to_when_it_plays(monkeypa
     store.set_tracklist(
         s["id"], text="0:00 Bicep - Glue\n12:34 Dixon, Trikk - MAD NESS\n20:00 ID - ID", url=None
     )
-    server.wishlist.add_many(
+    shared.wishlist.add_many(
         [_track(uri="spotify:track:mad", artists=("Dixon",), title="MAD NESS")],
         source={"tracklist": "John Summit - Experts Only"},
     )
-    server.wishlist.add({**_track(uri="spotify:track:other", title="Elsewhere")})
+    shared.wishlist.add({**_track(uri="spotify:track:other", title="Elsewhere")})
 
     items = {i["uri"]: i for i in client.get("/api/wishlist").json()["items"]}
 
@@ -696,7 +696,7 @@ def test_each_wish_lists_the_saved_sets_that_play_it(monkeypatch, tmp_path):
 
     client = _client(monkeypatch, tmp_path)
     store = SetsStore(tmp_path / "sets.json")
-    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(shared, "sets", store)
     monkeypatch.setattr(server, "load_config", lambda: Config())
     a, _ = store.add(
         {"url": "https://www.youtube.com/watch?v=aaa", "platform": "youtube", "key": "aaa"},
@@ -709,8 +709,8 @@ def test_each_wish_lists_the_saved_sets_that_play_it(monkeypatch, tmp_path):
     store.set_tracklist(a["id"], text="0:00 Dixon, Trikk - MAD NESS\n5:00 Bicep - Glue", url=None)
     store.set_tracklist(b["id"], text="0:00 Dixon - MAD NESS", url=None)
     # Wished for from a Spotify playlist, but both sets play it.
-    server.wishlist.add(_track(uri="spotify:track:mad", artists=("Dixon",), title="MAD NESS"))
-    server.wishlist.add(_track(uri="spotify:track:other", title="Elsewhere"))
+    shared.wishlist.add(_track(uri="spotify:track:mad", artists=("Dixon",), title="MAD NESS"))
+    shared.wishlist.add(_track(uri="spotify:track:other", title="Elsewhere"))
 
     items = {i["uri"]: i for i in client.get("/api/wishlist").json()["items"]}
 
@@ -726,27 +726,27 @@ def test_a_sets_wishes_can_be_cleared_from_the_wishlist(monkeypatch, tmp_path):
 
     client = _client(monkeypatch, tmp_path)
     store = SetsStore(tmp_path / "sets.json")
-    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(shared, "sets", store)
     monkeypatch.setattr(server, "load_config", lambda: Config())
     s, _ = store.add(
         {"url": "https://www.youtube.com/watch?v=abc", "platform": "youtube", "key": "abc"},
         {"title": "Experts Only"},
     )
     store.set_tracklist(s["id"], text="0:00 Bicep - Glue\n1:00 Four Tet - Baby", url=None)
-    server.wishlist.add_many(
+    shared.wishlist.add_many(
         [
             _track(uri="spotify:track:glue"),
             _track(uri="spotify:track:baby", title="Baby", artists=("Four Tet",)),
         ],
         source={"tracklist": "Experts Only"},
     )
-    server.wishlist.add(_track(uri="spotify:track:keep", title="Elsewhere"))
+    shared.wishlist.add(_track(uri="spotify:track:keep", title="Elsewhere"))
 
     assert client.get(f"/api/sets/{s['id']}/wishes").json() == {"count": 2}
     res = client.delete(f"/api/sets/{s['id']}/wishes")
 
     assert res.json() == {"removed": 2}
-    assert [i["uri"] for i in server.wishlist.all()] == ["spotify:track:keep"]
+    assert [i["uri"] for i in shared.wishlist.all()] == ["spotify:track:keep"]
 
 
 def test_tracks_found_on_deezer_can_be_wished_for(monkeypatch, tmp_path):

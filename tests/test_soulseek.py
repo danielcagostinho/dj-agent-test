@@ -292,16 +292,16 @@ def test_downloads_land_in_the_inbox_unless_folders_are_kept(monkeypatch, tmp_pa
 def test_watching_a_wish_shows_on_the_wishlist(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
-    from api import server
+    from api import server, shared
     from dj_agent.config import Config
     from dj_agent.soulseek_watch import FoundStore
     from dj_agent.wishlist import WishlistStore
 
     monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
-    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
+    monkeypatch.setattr(shared, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
     monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
     monkeypatch.setattr(server, "_wishlist_files", lambda: [])
-    server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
+    shared.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     res = client.put("/api/soulseek/watch", json={"uri": "spotify:track:glue", "on": True})
@@ -460,16 +460,16 @@ def test_the_search_words_are_short_enough_to_find_things():
 def test_a_download_for_a_wish_is_followed_for_its_row(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
-    from api import server
+    from api import server, shared
     from dj_agent.config import Config
     from dj_agent.soulseek_watch import FoundStore
     from dj_agent.wishlist import WishlistStore
 
     monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
-    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
+    monkeypatch.setattr(shared, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
     monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
     monkeypatch.setattr(server, "_wishlist_files", lambda: [])
-    server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
+    shared.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
     transfers = [
         {
             "username": "peer",
@@ -598,7 +598,7 @@ def test_earlier_soulseek_downloads_are_found_from_slskds_list(tmp_path):
 def test_a_wish_downloaded_from_its_soulseek_button_is_got_without_asking(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
-    from api import server
+    from api import server, shared
     from dj_agent.config import Config
     from dj_agent.soulseek_watch import FoundStore
     from dj_agent.wishlist import WishlistStore
@@ -610,11 +610,11 @@ def test_a_wish_downloaded_from_its_soulseek_button_is_got_without_asking(monkey
         "load_config",
         lambda: Config(staging_path=str(staging_dir), features={"soulseek": True}),
     )
-    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
+    monkeypatch.setattr(shared, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
     monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
     monkeypatch.setattr(sk, "download_states", lambda: {})
-    server.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
-    server.wishlist.add({"uri": "spotify:track:baby", "artist": "Four Tet", "title": "Baby"})
+    shared.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
+    shared.wishlist.add({"uri": "spotify:track:baby", "artist": "Four Tet", "title": "Baby"})
     sk.soulseek_found.downloading("spotify:track:glue", "peer", "Music\\\\Bicep - Glue.flac", 1.0)
     (staging_dir / "Bicep - Glue.flac").write_bytes(b"x")
     (staging_dir / "Four Tet - Baby.flac").write_bytes(b"x")

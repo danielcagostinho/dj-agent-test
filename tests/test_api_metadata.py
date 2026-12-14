@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from api import server
+from api import server, shared
 from dj_agent.config import Config
 from dj_agent.metadata import MetadataStore
 
@@ -182,7 +182,7 @@ def test_written_wishes_are_looked_up_on_deezer_in_the_background(tmp_path, monk
 
     store = WishlistStore(tmp_path / "wishlist.json")
     store.add_unmatched([{"artist": "Bicep", "title": "Glue", "version": ""}])
-    monkeypatch.setattr(server, "wishlist", store)
+    monkeypatch.setattr(shared, "wishlist", store)
     monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
 
     class Catalogue:

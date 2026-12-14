@@ -111,7 +111,7 @@ def test_saved_and_dismissed_sets_are_left_out(tmp_path):
 def test_the_api_suggests_sets_for_the_users_artists(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
-    from api import server
+    from api import server, sets_routes, shared
     from dj_agent.config import Config
     from dj_agent.sets import SetsStore, parse_set_url
     from dj_agent.wishlist import WishlistStore
@@ -121,13 +121,13 @@ def test_the_api_suggests_sets_for_the_users_artists(monkeypatch, tmp_path):
     for name in ("Bicep - Glue.mp3", "Bicep - Apricots.mp3", "Overmono - So U Kno.mp3"):
         (lib / name).write_bytes(b"x")
     monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
-    monkeypatch.setattr(server, "wishlist", WishlistStore(tmp_path / "w.json"))
+    monkeypatch.setattr(shared, "wishlist", WishlistStore(tmp_path / "w.json"))
     saved = SetsStore(tmp_path / "sets.json")
     saved.add(parse_set_url("https://youtu.be/savedsetxxx"), {"title": "Saved"})
-    monkeypatch.setattr(server, "sets", saved)
-    monkeypatch.setattr(server, "for_you", ForYouStore(tmp_path / "for_you.json"))
+    monkeypatch.setattr(shared, "sets", saved)
+    monkeypatch.setattr(sets_routes, "for_you", ForYouStore(tmp_path / "for_you.json"))
     monkeypatch.setattr(
-        server,
+        sets_routes,
         "search_youtube",
         lambda q: [
             {"id": "savedsetxxx", "title": f"{q} @ Boiler Room", "channel": "BR"},

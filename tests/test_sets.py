@@ -9,7 +9,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from api import server
+from api import server, sets_routes, shared
 from dj_agent.sets import SetsStore, fetch_details, parse_set_url
 
 T0 = 1_700_000_000.0
@@ -123,9 +123,9 @@ def test_a_set_keeps_its_tracklist_and_can_be_removed(tmp_path):
 
 
 def test_the_api_saves_a_set_and_its_tracklist(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(
-        server,
+        sets_routes,
         "fetch_details",
         lambda link: {"title": "Set", "author": "Me", "image": None, "embed": None},
     )
@@ -147,12 +147,12 @@ def test_the_api_saves_a_set_and_its_tracklist(monkeypatch, tmp_path):
 
 
 def test_the_api_says_when_a_set_cant_be_found(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
 
     def gone(link):
         raise LookupError("not found")
 
-    monkeypatch.setattr(server, "fetch_details", gone)
+    monkeypatch.setattr(sets_routes, "fetch_details", gone)
     client = TestClient(server.api, base_url="http://127.0.0.1")
     res = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})
     assert res.status_code == 404
@@ -181,10 +181,10 @@ def test_a_video_offers_its_chapters_and_its_description():
 
 
 def test_the_api_fills_a_youtube_sets_tracklist_from_its_chapters(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
-    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
     monkeypatch.setattr(
-        server,
+        sets_routes,
         "fetch_youtube_sources",
         lambda vid, **kw: {
             "chapters": "02:15 Bicep - Glue\n05:00 ID - ID",
@@ -205,9 +205,9 @@ def test_the_api_fills_a_youtube_sets_tracklist_from_its_chapters(monkeypatch, t
 
 
 def test_no_chapters_is_not_an_error_when_saving(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
-    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(sets_routes, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})
@@ -243,9 +243,9 @@ def test_saved_tracklists_are_read_again_with_the_current_rules(tmp_path):
 
 
 def test_the_api_favourites_a_set(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
-    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(sets_routes, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
 
@@ -267,9 +267,9 @@ def test_a_set_remembers_where_you_left_off(tmp_path):
 
 
 def test_the_api_saves_a_position(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
-    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(sets_routes, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
 
@@ -329,7 +329,7 @@ def test_a_blank_crate_name_is_refused(tmp_path):
 
 def test_the_api_files_sets_into_crates(monkeypatch, tmp_path):
     store, a, _ = _two_sets(tmp_path)
-    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(shared, "sets", store)
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     crate = client.post("/api/sets/crates", json={"name": "Peak time"}).json()["crate"]
@@ -372,9 +372,9 @@ def test_soundcloud_details_include_the_description():
 
 
 def test_a_soundcloud_sets_tracklist_comes_from_its_description(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(
-        server, "fetch_details", lambda link: {"title": "Mix", "description": SC_DESCRIPTION}
+        sets_routes, "fetch_details", lambda link: {"title": "Mix", "description": SC_DESCRIPTION}
     )
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
@@ -391,9 +391,9 @@ def test_a_soundcloud_sets_tracklist_comes_from_its_description(monkeypatch, tmp
 
 
 def test_a_description_without_a_tracklist_leaves_it_empty(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(
-        server, "fetch_details", lambda link: {"title": "Mix", "description": "Enjoy - x"}
+        sets_routes, "fetch_details", lambda link: {"title": "Mix", "description": "Enjoy - x"}
     )
     client = TestClient(server.api, base_url="http://127.0.0.1")
     made = client.post("/api/sets", json={"url": "https://soundcloud.com/a/b"}).json()["set"]
@@ -419,8 +419,8 @@ def test_the_api_searches_youtube_and_remembers_the_answer(monkeypatch, tmp_path
         calls.append(q)
         return [{"id": "dQw4w9WgXcQ", "title": "Bicep", "channel": "BR", "image": None}]
 
-    monkeypatch.setattr(server, "search_youtube", search)
-    monkeypatch.setattr(server, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(sets_routes, "search_youtube", search)
+    monkeypatch.setattr(shared, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     first = client.get("/api/sets/search", params={"q": "Bicep  Boiler Room"}).json()
@@ -438,8 +438,8 @@ def test_a_busy_youtube_search_says_so(monkeypatch, tmp_path):
     def busy(q):
         raise SearchBusy(3600)
 
-    monkeypatch.setattr(server, "search_youtube", busy)
-    monkeypatch.setattr(server, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(sets_routes, "search_youtube", busy)
+    monkeypatch.setattr(shared, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
     res = TestClient(server.api, base_url="http://127.0.0.1").get(
         "/api/sets/search", params={"q": "x"}
     )
@@ -453,8 +453,8 @@ def test_search_says_when_its_not_available_rather_than_unreachable(monkeypatch,
     def not_there(q):
         raise LookupError("not found")
 
-    monkeypatch.setattr(server, "search_youtube", not_there)
-    monkeypatch.setattr(server, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(sets_routes, "search_youtube", not_there)
+    monkeypatch.setattr(shared, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
     res = TestClient(server.api, base_url="http://127.0.0.1").get(
         "/api/sets/search", params={"q": "john summit"}
     )
@@ -497,9 +497,9 @@ def test_a_comment_needs_a_real_tracklist_to_count():
 
 
 def test_a_set_with_no_tracklist_anywhere_is_only_checked_once(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
-    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(sets_routes, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
@@ -509,9 +509,9 @@ def test_a_set_with_no_tracklist_anywhere_is_only_checked_once(monkeypatch, tmp_
 
 
 def test_a_set_can_be_previewed_without_saving_it(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
     monkeypatch.setattr(
-        server,
+        sets_routes,
         "fetch_details",
         lambda link: {"title": "Set", "embed": "https://www.youtube-nocookie.com/embed/x"},
     )
@@ -528,9 +528,9 @@ def test_a_set_can_be_previewed_without_saving_it(monkeypatch, tmp_path):
 
 
 def test_previewing_a_saved_set_points_to_it(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
-    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
-    monkeypatch.setattr(server, "fetch_youtube_sources", lambda vid, **kw: {})
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(sets_routes, "fetch_youtube_sources", lambda vid, **kw: {})
     client = TestClient(server.api, base_url="http://127.0.0.1")
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
 
@@ -539,10 +539,12 @@ def test_previewing_a_saved_set_points_to_it(monkeypatch, tmp_path):
 
 
 def test_a_preview_includes_the_tracklist_from_the_page(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
-    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
     monkeypatch.setattr(
-        server, "fetch_youtube_sources", lambda vid, **kw: {"comment": "0:00 A - B\n3:00 C - D"}
+        sets_routes,
+        "fetch_youtube_sources",
+        lambda vid, **kw: {"comment": "0:00 A - B\n3:00 C - D"},
     )
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
@@ -566,7 +568,7 @@ def test_a_sets_tracks_say_which_are_owned_or_wished_for(monkeypatch, tmp_path):
         [{"artist": "Knock2", "title": "crank the bass", "version": "", "line": "", "n": 1}],
         source={},
     )
-    monkeypatch.setattr(server, "wishlist", wl)
+    monkeypatch.setattr(shared, "wishlist", wl)
     store = SetsStore(tmp_path / "sets.json")
     s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "Set"})
     store.set_tracklist(
@@ -575,7 +577,7 @@ def test_a_sets_tracks_say_which_are_owned_or_wished_for(monkeypatch, tmp_path):
         "1:00 Knock2 - crank the bass\n2:00 Someone - Else\n3:00 ID - ID",
         url=None,
     )
-    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(shared, "sets", store)
     from api import soulseek_routes as sk
     from dj_agent.soulseek_watch import FoundStore
 
@@ -615,7 +617,7 @@ def test_a_track_lists_the_saved_sets_it_was_played_in(monkeypatch, tmp_path):
     )
     b, _ = store.add(parse_set_url("https://youtu.be/bbbbbbbbbbb"), {"title": "Other"})
     store.set_tracklist(b["id"], text="0:00 Someone - Else", url=None)
-    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(shared, "sets", store)
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     found = client.get(
@@ -643,7 +645,7 @@ def test_a_tracks_sets_say_what_was_played_around_it(monkeypatch, tmp_path):
         ),
         url=None,
     )
-    monkeypatch.setattr(server, "sets", store)
+    monkeypatch.setattr(shared, "sets", store)
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     found = client.get(
@@ -755,10 +757,10 @@ def test_sets_saved_before_sources_name_where_theirs_came_from(tmp_path):
 
 
 def test_the_api_switches_and_imports_tracklists(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "sets", SetsStore(tmp_path / "sets.json"))
-    monkeypatch.setattr(server, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
     monkeypatch.setattr(
-        server, "fetch_youtube_sources", lambda vid, **kw: {"chapters": "0:00 A - B"}
+        sets_routes, "fetch_youtube_sources", lambda vid, **kw: {"chapters": "0:00 A - B"}
     )
     client = TestClient(server.api, base_url="http://127.0.0.1")
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"})

@@ -139,7 +139,7 @@ asks for confirmation first.
 
 ## Saved sets
 
-`dj_agent/sets.py`: YouTube/SoundCloud mixes in `sets.json` (title, artwork and
+`dj_agent/sets.py` (routes: `api/sets_routes.py`; the stores routes share are in `api/shared.py`): YouTube/SoundCloud mixes in `sets.json` (title, artwork and
 the site's own embeddable player from its public oEmbed; tracklist, favourite,
 resume position). A set keeps every tracklist found for it, by source
 (`tracklist_sources`), and shows one (`tracklist_source`): "1001" (a

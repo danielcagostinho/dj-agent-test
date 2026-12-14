@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
+from api import sets_routes, shared
 from api import soulseek_routes as sk
 from dj_agent import app as dj
 from dj_agent import importer, quality, tags
@@ -51,19 +52,10 @@ from dj_agent.library import (
     count_audio_files,
     folder_fingerprint,
 )
-from dj_agent.match import LibraryIndex, _version, normalize, shorter_cut
+from dj_agent.match import LibraryIndex, normalize
 from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.quality import QualityCache, QualityScanner
-from dj_agent.sets import (
-    SearchBusy,
-    SetsStore,
-    fetch_details,
-    fetch_youtube_sources,
-    parse_set_url,
-    search_youtube,
-    tracklist_from_description,
-)
 from dj_agent.spotify import (
     PROXY_URL,
     FileStore,
@@ -73,11 +65,10 @@ from dj_agent.spotify import (
     SpotifyClient,
     SpotifyError,
 )
-from dj_agent.spotify_cache import SpotifyCache
-from dj_agent.suggestions import ForYouStore, rank_artists, split_artists
+from dj_agent.suggestions import split_artists
 from dj_agent.tracklist import find_url, parse_tracklist, tracklist_title
 from dj_agent.updates import UpdateChecker, is_newer
-from dj_agent.wishlist import WishlistStore, find_in_catalogue
+from dj_agent.wishlist import find_in_catalogue
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
 # anything that reaches it.
@@ -316,7 +307,7 @@ def staging() -> dict:
         row["soulseek_at"] = sk.soulseek_arrivals.when(row["path"])
     # Copies of the same song (grouped, best first) and ones the library has,
     # judged on the cleaned details (tags, else the name) the editor starts from.
-    idx = _library_index()
+    idx = shared.library_index()
     ident = []
     for row in rows:
         with contextlib.suppress(Exception):
@@ -418,7 +409,7 @@ def cover(u: str) -> Response:
 def _known_covers() -> list[str | None]:
     """Deezer covers the app already knows: the wishlist's and the library's
     metadata matches."""
-    urls = [i.get("image") for i in wishlist.all()]
+    urls = [i.get("image") for i in shared.wishlist.all()]
     urls += [(e.get("spotify") or {}).get("image") for e in metadata_store.all().values()]
     return urls
 
@@ -468,7 +459,7 @@ def settings_features(req: FeatureIn) -> dict:
 # ---- Soulseek (feature flag "soulseek"): api/soulseek_routes.py --------------------
 
 api.include_router(sk.router)
-sk.wishes = lambda: wishlist.all()
+sk.wishes = lambda: shared.wishlist.all()
 
 
 @api.on_event("startup")
@@ -800,8 +791,6 @@ def audio(path: str) -> FileResponse:
 
 spotify_auth = SpotifyAuth(FileStore())
 _spotify: SpotifyClient | None = None
-# Catalogue answers on disk (Deezer, Spotify, YouTube search): repeats cost no quota.
-catalogue_cache = SpotifyCache()
 # Why the last sign-in didn't work (shown in the app), until a new one starts.
 _signin_problem: dict | None = None
 
@@ -809,7 +798,7 @@ _signin_problem: dict | None = None
 def spotify_client() -> SpotifyClient:
     global _spotify
     if _spotify is None:
-        _spotify = SpotifyClient(spotify_auth, cache=catalogue_cache)
+        _spotify = SpotifyClient(spotify_auth, cache=shared.catalogue_cache)
     return _spotify
 
 
@@ -820,14 +809,14 @@ def proxy_client() -> SpotifyClient | None:
     """The search proxy (app-only token), if this build has one."""
     global _proxy
     if _proxy is None and PROXY_URL:
-        _proxy = SpotifyClient(None, api_base=PROXY_URL, cache=catalogue_cache)
+        _proxy = SpotifyClient(None, api_base=PROXY_URL, cache=shared.catalogue_cache)
     return _proxy
 
 
 # Track lookups (search, artists, releases, matching, the metadata scan): Deezer,
 # asked from each user's own computer, so nothing shares the developer's Spotify
 # quota. Spotify is only for the user's playlists (and Spotify-playlist matches).
-catalogue = DeezerClient(cache=catalogue_cache)
+catalogue = DeezerClient(cache=shared.catalogue_cache)
 
 
 def public_client() -> SpotifyClient:
@@ -860,19 +849,8 @@ async def spotify_error(_: Request, exc: SpotifyError) -> JSONResponse:
     return JSONResponse({"detail": str(exc), "code": "spotify_error"}, status_code=status)
 
 
-def _library_index() -> LibraryIndex | None:
-    cfg = load_config()
-    if not cfg.library_path or not Path(cfg.library_path).is_dir():
-        return None
-    rows = [
-        {"artist": t.track.artist, "title": t.track.title, "version": t.track.version or ""}
-        for t in FilesystemLibrary(cfg.library_path).owned()
-    ]
-    return LibraryIndex(rows)
-
-
 def _with_owned(tracks: list[dict]) -> list[dict]:
-    idx = _library_index()
+    idx = shared.library_index()
     return [{**t, "owned": bool(idx and idx.owns(t))} for t in tracks]
 
 
@@ -1164,8 +1142,6 @@ def metadata_reject(req: PathIn) -> dict:
 # ---- Wishlist ---------------------------------------------------------------------
 # Tracks the user wants and doesn't have yet; the app's own wishlist.json.
 
-wishlist = WishlistStore()
-
 
 class UriIn(BaseModel):
     uri: str
@@ -1197,15 +1173,15 @@ def _wishlist_files() -> list[dict]:
 def wishlist_items() -> dict:
     """The wishlist, after checking the folders for wished-for tracks that have
     arrived (each wish's `arrival`, until the user reviews it)."""
-    wishlist.check(_wishlist_files())
+    shared.wishlist.check(_wishlist_files())
     # A wish downloaded from its own Soulseek button: the user picked that file
     # for it, so when it turns up it's got, with no "check it's right" review.
-    for i in wishlist.all():
+    for i in shared.wishlist.all():
         if i.get("arrival") and not i.get("got_at"):
             found = sk.soulseek_found.get(i["uri"]) or {}
             if found.get("download"):
-                wishlist.confirm(i["uri"])
-    items = wishlist.all()
+                shared.wishlist.confirm(i["uri"])
+    items = shared.wishlist.all()
     _link_to_sets(items)
     _sets_playing(items)
     if load_config().features.get("soulseek"):
@@ -1223,7 +1199,7 @@ def _link_to_sets(items: list[dict]) -> None:
     """For wishes added from a tracklist: the saved set it belongs to (same
     tracklist link or name) and when the track plays in it (`from_set`), so the
     wishlist can play that moment for context."""
-    saved = sets.all()
+    saved = shared.sets.all()
     if not saved:
         return
     indexes: dict[str, LibraryIndex] = {}
@@ -1268,7 +1244,7 @@ def _sets_playing(items: list[dict]) -> None:
     wishlist can be filtered by set."""
     rows = [
         {**t, "set": {"id": s["id"], "title": s["title"]}}
-        for s in sets.all()
+        for s in shared.sets.all()
         for t in s.get("tracklist") or []
         if not t["id"]
     ]
@@ -1290,7 +1266,7 @@ def _sets_playing(items: list[dict]) -> None:
 
 def _set_wishes(set_id: str) -> list[dict]:
     """Wishes still being looked for that came from this set's tracklist."""
-    items = wishlist.all()
+    items = shared.wishlist.all()
     _link_to_sets(items)
     return [
         i for i in items if (i.get("from_set") or {}).get("id") == set_id and not i.get("got_at")
@@ -1305,13 +1281,13 @@ def set_wishes_count(set_id: str) -> dict:
 @api.delete("/api/sets/{set_id}/wishes")
 def set_wishes_clear(set_id: str) -> dict:
     """Take every wish from this set off the wishlist (ones already got stay)."""
-    removed = sum(1 for i in _set_wishes(set_id) if wishlist.remove(i["uri"]))
+    removed = sum(1 for i in _set_wishes(set_id) if shared.wishlist.remove(i["uri"]))
     return {"removed": removed}
 
 
 @api.post("/api/wishlist/confirm")
 def wishlist_confirm(req: UriIn) -> dict:
-    item = wishlist.confirm(req.uri)
+    item = shared.wishlist.confirm(req.uri)
     if not item:
         raise HTTPException(status_code=404, detail="nothing to confirm")
     return {"item": item}
@@ -1319,10 +1295,10 @@ def wishlist_confirm(req: UriIn) -> dict:
 
 @api.post("/api/wishlist/reject")
 def wishlist_reject(req: UriIn) -> dict:
-    item = wishlist.reject(req.uri)
+    item = shared.wishlist.reject(req.uri)
     if not item:
         raise HTTPException(status_code=404, detail="nothing to reject")
-    wishlist.check(_wishlist_files())  # another file may be the right one
+    shared.wishlist.check(_wishlist_files())  # another file may be the right one
     return {"item": item}
 
 
@@ -1335,7 +1311,7 @@ class WishIn(BaseModel):
 def wishlist_add(req: WishIn) -> JSONResponse:
     if not _is_catalogue_track(req.track):
         raise HTTPException(status_code=400, detail="a wish needs a Deezer or Spotify track")
-    item, added = wishlist.add(req.track, source=req.source)
+    item, added = shared.wishlist.add(req.track, source=req.source)
     return JSONResponse({"item": item, "added": added}, status_code=201 if added else 200)
 
 
@@ -1379,13 +1355,13 @@ def wishlist_add_many(req: BulkWishIn) -> dict:
     url = source.get("tracklist_url")
     if req.ids and not (isinstance(url, str) and re.match(r"^https?://\S+$", url)):
         raise HTTPException(status_code=400, detail="IDs need the tracklist's web link")
-    added = wishlist.add_many(req.tracks, source=source) if req.tracks else 0
+    added = shared.wishlist.add_many(req.tracks, source=source) if req.tracks else 0
     if req.ids:
-        added += wishlist.add_ids(req.ids, source=source)
+        added += shared.wishlist.add_ids(req.ids, source=source)
     if req.unmatched:
-        added += wishlist.add_unmatched(req.unmatched, source=source)
+        added += shared.wishlist.add_unmatched(req.unmatched, source=source)
     if req.remixes:
-        added += wishlist.add_remixes(req.remixes, source=source)
+        added += shared.wishlist.add_remixes(req.remixes, source=source)
     return {"added": added}
 
 
@@ -1454,12 +1430,12 @@ def wishlist_tracklist_match(req: TracklistLineIn) -> dict:
         if match and entry["match"] == "original"
         else match
     )
-    owned = bool(wanted) and bool((idx := _library_index()) and idx.owns(wanted))
+    owned = bool(wanted) and bool((idx := shared.library_index()) and idx.owns(wanted))
     return {
         "match": match,
         "kind": entry["match"],
         "owned": owned,
-        "wished": bool(wanted) and wishlist.wished(wanted),
+        "wished": bool(wanted) and shared.wishlist.wished(wanted),
         "swapped": swapped,
     }
 
@@ -1473,7 +1449,7 @@ _lookup_lock = threading.Lock()
 def _run_wishlist_lookup() -> None:
     try:
         result = find_in_catalogue(
-            wishlist, catalogue.search_tracks, renamed=sk.soulseek_found.rename
+            shared.wishlist, catalogue.search_tracks, renamed=sk.soulseek_found.rename
         )
         _lookup_state.update(running=False, result=result)
     except Exception as exc:
@@ -1492,444 +1468,19 @@ def wishlist_lookup() -> dict:
 
 @api.get("/api/wishlist/lookup")
 def wishlist_lookup_state() -> dict:
-    return {**_lookup_state, "waiting": len(wishlist.written_without_cover())}
+    return {**_lookup_state, "waiting": len(shared.wishlist.written_without_cover())}
 
 
 @api.post("/api/wishlist/remove")
 def wishlist_remove(req: UriIn) -> dict:
-    if not wishlist.remove(req.uri):
+    if not shared.wishlist.remove(req.uri):
         raise HTTPException(status_code=404, detail="not on the wishlist")
     return {"removed": req.uri}
 
 
-# ---- Saved sets ----------------------------------------------------------------
-# YouTube / SoundCloud mixes the user keeps to listen back to; the app's own
-# sets.json. Details come from the sites' public oEmbed.
+# ---- Saved sets and For you: api/sets_routes.py -------------------------------
 
-sets = SetsStore()
-
-
-@api.get("/api/sets")
-def sets_all() -> dict:
-    return {"sets": sets.all(), "crates": sets.crates()}
-
-
-class CrateIn(BaseModel):
-    name: str
-
-
-@api.post("/api/sets/crates")
-def sets_add_crate(req: CrateIn) -> dict:
-    try:
-        return {"crate": sets.add_crate(req.name)}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@api.put("/api/sets/crates/{crate_id}")
-def sets_rename_crate(crate_id: str, req: CrateIn) -> dict:
-    try:
-        crate = sets.rename_crate(crate_id, req.name)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not crate:
-        raise HTTPException(status_code=404, detail="no such crate")
-    return {"crate": crate}
-
-
-@api.delete("/api/sets/crates/{crate_id}")
-def sets_remove_crate(crate_id: str) -> Response:
-    """Deletes the crate only; its sets stay saved."""
-    if not sets.remove_crate(crate_id):
-        raise HTTPException(status_code=404, detail="no such crate")
-    return Response(status_code=204)
-
-
-class SetCratesIn(BaseModel):
-    crates: list[str]
-
-
-@api.put("/api/sets/{set_id}/crates")
-def sets_set_crates(set_id: str, req: SetCratesIn) -> dict:
-    s = sets.set_crates(set_id, req.crates)
-    if not s:
-        raise HTTPException(status_code=404, detail="no such set")
-    return {"set": s}
-
-
-# ---- For you: sets by the user's artists -----------------------------------------
-
-for_you = ForYouStore()
-FOR_YOU_ARTISTS = 8
-
-
-@api.get("/api/sets/for-you")
-def sets_for_you() -> dict:
-    """The user's artists (library, wishlist, saved sets' tracklists; pinned
-    first, hidden never) and sets of theirs on YouTube they haven't saved."""
-    cfg = load_config()
-    library = []
-    if cfg.library_path and Path(cfg.library_path).is_dir():
-        library = [t.track.artist for t in FilesystemLibrary(cfg.library_path).owned()]
-    wished = [i.get("artist") or "" for i in wishlist.all() if i.get("kind") != "id"]
-    saved = sets.all()
-    in_sets = [t["artist"] for s in saved for t in (s.get("tracklist") or []) if not t["id"]]
-    ranked = rank_artists(library=library, wishlist=wished, sets=in_sets)
-    artists = for_you.pick(ranked, limit=FOR_YOU_ARTISTS)
-    exclude = {s["key"] for s in saved if s["platform"] == "youtube"}
-    out = for_you.suggestions([a["name"] for a in artists], search=search_youtube, exclude=exclude)
-    for row in out["rows"]:
-        for v in row["sets"]:
-            v["url"] = f"https://www.youtube.com/watch?v={v['id']}"
-    return {"artists": artists, **out, "preferences": for_you.preferences()}
-
-
-class ArtistPrefIn(BaseModel):
-    name: str
-    action: str  # pin / unpin / hide / unhide
-
-
-@api.post("/api/sets/for-you/artist")
-def sets_for_you_artist(req: ArtistPrefIn) -> dict:
-    if req.action not in {"pin", "unpin", "hide", "unhide"} or not req.name.strip():
-        raise HTTPException(status_code=400, detail="pin, unpin, hide or unhide an artist")
-    for_you.set_artist(req.name.strip()[:100], req.action)
-    return for_you.preferences()
-
-
-class DismissIn(BaseModel):
-    id: str
-
-
-@api.post("/api/sets/for-you/dismiss")
-def sets_for_you_dismiss(req: DismissIn) -> Response:
-    """Don't suggest this video again."""
-    for_you.dismiss(req.id[:20])
-    return Response(status_code=204)
-
-
-YT_SEARCH_TTL = 86_400  # YouTube searches are expensive: keep answers a day
-
-
-@api.get("/api/sets/search")
-def sets_search(q: str) -> JSONResponse:
-    """YouTube videos to save as sets. Cached on disk for a day (as well as at
-    the proxy): each YouTube search costs a lot of the shared daily allowance."""
-    query = " ".join(q.split()).lower()[:200]
-    if not query:
-        raise HTTPException(status_code=400, detail="search for something")
-    key = f"/yt/search?q={query}"
-    items = (catalogue_cache.get(key) or {}).get("items")
-    if items is None:
-        try:
-            items = search_youtube(query)
-        except SearchBusy as busy:
-            return JSONResponse(
-                {"detail": "YouTube search is busy; try again later", "code": "rate_limited"},
-                status_code=429,
-                headers={"Retry-After": str(busy.retry_after)},
-            )
-        except LookupError as exc:  # the proxy has no search (not set up there)
-            raise HTTPException(
-                status_code=503,
-                detail="YouTube search isn't available right now; paste a link instead",
-            ) from exc
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail="couldn't reach YouTube") from exc
-        catalogue_cache.put(key, {"items": items}, YT_SEARCH_TTL)
-    for it in items:
-        it["url"] = f"https://www.youtube.com/watch?v={it['id']}"
-    return JSONResponse({"items": items})
-
-
-@api.get("/api/sets/preview")
-def sets_preview(url: str) -> dict:
-    """A set's details and player without saving it, to listen first. `saved`
-    is the saved set's id if it's already saved."""
-    link = parse_set_url(url)
-    if not link:
-        raise HTTPException(status_code=400, detail="paste a YouTube or SoundCloud link to a set")
-    existing = next(
-        (s for s in sets.all() if (s["platform"], s["key"]) == (link["platform"], link["key"])),
-        None,
-    )
-    if existing:
-        return {"set": existing, "saved": existing["id"]}
-    try:
-        details = fetch_details(link)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="couldn't reach the site; try again") from exc
-    # Its tracklists too (chapters, description, a top comment), so it can be
-    # looked at before saving. Best effort.
-    found: dict[str, str] = {}
-    with contextlib.suppress(Exception):
-        found = _page_sources(link, details)
-    source = next(iter(found), None)
-    text = found.get(source, "") if source else ""
-    return {
-        "set": {
-            "id": f"preview:{link['platform']}:{link['key']}",
-            **link,
-            "title": details.get("title") or link["url"],
-            "author": details.get("author"),
-            "image": details.get("image"),
-            "embed": details.get("embed"),
-            "added_at": 0,
-            "tracklist": parse_tracklist(text) or None if text else None,
-            "tracklist_text": text or None,
-            "tracklist_url": None,
-            "tracklist_source": source,
-            "tracklist_sources": found,
-            "sources_checked": True,
-        },
-        "saved": None,
-    }
-
-
-class SetIn(BaseModel):
-    url: str
-
-
-@api.post("/api/sets")
-def sets_add(req: SetIn) -> JSONResponse:
-    link = parse_set_url(req.url)
-    if not link:
-        raise HTTPException(status_code=400, detail="paste a YouTube or SoundCloud link to a set")
-    existing = next(
-        (s for s in sets.all() if (s["platform"], s["key"]) == (link["platform"], link["key"])),
-        None,
-    )
-    if existing:
-        return JSONResponse({"set": existing, "added": False})
-    try:
-        details = fetch_details(link)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except Exception as exc:  # the site is down or unreachable
-        raise HTTPException(status_code=502, detail="couldn't reach the site; try again") from exc
-    s, added = sets.add(link, details)
-    if added:
-        # The video's chapters, or the SoundCloud description's tracklist, are
-        # often the set's tracklist. Best effort: never fails a save.
-        with contextlib.suppress(Exception):
-            s = sets.set_sources(s["id"], _page_sources(link, details)) or s
-        s = next((x for x in sets.all() if x["id"] == s["id"]), s)
-    return JSONResponse({"set": s, "added": added}, status_code=201 if added else 200)
-
-
-def _page_sources(link: dict, details: dict | None = None) -> dict[str, str]:
-    """The tracklists a set's page offers: a YouTube video's chapters,
-    description and top comment, or a SoundCloud upload's description."""
-    if link["platform"] == "youtube":
-        return fetch_youtube_sources(link["key"])
-    details = details if details is not None else fetch_details(link)
-    text = tracklist_from_description(details.get("description") or "")
-    return {"description": text} if text else {}
-
-
-@api.get("/api/sets/{set_id}/status")
-def sets_status(set_id: str) -> dict:
-    """For each track in a set's tracklist: already in the library, or on the
-    wishlist? By name (as the library's In library marks), no Spotify calls."""
-    s = next((x for x in sets.all() if x["id"] == set_id), None)
-    if not s:
-        raise HTTPException(status_code=404, detail="no such set")
-    return {"tracks": _tracks_status(s.get("tracklist") or [])}
-
-
-class TracksIn(BaseModel):
-    tracks: list[dict]  # tracklist lines: artist, title, version, id
-
-
-@api.post("/api/sets/tracklist-status")
-def tracklist_status(req: TracksIn) -> dict:
-    """The same for a set that isn't saved (opened from search or For you)."""
-    return {"tracks": _tracks_status(req.tracks[:500])}
-
-
-def _tracks_status(lines: list[dict]) -> list[dict]:
-    library = _library_index()
-    wished = LibraryIndex(
-        [
-            {
-                "artist": i.get("artist") or "",
-                "title": i.get("title"),
-                "version": i.get("version"),
-                "uri": i["uri"],
-            }
-            for i in wishlist.all()
-            if i.get("kind") != "id" and not i.get("got_at")
-        ]
-    )
-    out = []
-    for t in lines:
-        artist = t.get("artist") or ""
-        track = {
-            "artists": split_artists(artist) or [artist],
-            "title": t.get("title") or "",
-            "version": t.get("version") or "",
-        }
-        known = not t.get("id")
-        # The wish it is, so a Soulseek download from the set counts for it.
-        wish = (wished.find(track) or [{}])[0].get("uri") if known else None
-        out.append(
-            {
-                "owned": known and bool(library and library.owns(track)),
-                "wished": bool(wish),
-                "wish": wish,
-                "watched": bool(wish) and sk.soulseek_found.watched(wish),
-            }
-        )
-    return out
-
-
-@api.get("/api/track/sets")
-def track_sets(artist: str, title: str, version: str = "") -> dict:
-    """The saved sets a track was played in (by name, as their tracklists
-    have it): the set, the track's number and when it plays. An extended cut
-    counts as the shorter one the tracklist may list."""
-    rows = [
-        {**t, "set": s, "pos": i}
-        for s in sets.all()
-        for i, t in enumerate(s.get("tracklist") or [])
-        if not t["id"]
-    ]
-    index = LibraryIndex(rows)
-    track = {"artists": split_artists(artist) or [artist], "title": title, "version": version}
-    found = index.find(track) or index.find({**track, "version": shorter_cut(_version(version))})
-    seen, out = set(), []
-    library = _library_index() if found else None
-    for r in found:
-        key = (r["set"]["id"], r["n"])
-        if key in seen:
-            continue
-        seen.add(key)
-        s = r["set"]
-        tracks = s.get("tracklist") or []
-        # What was played around it: the tracks before and after (other
-        # numbers), and with it (same number: a mashup or "w/").
-        before = [t for t in tracks[: r["pos"]] if t["n"] != r["n"]]
-        after = [t for t in tracks[r["pos"] + 1 :] if t["n"] != r["n"]]
-        out.append(
-            {
-                "id": s["id"],
-                "title": s["title"],
-                "platform": s["platform"],
-                "image": s.get("image"),
-                "n": r["n"],
-                "at": r["at"],
-                "before": _brief(before[-1], library) if before else None,
-                "after": _brief(after[0], library) if after else None,
-                "with": [
-                    _brief(t, library)
-                    for i, t in enumerate(tracks)
-                    if t["n"] == r["n"] and i != r["pos"]
-                ],
-            }
-        )
-    return {"sets": out}
-
-
-def _brief(t: dict, library: LibraryIndex | None) -> dict:
-    """A tracklist entry, as a neighbour of another, with whether it's owned."""
-    track = {
-        "artists": split_artists(t["artist"]) or [t["artist"]],
-        "title": t["title"],
-        "version": t["version"],
-    }
-    return {
-        "artist": t["artist"],
-        "title": t["title"],
-        "version": t["version"],
-        "id": t["id"],
-        "owned": not t["id"] and bool(library and library.owns(track)),
-    }
-
-
-@api.post("/api/sets/{set_id}/sources")
-def sets_sources(set_id: str) -> dict:
-    """Look on a set's page again for the tracklists it offers (chapters,
-    description, a top comment). The one shown stays the user's choice."""
-    s = next((x for x in sets.all() if x["id"] == set_id), None)
-    if not s:
-        raise HTTPException(status_code=404, detail="no such set")
-    try:
-        found = _page_sources(s)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502, detail="couldn't reach the site; try again later"
-        ) from exc
-    return {"set": sets.set_sources(set_id, found)}
-
-
-class SetTracklistIn(BaseModel):
-    text: str
-    url: str | None = None
-    # "custom": typed, pasted or edited by the user; "1001": a 1001Tracklists import.
-    source: Literal["custom", "1001"] = "custom"
-
-
-@api.put("/api/sets/{set_id}/tracklist")
-def sets_tracklist(set_id: str, req: SetTracklistIn) -> dict:
-    url = (req.url or "").strip() or None
-    if url and not re.match(r"^https?://\S+$", url):
-        raise HTTPException(status_code=400, detail="the tracklist link must be a web address")
-    s = sets.set_tracklist(set_id, text=req.text, url=url, source=req.source)
-    if not s:
-        raise HTTPException(status_code=404, detail="no such set")
-    return {"set": s}
-
-
-class SourceIn(BaseModel):
-    source: Literal["1001", "chapters", "description", "comment", "custom"]
-
-
-@api.put("/api/sets/{set_id}/tracklist/source")
-def sets_tracklist_source(set_id: str, req: SourceIn) -> dict:
-    """Show the set's tracklist from another source it has."""
-    try:
-        s = sets.select_source(set_id, req.source)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="no tracklist from there yet") from exc
-    if not s:
-        raise HTTPException(status_code=404, detail="no such set")
-    return {"set": s}
-
-
-class FavoriteIn(BaseModel):
-    favorite: bool
-
-
-@api.put("/api/sets/{set_id}/favorite")
-def sets_favorite(set_id: str, req: FavoriteIn) -> dict:
-    s = sets.set_favorite(set_id, req.favorite)
-    if not s:
-        raise HTTPException(status_code=404, detail="no such set")
-    return {"set": s}
-
-
-class PositionIn(BaseModel):
-    at: float
-    duration: float | None = None  # the set's length, when the player knows it
-
-
-@api.put("/api/sets/{set_id}/position")
-def sets_position(set_id: str, req: PositionIn) -> Response:
-    """Remember where the user got to, so the set resumes there."""
-    if not sets.set_position(set_id, req.at, duration=req.duration):
-        raise HTTPException(status_code=404, detail="no such set")
-    return Response(status_code=204)
-
-
-@api.delete("/api/sets/{set_id}")
-def sets_remove(set_id: str) -> Response:
-    if not sets.remove(set_id):
-        raise HTTPException(status_code=404, detail="no such set")
-    return Response(status_code=204)
+api.include_router(sets_routes.router)
 
 
 # ---- Feedback ------------------------------------------------------------------
