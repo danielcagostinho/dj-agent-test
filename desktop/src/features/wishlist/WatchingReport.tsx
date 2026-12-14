@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { type WishItem } from "@/features/wishlist/api";
 import { ago } from "@/lib/time";
+import { tagClass } from "@/components/ui/tag";
 
 /** "3h ago", "2 days ago". */
 
@@ -91,7 +92,7 @@ export function WatchingReport({
               ) : f.found_at ? (
                 <span
                   title={`First found ${ago(f.found_at)}`}
-                  className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+                  className={tagClass("sky")}
                 >
                   {f.count
                     ? `Found${f.best ? ` · ${f.best}` : ""} · ${f.count} ${f.count === 1 ? "file" : "files"}`

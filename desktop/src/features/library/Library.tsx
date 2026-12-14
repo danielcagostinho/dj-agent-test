@@ -38,6 +38,7 @@ import { CamelotKey, camelotOrder } from "@/features/library/CamelotKey";
 import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 import { usePolling } from "@/lib/usePolling";
+import { tagClass } from "@/components/ui/tag";
 
 type SortKey =
   "artist" | "title" | "album" | "year" | "bpm" | "key" | "format" | "size_mb";
@@ -500,7 +501,10 @@ export function LibraryView({
                         <button
                           onClick={() => setMode("duplicates")}
                           title="This track is in your library more than once: see Duplicates"
-                          className="ml-2 inline-block rounded bg-amber-500/15 px-1.5 py-px align-middle text-[10px] font-medium text-amber-300 hover:bg-amber-500/25"
+                          className={tagClass(
+                            "amber",
+                            "ml-2 hover:bg-amber-500/25",
+                          )}
                         >
                           Duplicate
                         </button>

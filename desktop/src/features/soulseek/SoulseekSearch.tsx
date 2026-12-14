@@ -18,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ago } from "@/lib/time";
 import { Dialog } from "@/components/ui/dialog";
+import { tagClass } from "@/components/ui/tag";
 
 // slskd only hands over a search's files once it has finished, and a search
 // runs 15s or more. Most answers come in the first few seconds, so stop it
@@ -222,7 +223,7 @@ export function SoulseekSearch({
           >
             {r.earlier && (
               <span
-                className="mr-1.5 rounded bg-amber-500/15 px-1 py-px text-[10px] font-medium text-amber-300"
+                className={tagClass("amber", "mr-1.5")}
                 title="Not in this search: found in an earlier one. They may be offline now; a download waits until they're back."
               >
                 Seen earlier

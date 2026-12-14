@@ -47,6 +47,7 @@ import {
   SOURCE_LABEL,
   TracklistSources,
 } from "@/features/sets/TracklistSources";
+import { tagClass } from "@/components/ui/tag";
 
 export const PLATFORM = {
   youtube: "YouTube",
@@ -501,14 +502,12 @@ export function SetDetail({
                     ) : (
                       <>
                         {st?.owned && (
-                          <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                          <span className={tagClass("emerald")}>
                             In library
                           </span>
                         )}
                         {!st?.owned && st?.wished && (
-                          <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                            On wishlist
-                          </span>
+                          <span className={tagClass("sky")}>On wishlist</span>
                         )}
                         {t.id && (
                           <button
@@ -519,7 +518,10 @@ export function SetDetail({
                               else open1001({ query: findQuery });
                             }}
                             title="Check 1001Tracklists: has this been identified?"
-                            className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300 hover:bg-amber-500/25"
+                            className={tagClass(
+                              "amber",
+                              "font-semibold uppercase hover:bg-amber-500/25",
+                            )}
                           >
                             ID · check
                           </button>

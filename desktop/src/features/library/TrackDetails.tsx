@@ -12,6 +12,7 @@ import {
 import { type LibraryRow, api } from "@/lib/api";
 import { openSet } from "@/features/sets/openSet";
 import { Dialog } from "@/components/ui/dialog";
+import { tagClass } from "@/components/ui/tag";
 
 /** A library track's details: what it is, its quality, and the saved sets
  *  it was played in. */
@@ -205,10 +206,7 @@ function Around({ label, t }: { label: string; t: Neighbour }) {
         )}
       </span>
       {t.owned && (
-        <span
-          title="In your library"
-          className="shrink-0 rounded bg-emerald-500/15 px-1 text-[10px] text-emerald-300"
-        >
+        <span title="In your library" className={tagClass("emerald")}>
           In library
         </span>
       )}

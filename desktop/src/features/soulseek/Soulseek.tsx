@@ -9,6 +9,7 @@ import { type WishItem } from "@/features/wishlist/api";
 import { api } from "@/lib/api";
 import { useFeatures } from "@/lib/useFeatures";
 import { usePolling } from "@/lib/usePolling";
+import { tagClass } from "@/components/ui/tag";
 
 /** Settings → Experimental: the Soulseek flag, and the Soulseek account the
  *  app's own slskd signs in with. */
@@ -460,9 +461,7 @@ function Sharing({
       <div className="flex items-center gap-2 text-xs font-medium text-foreground">
         Sharing
         {!status.sharing && (
-          <span className="rounded bg-amber-500/15 px-1.5 py-px text-[10px] font-medium text-amber-300">
-            Recommended
-          </span>
+          <span className={tagClass("amber")}>Recommended</span>
         )}
       </div>
       {status.sharing ? (

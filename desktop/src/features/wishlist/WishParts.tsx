@@ -9,7 +9,11 @@ import { type WishItem } from "@/features/wishlist/api";
 import { type LibraryRow } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { Transfer } from "@/features/soulseek/api";
-import { transferForWish, useTransferList } from "@/features/soulseek/transfers";
+import {
+  transferForWish,
+  useTransferList,
+} from "@/features/soulseek/transfers";
+import { tagClass } from "@/components/ui/tag";
 
 export const FOLDER = { staging: "Staging", library: "Library" } as const;
 
@@ -123,14 +127,12 @@ export function ArrivalCard({
   );
 }
 
-
 /** A wish's state beside its name: how a Soulseek download is going, found
  *  there, watched, a remix only found as the original. */
 export function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
   const f = soulseek ? i.soulseek : undefined;
   const { items } = useTransferList();
   const dl = soulseek ? transferForWish(items, i.uri) : undefined;
-  const tag = "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium";
   return (
     <>
       {dl && <DownloadTag t={dl} />}
@@ -141,7 +143,7 @@ export function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
               ? `${f.count} matching file${f.count === 1 ? "" : "s"} at the last check`
               : "Found before; nobody sharing it was online at the last check"
           }
-          className={cn(tag, "bg-sky-500/15 text-sky-300")}
+          className={tagClass("sky")}
         >
           On Soulseek{f.best ? ` · ${f.best}` : ""}
         </span>
@@ -149,7 +151,7 @@ export function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
       {f?.watched && !f.found_at && !dl && (
         <span
           title="Watching on Soulseek: checked once a day"
-          className={cn(tag, "flex items-center gap-1 bg-sky-500/10 text-sky-300")}
+          className={tagClass("sky", "bg-sky-500/10")}
         >
           <Eye className="h-3 w-3" /> Watching
         </span>
@@ -157,7 +159,7 @@ export function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
       {i.kind === "remix" && (
         <span
           title="Only the original was found: this remix is what's wished for"
-          className={cn(tag, "bg-muted font-normal text-muted-foreground")}
+          className={tagClass("muted", "font-normal")}
         >
           Remix · original found
         </span>
@@ -165,7 +167,6 @@ export function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
     </>
   );
 }
-
 
 /** How a download started for this wish is going. */
 export function DownloadTag({ t }: { t: Transfer }) {
@@ -190,15 +191,20 @@ export function DownloadTag({ t }: { t: Transfer }) {
               `${t.name}: ${t.reason ?? "failed"}`,
             ]
           : t.state === "downloading"
-            ? [`Downloading ${t.percent ?? 0}%`, "bg-sky-500/15 text-sky-300", t.name]
-            : ["Queued", "bg-sky-500/15 text-sky-300", `${t.name}: waiting for the peer`];
+            ? [
+                `Downloading ${t.percent ?? 0}%`,
+                "bg-sky-500/15 text-sky-300",
+                t.name,
+              ]
+            : [
+                "Queued",
+                "bg-sky-500/15 text-sky-300",
+                `${t.name}: waiting for the peer`,
+              ];
   return (
     <span
       title={tip}
-      className={cn(
-        "relative shrink-0 overflow-hidden rounded px-1.5 py-0.5 text-[10px] font-medium",
-        tone,
-      )}
+      className={cn(tagClass("sky", "relative overflow-hidden"), tone)}
     >
       {t.state === "downloading" && (
         <span

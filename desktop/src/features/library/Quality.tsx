@@ -7,6 +7,7 @@ import {
 } from "@/features/library/api";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/ui/dialog";
+import { tagClass } from "@/components/ui/tag";
 
 /** What a report says, in a few words, and how worried to be. */
 function qualityLabel(r: QualityReport): {
@@ -45,7 +46,7 @@ export function QualityBadge({
       onClick={onClick}
       title={`Cutoff ${report.cutoff_khz} kHz · ${report.estimated || "unknown"}. Click for the spectrogram.`}
       className={cn(
-        "rounded px-1.5 py-0.5 text-[10px] font-medium",
+        tagClass("muted"),
         TONES[tone],
         onClick && "hover:brightness-125",
       )}

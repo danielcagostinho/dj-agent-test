@@ -4,6 +4,7 @@ import { createContext, useContext } from "react";
 import type { Transfer } from "@/features/soulseek/api";
 import type { Transfers } from "@/features/soulseek/useTransfers";
 import { cn } from "@/lib/utils";
+import { tagClass } from "@/components/ui/tag";
 
 export const TransfersContext = createContext<Transfers | null>(null);
 
@@ -35,7 +36,9 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
  *  own tags take over). */
 export function transferForWish(items: Transfer[], uri: string) {
   const t = items.find((x) => x.uri === uri);
-  return t && !["gone", "approved", "unknown"].includes(t.state) ? t : undefined;
+  return t && !["gone", "approved", "unknown"].includes(t.state)
+    ? t
+    : undefined;
 }
 
 /** The newest download started for this track. */
@@ -129,7 +132,7 @@ export function DownloadChip({
           : `Downloading ${t.name} from ${t.username}: see it in Downloads`
       }
       className={cn(
-        "relative shrink-0 overflow-hidden rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
+        tagClass("sky", "relative overflow-hidden tabular-nums"),
         done
           ? "bg-emerald-500/20 text-emerald-300"
           : "bg-sky-500/10 text-sky-300",

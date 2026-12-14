@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Folder, arrivals } from "@/lib/arrivals";
+import { tagClass } from "@/components/ui/tag";
 
 /** New-track state for one folder: `note` each load's paths; `count` is how
  *  many just arrived (for a few seconds); `isNew` marks rows until restart. */
@@ -40,7 +41,10 @@ export function NewTag() {
   return (
     <span
       title="Arrived since you opened the app"
-      className="ml-2 inline-block rounded bg-emerald-500/15 px-1.5 py-px align-middle text-[10px] font-semibold uppercase tracking-wide text-emerald-300"
+      className={tagClass(
+        "emerald",
+        "ml-2 font-semibold uppercase tracking-wide",
+      )}
     >
       New
     </span>

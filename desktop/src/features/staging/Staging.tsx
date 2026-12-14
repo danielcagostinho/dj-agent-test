@@ -28,6 +28,7 @@ import { useFolderChanges } from "@/lib/useFolderChanges";
 import { cn } from "@/lib/utils";
 import { approveStaged } from "@/features/staging/approve";
 import { ago } from "@/lib/time";
+import { tagClass } from "@/components/ui/tag";
 
 // The player speaks LibraryRow; a staging file only has partial info, so fill the
 // rest with harmless defaults (the player reads path/title/version/artist/format).
@@ -204,7 +205,7 @@ export function StagingView({
               {group && r.dup_best && (
                 <span
                   title="The best copy: genuine lossless first, then the biggest"
-                  className="ml-2 inline-block rounded bg-emerald-500/15 px-1.5 py-px align-middle text-[10px] font-medium text-emerald-300"
+                  className={tagClass("emerald", "ml-2")}
                 >
                   Best
                 </span>
@@ -212,7 +213,7 @@ export function StagingView({
               {r.in_library && (
                 <span
                   title="Your library already has this song (same version)"
-                  className="ml-2 inline-block rounded bg-amber-500/15 px-1.5 py-px align-middle text-[10px] font-medium text-amber-300"
+                  className={tagClass("amber", "ml-2")}
                 >
                   In library
                 </span>
@@ -220,7 +221,7 @@ export function StagingView({
               {r.soulseek_at && (
                 <span
                   title={`Downloaded from Soulseek ${new Date(r.soulseek_at * 1000).toLocaleString()}`}
-                  className="ml-2 inline-block rounded bg-sky-500/15 px-1.5 py-px align-middle text-[10px] font-medium text-sky-300"
+                  className={tagClass("sky", "ml-2")}
                 >
                   Soulseek · {ago(r.soulseek_at)}
                 </span>

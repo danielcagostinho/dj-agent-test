@@ -39,7 +39,8 @@ See README.md for the layout and commands.
   `lib/http.ts`. New code goes in its feature's folder. Dialogs use `components/ui/dialog.tsx`
   (backdrop, Esc, portal). Anything that floats uses the named layers in
   `tailwind.config.js` (`z-player`, `z-drag`, `z-overlay`, `z-popover`,
-  `z-dialog`, `z-toast`), never raw z numbers. A feature's hooks go in their own
+  `z-dialog`, `z-toast`), never raw z numbers. Status tags beside a name ("In library",
+  "On wishlist", quality…) use `tagClass(tone)` from `components/ui/tag.tsx`. A feature's hooks go in their own
   `use*.ts` file beside it. Timers that repeat a check use `lib/usePolling.ts`;
   remembered UI choices use `lib/useStoredState.ts`.
 - **Local history** (`dj_agent/history.py`): append-only `history.jsonl` of track
