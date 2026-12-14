@@ -41,9 +41,11 @@ const wanted = (t: Transfer) =>
 
 const SLIDE_MS = 250;
 
-/** The Downloads panel, sliding open and closed beside the page: the column
- *  grows from nothing (the page eases over to make room) while the panel keeps
- *  its width. It stays mounted until it has slid shut. */
+/** The Downloads panel, sliding in from the right over the page (nothing
+ *  under it resizes: the YouTube player keeps its size). It fills the app's
+ *  main row, so it ends above the player bars, which stay usable; clicking
+ *  the page doesn't close it (✕, Esc or Downloads in the sidebar do). It stays
+ *  mounted until it has slid out. */
 export function DownloadsDrawer({
   open,
   transfers,
@@ -54,31 +56,29 @@ export function DownloadsDrawer({
   onClose: () => void;
 }) {
   const [mounted, setMounted] = useState(open);
-  const [wide, setWide] = useState(false);
+  const [shown, setShown] = useState(false);
   useEffect(() => {
     if (open) {
       setMounted(true);
-      // Next frame: start from zero width, so the width change animates.
+      // Next frame: start off-screen, so the slide animates.
       const raf = requestAnimationFrame(() =>
-        requestAnimationFrame(() => setWide(true)),
+        requestAnimationFrame(() => setShown(true)),
       );
       return () => cancelAnimationFrame(raf);
     }
-    setWide(false);
-    const reduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const t = window.setTimeout(
-      () => setMounted(false),
-      reduced ? 0 : SLIDE_MS,
-    );
+    setShown(false);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const t = window.setTimeout(() => setMounted(false), reduced ? 0 : SLIDE_MS);
     return () => window.clearTimeout(t);
   }, [open]);
   if (!mounted) return null;
   return (
     <div
-      className="h-full shrink-0 overflow-hidden transition-[width] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-      style={{ width: wide ? "26rem" : 0, transitionDuration: `${SLIDE_MS}ms` }}
+      className={cn(
+        "absolute inset-y-0 right-0 z-40 flex w-[26rem] max-w-full transition-transform ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+        shown ? "translate-x-0" : "translate-x-full",
+      )}
+      style={{ transitionDuration: `${SLIDE_MS}ms` }}
       aria-hidden={!open}
     >
       <DownloadsPanel transfers={transfers} onClose={onClose} />
@@ -110,7 +110,7 @@ export function DownloadsPanel({
     <>
       <aside
         aria-label="Downloads"
-        className="flex h-full w-[26rem] shrink-0 flex-col border-l border-border bg-card/60"
+        className="flex h-full w-full flex-col border-l border-border bg-card shadow-2xl shadow-black/50"
       >
         <header className="flex items-start gap-3 border-b border-border/60 px-5 pb-4 pt-9 [-webkit-app-region:no-drag]">
           <div className="min-w-0 flex-1">

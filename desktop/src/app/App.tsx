@@ -190,7 +190,7 @@ export default function App() {
     <PlayerProvider>
       <TransfersContext.Provider value={transfers}>
       <SetPlayerProvider onExpand={() => pushView("sets")}>
-        <div className="flex h-full w-full motion-safe:animate-appear">
+        <div className="relative flex h-full w-full motion-safe:animate-appear">
           {/* The window is frameless (titleBarStyle: hiddenInset), so it can only be
             moved by an -webkit-app-region: drag zone. This slim top strip is that
             handle; it sits above every view's header (titles start at pt-7) and
