@@ -226,3 +226,26 @@ def test_an_x_mashup_of_two_tracks_is_split():
         ("Afrojack, Eva Simons", "Take Over Control", 1, 369),
         ("Dabin x Trella", "Worlds Away", 2, 443),
     ]
+
+
+def test_a_time_out_of_order_is_not_trusted():
+    # The uploader typed 21:18 for a track between 22:40 and 23:56.
+    tracks = parse_tracklist(
+        "22:00 MUST DIE! - Gem Shards\n"
+        "22:40 Tisoki & Oliverse - Friends Forever\n"
+        "21:18 Tokyo Machine - Spooky (Tisoki Remix)\n"
+        "23:56 Skrillex - Fuji Opener\n"
+    )
+    assert [t["at"] for t in tracks] == [1320, 1360, None, 1436]
+    assert tracks[2]["listed_at"] == 1278  # what the tracklist says, to show
+    assert "listed_at" not in tracks[1]
+
+
+def test_a_time_too_late_is_the_one_not_trusted():
+    tracks = parse_tracklist("10:00 A - B\n50:00 C - D\n20:00 E - F\n30:00 G - H")
+    assert [t["at"] for t in tracks] == [600, None, 1200, 1800]
+
+
+def test_tracks_played_together_keep_their_shared_time():
+    tracks = parse_tracklist("1:00 A - B\n2:00 C - D w/ E - F\n3:00 G - H")
+    assert [t["at"] for t in tracks] == [60, 120, 120, 180]

@@ -160,4 +160,40 @@ def parse_tracklist(text: str) -> list[dict]:
                     "at": at,
                 }
             )
+    _distrust_out_of_order(out)
     return out
+
+
+def _distrust_out_of_order(tracks: list[dict]) -> None:
+    """A set plays in order, so its times only go up. Keep the most times that
+    do (the longest non-decreasing run through them); any other is a typo in the
+    tracklist: its `at` becomes None (no seeking to it, no "now playing" from
+    it) and `listed_at` keeps what the tracklist says, to show."""
+    timed = [i for i, t in enumerate(tracks) if t["at"] is not None]
+    # Patience sorting: ends[k] is the index (into `timed`) ending the best run
+    # of length k + 1; prev links each to the one before it in its run.
+    ends: list[int] = []
+    prev: list[int | None] = [None] * len(timed)
+    for j, i in enumerate(timed):
+        at = tracks[i]["at"]
+        lo, hi = 0, len(ends)
+        while lo < hi:  # the first run whose end is later than this time
+            mid = (lo + hi) // 2
+            if tracks[timed[ends[mid]]]["at"] <= at:
+                lo = mid + 1
+            else:
+                hi = mid
+        prev[j] = ends[lo - 1] if lo else None
+        if lo == len(ends):
+            ends.append(j)
+        else:
+            ends[lo] = j
+    keep = set()
+    j = ends[-1] if ends else None
+    while j is not None:
+        keep.add(timed[j])
+        j = prev[j]
+    for i in timed:
+        if i not in keep:
+            tracks[i]["listed_at"] = tracks[i]["at"]
+            tracks[i]["at"] = None

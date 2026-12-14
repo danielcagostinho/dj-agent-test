@@ -23,6 +23,9 @@ const PREVIEW = "preview"; // a suggestion opened without saving it
 export function SetsView() {
   const [sets, setSets] = useState<SavedSet[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // The set last open here, for coming back to the page (the player forgets
+  // its set when a library track plays).
+  const [lastSet, setLastSet] = useStoredState<string>("sets.last", "");
   const [link, setLink] = useState("");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +72,10 @@ export function SetsView() {
       .then(({ sets: all, crates }) => {
         setSets(all);
         setCrates(crates);
-        setSelected((cur) => cur ?? player.current?.id ?? all[0]?.id ?? null);
+        const last = all.some((s) => s.id === lastSet) ? lastSet : null;
+        setSelected(
+          (cur) => cur ?? player.current?.id ?? last ?? all[0]?.id ?? null,
+        );
       })
       .catch((e) => setError(String(e)));
   }, []);
@@ -209,6 +215,9 @@ export function SetsView() {
   }
 
   const current = sets?.find((s) => s.id === selected) ?? null;
+  useEffect(() => {
+    if (current) setLastSet(current.id);
+  }, [current, setLastSet]);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   async function favorite(set: SavedSet) {

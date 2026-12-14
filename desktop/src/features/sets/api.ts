@@ -28,7 +28,14 @@ export interface SavedSet {
   /** The site's own embeddable player, or null if it can't be embedded. */
   embed: string | null;
   added_at: number;
-  tracklist: (TracklistLine & { at: number | null })[] | null;
+  tracklist:
+    | (TracklistLine & {
+        at: number | null;
+        /** A time out of order with the rest (a typo in the tracklist): shown,
+         *  but not seeked to (`at` is null). */
+        listed_at?: number;
+      })[]
+    | null;
   tracklist_text: string | null;
   tracklist_url: string | null;
   /** Which of its tracklists is shown. */

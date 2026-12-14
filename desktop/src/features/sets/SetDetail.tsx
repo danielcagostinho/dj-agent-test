@@ -426,8 +426,22 @@ export function SetDetail({
                       {clock(t.at!)}
                     </span>
                   ) : (
-                    <span className="w-[4.5rem] shrink-0 px-2 text-xs tabular-nums text-muted-foreground">
-                      {t.at !== null ? clock(t.at) : ""}
+                    <span
+                      className={cn(
+                        "w-[4.5rem] shrink-0 px-2 text-xs tabular-nums text-muted-foreground",
+                        t.listed_at !== undefined && "line-through decoration-amber-300/60",
+                      )}
+                      title={
+                        t.listed_at !== undefined
+                          ? "This time is out of order with the rest of the tracklist (likely a typo), so it isn't used. Edit the tracklist to fix it."
+                          : undefined
+                      }
+                    >
+                      {t.at !== null
+                        ? clock(t.at)
+                        : t.listed_at !== undefined
+                          ? clock(t.listed_at)
+                          : ""}
                     </span>
                   )}
                   <span className="min-w-0 flex-1 truncate">
