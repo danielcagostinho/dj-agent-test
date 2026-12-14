@@ -74,6 +74,9 @@ export function ProgressBar({
       className={cn("h-1 overflow-hidden rounded-full bg-accent", className)}
     >
       <div
+        // Waiting and coming in are different elements, so the bar never
+        // slides from the waiting pulse's width to the real share.
+        key={t.state === "queued" ? "waiting" : "progress"}
         className={cn(
           "h-full rounded-full transition-[width] duration-700",
           t.state === "queued"
@@ -140,6 +143,7 @@ export function DownloadChip({
     >
       {!done && (
         <span
+          key={t.state === "queued" ? "waiting" : "progress"}
           aria-hidden
           className={cn(
             "absolute inset-y-0 left-0 bg-sky-500/30 transition-[width] duration-700",

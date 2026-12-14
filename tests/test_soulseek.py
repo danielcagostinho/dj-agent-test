@@ -480,6 +480,8 @@ def test_a_download_for_a_wish_is_followed_for_its_row(monkeypatch, tmp_path):
                             "filename": "Music\\\\Bicep - Glue.flac",
                             "state": "InProgress",
                             "percentComplete": 45.2,
+                            "bytesTransferred": 452,
+                            "size": 1000,
                         }
                     ]
                 }
@@ -644,3 +646,21 @@ def test_the_search_is_just_the_words():
     assert search_text({"artist": "MUST DIE!", "title": "Gem Shards", "version": ""}) == (
         "MUST DIE Gem Shards"
     )
+
+
+def test_progress_only_shows_once_data_is_coming_in():
+    from dj_agent.soulseek import download_state
+
+    # Asked for, or setting up: still waiting, whatever slskd's percent says.
+    for state in ("Requested", "Queued, Remotely", "Initializing"):
+        got = download_state({"state": state, "percentComplete": 50, "size": 100})
+        assert got == {"state": "queued", "percent": 0}, state
+    # Coming in: the share of the file actually received.
+    got = download_state(
+        {"state": "InProgress", "percentComplete": 50, "bytesTransferred": 25, "size": 100}
+    )
+    assert got == {"state": "downloading", "percent": 25}
+    # In progress but nothing received yet: still starting.
+    got = download_state({"state": "InProgress", "bytesTransferred": 0, "size": 100})
+    assert got == {"state": "queued", "percent": 0}
+    assert download_state({"state": "Completed, Succeeded"})["percent"] == 100

@@ -95,6 +95,8 @@ def test_the_downloads_panel_shows_progress_then_the_file_in_staging(monkeypatch
                             "filename": "Music\\Bicep - Glue.flac",
                             "state": "InProgress",
                             "percentComplete": 45.2,
+                            "bytesTransferred": 452,
+                            "size": 1000,
                         }
                     ]
                 }

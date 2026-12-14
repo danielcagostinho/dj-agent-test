@@ -244,11 +244,17 @@ def download_state(transfer: dict) -> dict:
     elif "Completed" in state:  # Rejected, Errored, Cancelled, TimedOut
         reason = transfer.get("exception") or state.split(",")[-1].strip()
         out = {"state": "failed", "reason": str(reason).removeprefix("Transfer rejected: ")}
-    elif "InProgress" in state or "Initializing" in state:
-        out = {"state": "downloading"}
     else:
-        out = {"state": "queued"}
-    out["percent"] = round(transfer.get("percentComplete") or 0)
+        # Downloading only once bytes are coming in: until then (requested,
+        # queued, initializing) it's waiting. The share is worked out from the
+        # bytes received, not slskd's percentComplete, which can read high
+        # before any data arrives (e.g. resuming a partial file).
+        size = transfer.get("size") or 0
+        got = transfer.get("bytesTransferred") or 0
+        if "InProgress" in state and got > 0 and size > 0:
+            return {"state": "downloading", "percent": min(99, round(got * 100 / size))}
+        return {"state": "queued", "percent": 0}
+    out["percent"] = 100 if out["state"] == "done" else 0
     return out
 
 
