@@ -309,7 +309,7 @@ def test_the_api_reads_a_pasted_tracklist(monkeypatch, tmp_path):
 def test_the_api_matches_one_tracklist_line_on_spotify(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     fake = FakeSearch([_track(), _track(uri="spotify:track:2", version="Extended Mix")])
-    monkeypatch.setattr(server, "catalogue", fake)
+    monkeypatch.setattr(shared, "catalogue", fake)
     monkeypatch.setattr(server, "load_config", lambda: Config())
 
     res = client.post(
@@ -325,8 +325,8 @@ def test_the_api_matches_one_tracklist_line_on_spotify(monkeypatch, tmp_path):
 def test_lines_for_a_spotify_playlist_are_matched_on_spotify(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     spotify = FakeSearch([_track(uri="spotify:track:9")])
-    monkeypatch.setattr(server, "public_client", lambda: spotify)
-    monkeypatch.setattr(server, "catalogue", FakeSearch([]))
+    monkeypatch.setattr(shared, "public_client", lambda: spotify)
+    monkeypatch.setattr(shared, "catalogue", FakeSearch([]))
     monkeypatch.setattr(server, "load_config", lambda: Config())
 
     res = client.post(
@@ -342,7 +342,7 @@ def test_a_tracklist_line_already_owned_or_wished_says_so(monkeypatch, tmp_path)
     lib = tmp_path / "lib"
     lib.mkdir()
     (lib / "Bicep - Glue.mp3").write_bytes(b"x")
-    monkeypatch.setattr(server, "catalogue", FakeSearch([_track()]))
+    monkeypatch.setattr(shared, "catalogue", FakeSearch([_track()]))
     monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
     client.post("/api/wishlist", json={"track": _track()})
 
@@ -361,7 +361,7 @@ def test_a_long_spotify_wait_is_passed_to_the_window_not_slept(monkeypatch, tmp_
             raise RateLimited(30)
 
     client = _client(monkeypatch, tmp_path)
-    monkeypatch.setattr(server, "catalogue", Busy())
+    monkeypatch.setattr(shared, "catalogue", Busy())
     res = client.post("/api/wishlist/tracklist/match", json={"artist": "Bicep", "title": "Glue"})
     assert res.status_code == 429
     assert res.headers["Retry-After"] == "30"
@@ -461,7 +461,7 @@ def test_a_line_written_title_first_is_tried_the_other_way_round(monkeypatch, tm
             return [_track(title="Allenora", artists=("YTIGAF",))] if "YTIGAF" in q else []
 
     fake = Search()
-    monkeypatch.setattr(server, "catalogue", fake)
+    monkeypatch.setattr(shared, "catalogue", fake)
     monkeypatch.setattr(server, "load_config", lambda: Config())
 
     res = client.post(
@@ -579,7 +579,7 @@ def test_an_original_only_line_is_checked_as_the_remix(monkeypatch, tmp_path):
     lib = tmp_path / "lib"
     lib.mkdir()
     (lib / "Bicep - Glue.mp3").write_bytes(b"x")  # the original, not the remix
-    monkeypatch.setattr(server, "catalogue", FakeSearch([_track()]))
+    monkeypatch.setattr(shared, "catalogue", FakeSearch([_track()]))
     monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
 
     res = client.post(

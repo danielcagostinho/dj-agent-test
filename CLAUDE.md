@@ -53,6 +53,13 @@ See README.md for the layout and commands.
   in memory only): until a metadata scan has looked at them (Library) or the app
   restarts; the Library lists them first when no column sort is set. Desktop unit
   tests: `npm --prefix desktop test` (`node --test`, plain-TS modules only).
+- **Sidecar layout** (`api/`): `server.py` is the app (security, settings,
+  library, staging, quality, import, Spotify, metadata) and includes the route
+  groups `sets_routes.py`, `wishlist_routes.py` and `soulseek_routes.py`. What
+  several groups use (the wishlist and sets stores, the Deezer and Spotify
+  clients and their cache, the library index) is in `shared.py`; route modules
+  never import the server. Tests patch the module that owns a thing; route
+  modules read the config through `server.load_config` (tests/conftest.py).
 - **Wishlist arrivals** (`WishlistStore.check`): on every wishlist read the
   sidecar matches wishes against staging + library filenames (strict versions,
   library copy preferred). A match is the wish's `arrival`; the window announces

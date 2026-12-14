@@ -51,9 +51,9 @@ def _wire(monkeypatch, tmp_path, connected=True):
     store = MetadataStore(tmp_path / "metadata.json")
     monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
     monkeypatch.setattr(server, "metadata_store", store)
-    monkeypatch.setattr(server, "spotify_auth", FakeAuth(connected))
-    monkeypatch.setattr(server, "spotify_client", lambda: FakeSpotify())
-    monkeypatch.setattr(server, "catalogue", FakeSpotify())  # lookups are Deezer's
+    monkeypatch.setattr(shared, "spotify_auth", FakeAuth(connected))
+    monkeypatch.setattr(shared, "spotify_client", lambda: FakeSpotify())
+    monkeypatch.setattr(shared, "catalogue", FakeSpotify())  # lookups are Deezer's
     monkeypatch.setattr(server.metadata_scanner, "pause", 0)
     monkeypatch.setattr(server.musicbrainz, "genres_for_isrc", lambda isrc: ["Techno"])
     return store
@@ -198,7 +198,7 @@ def test_written_wishes_are_looked_up_on_deezer_in_the_background(tmp_path, monk
                 }
             ]
 
-    monkeypatch.setattr(server, "catalogue", Catalogue())
+    monkeypatch.setattr(shared, "catalogue", Catalogue())
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     assert client.get("/api/wishlist/lookup").json()["waiting"] == 1

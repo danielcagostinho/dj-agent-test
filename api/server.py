@@ -14,7 +14,6 @@ import contextlib
 import hmac
 import html
 import os
-import re
 import threading
 import time
 from pathlib import Path
@@ -25,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from api import sets_routes, shared
+from api import sets_routes, shared, wishlist_routes
 from api import soulseek_routes as sk
 from dj_agent import app as dj
 from dj_agent import importer, quality, tags
@@ -44,7 +43,6 @@ from dj_agent.config import (
 )
 from dj_agent.covers import CoverCache
 from dj_agent.covers import prefetch as prefetch_covers
-from dj_agent.deezer import DeezerClient
 from dj_agent.feedback import FeedbackThrottle
 from dj_agent.library import (
     FilesystemLibrary,
@@ -52,23 +50,15 @@ from dj_agent.library import (
     count_audio_files,
     folder_fingerprint,
 )
-from dj_agent.match import LibraryIndex, normalize
 from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.quality import QualityCache, QualityScanner
 from dj_agent.spotify import (
-    PROXY_URL,
-    FileStore,
     NotConnected,
     RateLimited,
-    SpotifyAuth,
-    SpotifyClient,
     SpotifyError,
 )
-from dj_agent.suggestions import split_artists
-from dj_agent.tracklist import find_url, parse_tracklist, tracklist_title
 from dj_agent.updates import UpdateChecker, is_newer
-from dj_agent.wishlist import find_in_catalogue
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
 # anything that reaches it.
@@ -514,12 +504,14 @@ def staging_suggestion_route(path: str) -> dict:
 def staging_match(artist: str, title: str, version: str = "") -> dict:
     """The track on Deezer (the exact cut, else the original) with its
     release's label, year and genres, for the Staging editor."""
-    entry = lookup({"artist": artist, "title": title, "version": version}, catalogue.search_tracks)
+    entry = lookup(
+        {"artist": artist, "title": title, "version": version}, shared.catalogue.search_tracks
+    )
     match = entry["spotify"]
     release = {}
     if match and match.get("album_id"):
         with contextlib.suppress(Exception):
-            release = catalogue.album(match["album_id"])
+            release = shared.catalogue.album(match["album_id"])
     return {
         "match": match,
         "kind": entry["match"],
@@ -789,50 +781,8 @@ def audio(path: str) -> FileResponse:
 # Talks to Spotify on the user's behalf: reads and edits their playlists. Never
 # touches the user's files; "owned" flags come from a filename-only library scan.
 
-spotify_auth = SpotifyAuth(FileStore())
-_spotify: SpotifyClient | None = None
 # Why the last sign-in didn't work (shown in the app), until a new one starts.
 _signin_problem: dict | None = None
-
-
-def spotify_client() -> SpotifyClient:
-    global _spotify
-    if _spotify is None:
-        _spotify = SpotifyClient(spotify_auth, cache=shared.catalogue_cache)
-    return _spotify
-
-
-_proxy: SpotifyClient | None = None
-
-
-def proxy_client() -> SpotifyClient | None:
-    """The search proxy (app-only token), if this build has one."""
-    global _proxy
-    if _proxy is None and PROXY_URL:
-        _proxy = SpotifyClient(None, api_base=PROXY_URL, cache=shared.catalogue_cache)
-    return _proxy
-
-
-# Track lookups (search, artists, releases, matching, the metadata scan): Deezer,
-# asked from each user's own computer, so nothing shares the developer's Spotify
-# quota. Spotify is only for the user's playlists (and Spotify-playlist matches).
-catalogue = DeezerClient(cache=shared.catalogue_cache)
-
-
-def public_client() -> SpotifyClient:
-    """For catalogue calls (search, artists, releases): the user's own sign-in if
-    they've connected Spotify, else the search proxy."""
-    if spotify_auth.connected():
-        return spotify_client()
-    proxy = proxy_client()
-    if proxy is None:
-        raise NotConnected("connect Spotify to search")
-    return proxy
-
-
-def _reset_spotify_client() -> None:
-    global _spotify
-    _spotify = None  # forget the cached user after connecting / disconnecting
 
 
 @api.exception_handler(SpotifyError)
@@ -858,17 +808,17 @@ def _not_connected(problem: dict | None = None) -> dict:
     return {
         "connected": False,
         "user": None,
-        "public_search": proxy_client() is not None,
+        "public_search": shared.proxy_client() is not None,
         **(problem or {}),
     }
 
 
 @api.get("/api/spotify/status")
 def spotify_status() -> dict:
-    if not spotify_auth.connected():
+    if not shared.spotify_auth.connected():
         return _not_connected(_signin_problem)
     try:
-        return {"connected": True, "user": spotify_client().me(), "public_search": True}
+        return {"connected": True, "user": shared.spotify_client().me(), "public_search": True}
     except NotConnected:
         return _not_connected()
     except SpotifyError as err:
@@ -876,8 +826,8 @@ def spotify_status() -> dict:
             # Signed in, but Spotify refuses this account: on the Personal tier
             # that means it isn't on the app's allowlist. Sign out so a retry
             # after being added starts clean.
-            spotify_auth.disconnect()
-            _reset_spotify_client()
+            shared.spotify_auth.disconnect()
+            shared.reset_spotify_client()
             return _not_connected({"problem": "not_allowed"})
         raise
 
@@ -889,7 +839,7 @@ def spotify_connect(request: Request) -> dict:
     global _signin_problem
     _signin_problem = None
     redirect_uri = f"http://127.0.0.1:{request.url.port}{SPOTIFY_CALLBACK}"
-    return {"auth_url": spotify_auth.begin(redirect_uri)}
+    return {"auth_url": shared.spotify_auth.begin(redirect_uri)}
 
 
 def _callback_page(title: str, message: str, status: int) -> HTMLResponse:
@@ -915,7 +865,7 @@ def spotify_callback(code: str | None = None, state: str | None = None, error: s
             400,
         )
     try:
-        spotify_auth.complete(code, state)
+        shared.spotify_auth.complete(code, state)
     except SpotifyError:
         _signin_problem = {"problem": "sign_in_failed", "detail": "exchange_failed"}
         return _callback_page(
@@ -923,7 +873,7 @@ def spotify_callback(code: str | None = None, state: str | None = None, error: s
             "Close this tab and go back to the app: it explains what happened.",
             400,
         )
-    _reset_spotify_client()
+    shared.reset_spotify_client()
     return _callback_page(
         "Spotify connected", "You can close this tab and go back to the app.", 200
     )
@@ -931,15 +881,15 @@ def spotify_callback(code: str | None = None, state: str | None = None, error: s
 
 @api.post("/api/spotify/disconnect")
 def spotify_disconnect() -> dict:
-    spotify_auth.disconnect()
-    _reset_spotify_client()
+    shared.spotify_auth.disconnect()
+    shared.reset_spotify_client()
     return {"connected": False, "user": None}
 
 
 @api.get("/api/spotify/playlists")
 def spotify_playlists() -> dict:
     hidden = set(load_config().hidden_playlists)
-    lists = spotify_client().playlists()
+    lists = shared.spotify_client().playlists()
     return {"playlists": [{**p, "hidden": p["id"] in hidden} for p in lists]}
 
 
@@ -957,7 +907,7 @@ def spotify_create_playlist(new: NewPlaylistIn) -> dict:
         raise HTTPException(status_code=400, detail="a playlist needs a name")
     if any(not u.startswith("spotify:track:") for u in new.uris):
         raise HTTPException(status_code=400, detail="only Spotify tracks can be added")
-    client = spotify_client()
+    client = shared.spotify_client()
     created = client.create_playlist(name, public=new.public, description=new.description)
     if new.uris:
         client.add_items(created["id"], new.uris)
@@ -967,13 +917,13 @@ def spotify_create_playlist(new: NewPlaylistIn) -> dict:
 
 @api.delete("/api/spotify/playlists/{playlist_id}", status_code=204)
 def spotify_remove_playlist(playlist_id: str) -> Response:
-    spotify_client().remove_playlist(playlist_id)
+    shared.spotify_client().remove_playlist(playlist_id)
     return Response(status_code=204)
 
 
 @api.get("/api/spotify/playlists/{playlist_id}/items")
 def spotify_playlist_items(playlist_id: str) -> dict:
-    return {"tracks": _with_owned(spotify_client().playlist_items(playlist_id))}
+    return {"tracks": _with_owned(shared.spotify_client().playlist_items(playlist_id))}
 
 
 class UrisIn(BaseModel):
@@ -982,48 +932,48 @@ class UrisIn(BaseModel):
 
 @api.post("/api/spotify/playlists/{playlist_id}/items", status_code=204)
 def spotify_add_items(playlist_id: str, items: UrisIn) -> Response:
-    spotify_client().add_items(playlist_id, items.uris)
+    shared.spotify_client().add_items(playlist_id, items.uris)
     return Response(status_code=204)
 
 
 @api.delete("/api/spotify/playlists/{playlist_id}/items", status_code=204)
 def spotify_remove_items(playlist_id: str, items: UrisIn) -> Response:
-    spotify_client().remove_items(playlist_id, items.uris)
+    shared.spotify_client().remove_items(playlist_id, items.uris)
     return Response(status_code=204)
 
 
 @api.get("/api/catalogue/artists/{artist_id}")
 def catalogue_artist(artist_id: str, groups: str = "album,single,appears_on") -> dict:
-    return catalogue.artist_page(artist_id, groups=groups)
+    return shared.catalogue.artist_page(artist_id, groups=groups)
 
 
 @api.get("/api/catalogue/artists/{artist_id}/tracks")
 def catalogue_artist_tracks(artist_id: str, name: str) -> dict:
     """The artist's popular songs (search-ranked; Spotify blocks real top tracks)."""
-    return {"tracks": _with_owned(catalogue.artist_tracks(artist_id, name, 20))}
+    return {"tracks": _with_owned(shared.catalogue.artist_tracks(artist_id, name, 20))}
 
 
 @api.get("/api/catalogue/artists/{artist_id}/releases")
 def catalogue_artist_releases(artist_id: str, groups: str) -> dict:
-    return {"releases": catalogue.artist_releases(artist_id, groups)}
+    return {"releases": shared.catalogue.artist_releases(artist_id, groups)}
 
 
 @api.get("/api/catalogue/albums/{album_id}")
 def catalogue_album(album_id: str) -> dict:
-    page = catalogue.album_page(album_id)
+    page = shared.catalogue.album_page(album_id)
     return {**page, "tracks": _with_owned(page["tracks"])}
 
 
 @api.get("/api/catalogue/search/preview")
 def catalogue_search_preview(q: str) -> dict:
-    preview = catalogue.search_preview(q)
+    preview = shared.catalogue.search_preview(q)
     return {"artists": preview["artists"][:3], "tracks": _with_owned(preview["tracks"][:5])}
 
 
 @api.get("/api/catalogue/search")
 def catalogue_search(q: str, offset: int = 0, service: str = "deezer") -> dict:
     """Track search: Deezer, or Spotify for tracks going into a Spotify playlist."""
-    client = public_client() if service == "spotify" else catalogue
+    client = shared.public_client() if service == "spotify" else shared.catalogue
     tracks = client.search_tracks(q, offset) if offset else client.search_tracks(q)
     return {"tracks": _with_owned(tracks)}
 
@@ -1077,10 +1027,10 @@ def metadata_scan(req: ScanIn) -> dict:
     # On Deezer (each user's own allowance): no Spotify connection needed.
     started = metadata_scanner.start(
         rows,
-        catalogue.search_tracks,
+        shared.catalogue.search_tracks,
         metadata_store,
         mode=req.mode,
-        album_label=catalogue.album_label,
+        album_label=shared.catalogue.album_label,
         genres=musicbrainz.genres_for_isrc,
     )
     if not started:
@@ -1139,343 +1089,9 @@ def metadata_reject(req: PathIn) -> dict:
     return metadata_store.reject(req.path)
 
 
-# ---- Wishlist ---------------------------------------------------------------------
-# Tracks the user wants and doesn't have yet; the app's own wishlist.json.
+# ---- Wishlist: api/wishlist_routes.py ------------------------------------------
 
-
-class UriIn(BaseModel):
-    uri: str
-
-
-def _wishlist_files() -> list[dict]:
-    """Every audio file in the staging and library folders, identified by its
-    filename, for matching wishes against."""
-    cfg = load_config()
-    files = []
-    for folder, base in (("library", cfg.library_path), ("staging", cfg.staging_path)):
-        if not base or not Path(base).is_dir():
-            continue
-        for t in FilesystemLibrary(base).owned():
-            files.append(
-                {
-                    "folder": folder,
-                    "artist": t.track.artist,
-                    "title": t.track.title,
-                    "version": t.track.version or "",
-                    "path": t.path,
-                    "name": Path(t.path).name,
-                }
-            )
-    return files
-
-
-@api.get("/api/wishlist")
-def wishlist_items() -> dict:
-    """The wishlist, after checking the folders for wished-for tracks that have
-    arrived (each wish's `arrival`, until the user reviews it)."""
-    shared.wishlist.check(_wishlist_files())
-    # A wish downloaded from its own Soulseek button: the user picked that file
-    # for it, so when it turns up it's got, with no "check it's right" review.
-    for i in shared.wishlist.all():
-        if i.get("arrival") and not i.get("got_at"):
-            found = sk.soulseek_found.get(i["uri"]) or {}
-            if found.get("download"):
-                shared.wishlist.confirm(i["uri"])
-    items = shared.wishlist.all()
-    _link_to_sets(items)
-    _sets_playing(items)
-    if load_config().features.get("soulseek"):
-        # Watched on Soulseek, and when it was first found there. A download
-        # started for it is shown from the download log
-        # (/api/soulseek/transfers, by the wish's uri).
-        for i in items:
-            found = sk.soulseek_found.get(i["uri"])
-            if found:
-                i["soulseek"] = {k: v for k, v in found.items() if k != "download"}
-    return {"items": items}
-
-
-def _link_to_sets(items: list[dict]) -> None:
-    """For wishes added from a tracklist: the saved set it belongs to (same
-    tracklist link or name) and when the track plays in it (`from_set`), so the
-    wishlist can play that moment for context."""
-    saved = shared.sets.all()
-    if not saved:
-        return
-    indexes: dict[str, LibraryIndex] = {}
-    for i in items:
-        src = i.get("source") or {}
-        if not (src.get("tracklist") or src.get("tracklist_url")):
-            continue
-        url, name = src.get("tracklist_url"), normalize(src.get("tracklist"))
-        s = next(
-            (
-                x
-                for x in saved
-                if (url and url in (x.get("tracklist_url"), x.get("url")))
-                or (name and normalize(x.get("title")) == name)
-            ),
-            None,
-        )
-        if not s:
-            continue
-        lines = s.get("tracklist") or []
-        at = None
-        if i.get("kind") == "id":
-            hit = next((t for t in lines if t["id"] and t["n"] == i.get("position")), None)
-        else:
-            want = {
-                "artists": i.get("artists") or split_artists(i.get("artist") or ""),
-                "title": i.get("title"),
-                "version": i.get("version") or "",
-            }
-            if s["id"] not in indexes:
-                indexes[s["id"]] = LibraryIndex([t for t in lines if not t["id"]])
-            found = indexes[s["id"]].find(want)
-            hit = found[0] if found else None
-        if hit:
-            at = hit.get("at")
-        i["from_set"] = {"id": s["id"], "title": s["title"], "at": at}
-
-
-def _sets_playing(items: list[dict]) -> None:
-    """Each wish's `in_sets`: the saved sets whose tracklist plays it (by name,
-    however it was wished for) or that it was added from, A-Z, so the
-    wishlist can be filtered by set."""
-    rows = [
-        {**t, "set": {"id": s["id"], "title": s["title"]}}
-        for s in shared.sets.all()
-        for t in s.get("tracklist") or []
-        if not t["id"]
-    ]
-    index = LibraryIndex(rows) if rows else None
-    for i in items:
-        found: dict[str, dict] = {}
-        if index and i.get("kind") != "id":
-            want = {
-                "artists": i.get("artists") or split_artists(i.get("artist") or ""),
-                "title": i.get("title"),
-                "version": i.get("version") or "",
-            }
-            for r in index.find(want):
-                found.setdefault(r["set"]["id"], r["set"])
-        if fs := i.get("from_set"):
-            found.setdefault(fs["id"], {"id": fs["id"], "title": fs["title"]})
-        i["in_sets"] = sorted(found.values(), key=lambda x: x["title"].lower())
-
-
-def _set_wishes(set_id: str) -> list[dict]:
-    """Wishes still being looked for that came from this set's tracklist."""
-    items = shared.wishlist.all()
-    _link_to_sets(items)
-    return [
-        i for i in items if (i.get("from_set") or {}).get("id") == set_id and not i.get("got_at")
-    ]
-
-
-@api.get("/api/sets/{set_id}/wishes")
-def set_wishes_count(set_id: str) -> dict:
-    return {"count": len(_set_wishes(set_id))}
-
-
-@api.delete("/api/sets/{set_id}/wishes")
-def set_wishes_clear(set_id: str) -> dict:
-    """Take every wish from this set off the wishlist (ones already got stay)."""
-    removed = sum(1 for i in _set_wishes(set_id) if shared.wishlist.remove(i["uri"]))
-    return {"removed": removed}
-
-
-@api.post("/api/wishlist/confirm")
-def wishlist_confirm(req: UriIn) -> dict:
-    item = shared.wishlist.confirm(req.uri)
-    if not item:
-        raise HTTPException(status_code=404, detail="nothing to confirm")
-    return {"item": item}
-
-
-@api.post("/api/wishlist/reject")
-def wishlist_reject(req: UriIn) -> dict:
-    item = shared.wishlist.reject(req.uri)
-    if not item:
-        raise HTTPException(status_code=404, detail="nothing to reject")
-    shared.wishlist.check(_wishlist_files())  # another file may be the right one
-    return {"item": item}
-
-
-class WishIn(BaseModel):
-    track: dict
-    source: dict | None = None  # e.g. the playlist it was added from
-
-
-@api.post("/api/wishlist")
-def wishlist_add(req: WishIn) -> JSONResponse:
-    if not _is_catalogue_track(req.track):
-        raise HTTPException(status_code=400, detail="a wish needs a Deezer or Spotify track")
-    item, added = shared.wishlist.add(req.track, source=req.source)
-    return JSONResponse({"item": item, "added": added}, status_code=201 if added else 200)
-
-
-def _is_catalogue_track(t: dict) -> bool:
-    """A track from the catalogue (Deezer, or Spotify for older wishes)."""
-    uri = t.get("uri")
-    return (
-        isinstance(uri, str)
-        and uri.startswith(("deezer:track:", "spotify:track:"))
-        and bool(t.get("title"))
-    )
-
-
-class BulkWishIn(BaseModel):
-    tracks: list[dict] = []
-    ids: list[dict] = []  # unidentified tracks: kept only with the tracklist's link
-    unmatched: list[dict] = []  # tracks Spotify doesn't have, kept as written
-    # Remixes Spotify only has the original of: {track: the original, version}.
-    remixes: list[dict] = []
-    source: dict | None = None
-
-
-@api.post("/api/wishlist/bulk")
-def wishlist_add_many(req: BulkWishIn) -> dict:
-    """Add several tracks at once (the picks from a pasted tracklist), and any
-    unidentified ones to keep an eye on."""
-    source = req.source or {}
-    if not (req.tracks or req.ids or req.unmatched or req.remixes) or not all(
-        _is_catalogue_track(t) for t in req.tracks
-    ):
-        raise HTTPException(status_code=400, detail="every wish needs a Deezer or Spotify track")
-    if not all(
-        (u.get("artist") or "").strip() and (u.get("title") or "").strip() for u in req.unmatched
-    ):
-        raise HTTPException(status_code=400, detail="each track needs an artist and a title")
-    if not all(
-        _is_catalogue_track(r.get("track") or {}) and (r.get("version") or "").strip()
-        for r in req.remixes
-    ):
-        raise HTTPException(status_code=400, detail="a remix needs its original and its version")
-    url = source.get("tracklist_url")
-    if req.ids and not (isinstance(url, str) and re.match(r"^https?://\S+$", url)):
-        raise HTTPException(status_code=400, detail="IDs need the tracklist's web link")
-    added = shared.wishlist.add_many(req.tracks, source=source) if req.tracks else 0
-    if req.ids:
-        added += shared.wishlist.add_ids(req.ids, source=source)
-    if req.unmatched:
-        added += shared.wishlist.add_unmatched(req.unmatched, source=source)
-    if req.remixes:
-        added += shared.wishlist.add_remixes(req.remixes, source=source)
-    return {"added": added}
-
-
-class TracklistIn(BaseModel):
-    text: str
-
-
-@api.post("/api/wishlist/tracklist/parse")
-def wishlist_tracklist_parse(req: TracklistIn) -> dict:
-    """The tracks in a pasted tracklist, the first web link in it (often the
-    tracklist's own page) and the set's name if the paste starts with one.
-    Reads the text only; no Spotify calls."""
-    text = req.text[:100_000]
-    return {
-        "tracks": parse_tracklist(text),
-        "url": find_url(text),
-        "title": tracklist_title(text),
-    }
-
-
-class TracklistLineIn(BaseModel):
-    artist: str
-    title: str
-    version: str = ""
-    # "spotify" when the matches go into a Spotify playlist (they need Spotify
-    # ids); otherwise the catalogue (Deezer).
-    service: str = "deezer"
-
-
-class _LongWait(Exception):
-    def __init__(self, err: RateLimited):
-        self.err = err
-
-
-@api.post("/api/wishlist/tracklist/match")
-def wishlist_tracklist_match(req: TracklistLineIn) -> dict:
-    """One tracklist line looked up on Spotify (the exact cut, else the
-    original), and whether it's already owned or wished for. The window calls
-    this line by line, so a long Spotify wait goes back to it as a 429 rather
-    than holding the request."""
-    client = public_client() if req.service == "spotify" else catalogue
-
-    def search(q: str) -> list[dict]:
-        try:
-            return client.search_tracks(q)
-        except RateLimited as err:
-            if err.retry_after > 5:
-                raise _LongWait(err) from err
-            raise
-
-    row = {"artist": req.artist, "title": req.title, "version": req.version}
-    swapped = False
-    try:
-        entry = lookup(row, search)
-        if not entry["spotify"]:
-            # Many lists write "Title - Artist": try it the other way round.
-            flipped = lookup({**row, "artist": req.title, "title": req.artist}, search)
-            if flipped["spotify"]:
-                entry, swapped = flipped, True
-    except _LongWait as wait:
-        raise wait.err from None
-    match = entry["spotify"]
-    # Only the original found: what's wanted (owned or wished?) is the remix.
-    wanted = (
-        {**match, "uri": None, "version": req.version}
-        if match and entry["match"] == "original"
-        else match
-    )
-    owned = bool(wanted) and bool((idx := shared.library_index()) and idx.owns(wanted))
-    return {
-        "match": match,
-        "kind": entry["match"],
-        "owned": owned,
-        "wished": bool(wanted) and shared.wishlist.wished(wanted),
-        "swapped": swapped,
-    }
-
-
-# Written wishes (tracklist lines not found then) looked up again on Deezer:
-# the same cut becomes that track, else the original's cover is used.
-_lookup_state: dict = {"running": False, "result": None, "error": None}
-_lookup_lock = threading.Lock()
-
-
-def _run_wishlist_lookup() -> None:
-    try:
-        result = find_in_catalogue(
-            shared.wishlist, catalogue.search_tracks, renamed=sk.soulseek_found.rename
-        )
-        _lookup_state.update(running=False, result=result)
-    except Exception as exc:
-        _lookup_state.update(running=False, error=str(exc) or "the lookup failed")
-
-
-@api.post("/api/wishlist/lookup", status_code=202)
-def wishlist_lookup() -> dict:
-    """Start looking written wishes up on Deezer (one run at a time)."""
-    with _lookup_lock:
-        if not _lookup_state["running"]:
-            _lookup_state.update(running=True, result=None, error=None)
-            threading.Thread(target=_run_wishlist_lookup, daemon=True).start()
-    return dict(_lookup_state)
-
-
-@api.get("/api/wishlist/lookup")
-def wishlist_lookup_state() -> dict:
-    return {**_lookup_state, "waiting": len(shared.wishlist.written_without_cover())}
-
-
-@api.post("/api/wishlist/remove")
-def wishlist_remove(req: UriIn) -> dict:
-    if not shared.wishlist.remove(req.uri):
-        raise HTTPException(status_code=404, detail="not on the wishlist")
-    return {"removed": req.uri}
+api.include_router(wishlist_routes.router)
 
 
 # ---- Saved sets and For you: api/sets_routes.py -------------------------------

@@ -292,7 +292,7 @@ def test_downloads_land_in_the_inbox_unless_folders_are_kept(monkeypatch, tmp_pa
 def test_watching_a_wish_shows_on_the_wishlist(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
-    from api import server, shared
+    from api import server, shared, wishlist_routes
     from dj_agent.config import Config
     from dj_agent.soulseek_watch import FoundStore
     from dj_agent.wishlist import WishlistStore
@@ -300,7 +300,7 @@ def test_watching_a_wish_shows_on_the_wishlist(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
     monkeypatch.setattr(shared, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
     monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
-    monkeypatch.setattr(server, "_wishlist_files", lambda: [])
+    monkeypatch.setattr(wishlist_routes, "_wishlist_files", lambda: [])
     shared.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
@@ -460,7 +460,7 @@ def test_the_search_words_are_short_enough_to_find_things():
 def test_a_download_for_a_wish_is_followed_for_its_row(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
-    from api import server, shared
+    from api import server, shared, wishlist_routes
     from dj_agent.config import Config
     from dj_agent.soulseek_watch import FoundStore
     from dj_agent.wishlist import WishlistStore
@@ -468,7 +468,7 @@ def test_a_download_for_a_wish_is_followed_for_its_row(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
     monkeypatch.setattr(shared, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
     monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
-    monkeypatch.setattr(server, "_wishlist_files", lambda: [])
+    monkeypatch.setattr(wishlist_routes, "_wishlist_files", lambda: [])
     shared.wishlist.add({"uri": "spotify:track:glue", "artist": "Bicep", "title": "Glue"})
     transfers = [
         {

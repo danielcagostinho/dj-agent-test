@@ -11,9 +11,9 @@ from api import soulseek_routes as sk
 @pytest.fixture(autouse=True)
 def _route_modules_follow_server_config(monkeypatch):
     # Tests set the config on `server`; the other route modules read it through it.
-    from api import sets_routes, shared
+    from api import sets_routes, shared, wishlist_routes
 
-    for module in (sk, sets_routes, shared):
+    for module in (sk, sets_routes, shared, wishlist_routes):
         monkeypatch.setattr(module, "load_config", lambda: server.load_config())
 
 

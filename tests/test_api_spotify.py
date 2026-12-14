@@ -8,7 +8,7 @@ import os
 
 from fastapi.testclient import TestClient
 
-from api import server
+from api import server, shared
 from dj_agent.config import Config
 from dj_agent.spotify import NotConnected, RateLimited, SpotifyError
 
@@ -111,9 +111,9 @@ class FakeSpotify:
 
 def _wire(monkeypatch, *, connected=True, tmp_path=None):
     auth, sp = FakeAuth(connected), FakeSpotify()
-    monkeypatch.setattr(server, "spotify_auth", auth)
-    monkeypatch.setattr(server, "spotify_client", lambda: sp)
-    monkeypatch.setattr(server, "catalogue", sp)  # track lookups (Deezer)
+    monkeypatch.setattr(shared, "spotify_auth", auth)
+    monkeypatch.setattr(shared, "spotify_client", lambda: sp)
+    monkeypatch.setattr(shared, "catalogue", sp)  # track lookups (Deezer)
     monkeypatch.setattr(server, "_signin_problem", None)
     if tmp_path is not None:
         monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(tmp_path)))
@@ -377,9 +377,9 @@ def test_search_works_without_a_spotify_connection(monkeypatch):
 
 def test_playlists_still_need_a_connection(monkeypatch):
     _wire(monkeypatch, connected=False)
-    monkeypatch.setattr(server, "proxy_client", lambda: FakeSpotify())
+    monkeypatch.setattr(shared, "proxy_client", lambda: FakeSpotify())
     monkeypatch.setattr(
-        server,
+        shared,
         "spotify_client",
         lambda: (_ for _ in ()).throw(
             __import__("dj_agent.spotify", fromlist=["NotConnected"]).NotConnected("no")
@@ -391,7 +391,7 @@ def test_playlists_still_need_a_connection(monkeypatch):
 
 def test_status_says_whether_search_works_without_connecting(monkeypatch):
     _wire(monkeypatch, connected=False)
-    monkeypatch.setattr(server, "proxy_client", lambda: FakeSpotify())
+    monkeypatch.setattr(shared, "proxy_client", lambda: FakeSpotify())
 
     assert _client().get("/api/spotify/status").json()["public_search"] is True
 
@@ -444,7 +444,7 @@ def test_a_search_for_a_spotify_playlist_uses_spotify(monkeypatch):
     # Tracks added to a Spotify playlist need Spotify ids.
     _, sp = _wire(monkeypatch, connected=True)
     deezer = FakeSpotify()
-    monkeypatch.setattr(server, "catalogue", deezer)
+    monkeypatch.setattr(shared, "catalogue", deezer)
 
     _client().get("/api/catalogue/search", params={"q": "pulse", "service": "spotify"})
 
