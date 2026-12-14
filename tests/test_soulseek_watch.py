@@ -275,6 +275,18 @@ def test_searches_are_kept_an_hour_and_merged():
     assert cache.get(GLUE, now=1010 + 3601) == (None, None)
 
 
+def test_extended_mixes_first_when_preferred():
+    from dj_agent.soulseek_watch import ranked_results
+
+    peers = [
+        _peer("radio", [("Music\\Bicep - Glue.flac", None)], 9_000_000),
+        _peer("ext", [("Music\\Bicep - Glue (Extended Mix).mp3", 320)], 1_000_000),
+    ]
+    assert [r["username"] for r in ranked_results(GLUE, peers)] == ["radio", "ext"]
+    ranked = ranked_results(GLUE, peers, extended=True)
+    assert [r["username"] for r in ranked] == ["ext", "radio"]
+
+
 def test_the_api_returns_a_recent_search(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
@@ -283,9 +295,9 @@ def test_the_api_returns_a_recent_search(monkeypatch, tmp_path):
     from dj_agent.config import Config
     from dj_agent.soulseek_watch import SearchCache
 
-    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    cfg = Config(features={"soulseek": True})
+    monkeypatch.setattr(server, "load_config", lambda: cfg)
     monkeypatch.setattr(sk, "search_cache", SearchCache())
-    monkeypatch.setattr(sk, "slskd_settings_path", tmp_path / "slskd.json")
 
     class Client:
         def stop_search(self, sid):
@@ -305,8 +317,7 @@ def test_the_api_returns_a_recent_search(monkeypatch, tmp_path):
     got = client.get("/api/soulseek/cached", params=GLUE).json()
     assert [r["username"] for r in got["results"]] == ["wav", "flac", "mp3"]
 
-    # Changing the preferred format re-ranks what's kept.
-    assert client.put("/api/soulseek/prefer", json={"format": "mp3"}).json()["prefer"] == "mp3"
+    # Changing the preferred format (Settings) re-ranks what's kept.
+    cfg.preferred_format = "mp3"
     got = client.get("/api/soulseek/cached", params=GLUE).json()
     assert got["results"][0]["username"] == "mp3"
-    assert client.put("/api/soulseek/prefer", json={"format": "ogg"}).status_code == 422

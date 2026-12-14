@@ -17,6 +17,10 @@ DEFAULT_CONFIG_PATH = Path.home() / ".dj-agent-test-app" / "config.json"
 LEGACY_ONBOARDING_STEPS = ("welcome", "library", "staging")
 
 
+# Formats a download can be preferred in: any lossless, one of them, or MP3 320.
+DOWNLOAD_FORMATS = ("lossless", "flac", "wav", "aiff", "mp3")
+
+
 @dataclass
 class Config:
     library_path: str | None = None
@@ -30,6 +34,10 @@ class Config:
     # Feature flags for unfinished or optional features (e.g. "soulseek"):
     # off unless turned on in Settings → Experimental.
     features: dict[str, bool] = field(default_factory=dict)
+    # What Find on Soulseek recommends and lists first: a format
+    # (`DOWNLOAD_FORMATS`), and Extended Mixes of a track before other cuts.
+    preferred_format: str = "lossless"
+    prefer_extended: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -39,6 +47,8 @@ class Config:
             "onboarding_completed": list(self.onboarding_completed),
             "hidden_playlists": list(self.hidden_playlists),
             "features": dict(self.features),
+            "preferred_format": self.preferred_format,
+            "prefer_extended": self.prefer_extended,
         }
 
     @classmethod
@@ -55,6 +65,12 @@ class Config:
             onboarding_completed=[str(s) for s in completed],
             hidden_playlists=[str(p) for p in d.get("hidden_playlists") or []],
             features={str(k): bool(v) for k, v in (d.get("features") or {}).items()},
+            preferred_format=(
+                d["preferred_format"]
+                if d.get("preferred_format") in DOWNLOAD_FORMATS
+                else "lossless"
+            ),
+            prefer_extended=bool(d.get("prefer_extended", False)),
         )
 
 
@@ -131,6 +147,24 @@ def set_playlist_hidden(
 
 
 FEATURES = {"soulseek", "spotify"}  # the flags that exist (all off by default)
+
+
+def set_download_prefs(
+    *,
+    format: str | None = None,
+    extended: bool | None = None,
+    config_path: str | Path = DEFAULT_CONFIG_PATH,
+) -> Config:
+    """The format searches put first, and whether Extended Mixes come first."""
+    if format is not None and format not in DOWNLOAD_FORMATS:
+        raise ValueError(f"not a format: {format}")
+    config = load_config(config_path)
+    if format is not None:
+        config.preferred_format = format
+    if extended is not None:
+        config.prefer_extended = bool(extended)
+    save_config(config, config_path)
+    return config
 
 
 def set_feature(name: str, on: bool, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:

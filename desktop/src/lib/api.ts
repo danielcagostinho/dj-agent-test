@@ -12,7 +12,13 @@ export interface SettingsStatus {
   onboarding_completed: string[];
   /** Feature flags (Settings → Experimental), e.g. { soulseek: true }. */
   features?: Record<string, boolean>;
+  /** What Find on Soulseek recommends first: a format, and Extended Mixes. */
+  preferred_format?: DownloadFormat;
+  prefer_extended?: boolean;
 }
+
+/** A format downloads can be preferred in: any lossless, one of them, or MP3 320. */
+export type DownloadFormat = "lossless" | "flac" | "wav" | "aiff" | "mp3";
 
 
 export interface LibraryRow {
@@ -108,6 +114,8 @@ export const api = {
       "/api/settings/hidden-playlists",
       { id, hidden },
     ),
+  setDownloadPrefs: (prefs: { format?: DownloadFormat; extended?: boolean }) =>
+    sendJSON<SettingsStatus>("PUT", "/api/settings/downloads", prefs),
   setHistory: (enabled: boolean) =>
     sendJSON<SettingsStatus>("PUT", "/api/settings/history", { enabled }),
   folderPreview: (path: string) =>

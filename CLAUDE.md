@@ -225,9 +225,11 @@ Each wish's matches are remembered (`remember_results`, newest 20) and come back
 in later searches as "Seen earlier" (`with_earlier`), since peers come and go and
 slow ones miss the quick search. Non-audio files are left out of results.
 
-Ranking (`rank_results`): the track first, in the user's preferred format
-(Settings: any lossless, FLAC, WAV, AIFF or MP3 320; `PUT /api/soulseek/prefer`,
-kept in `slskd.json`), then other good formats, a free slot, the faster peer.
+Ranking (`rank_results`): the track first (its Extended Mix first, if the user
+prefers those), in the preferred format (any lossless, FLAC, WAV, AIFF or MP3
+320), then other good formats, a free slot, the faster peer. Both choices are
+`Config.preferred_format` / `prefer_extended` (`PUT /api/settings/downloads`),
+set in onboarding's "downloads" step and in Settings, so not behind the flag.
 The search dialog recommends the top match. Searches are kept an hour in memory
 by their words (`SearchCache`, `GET /api/soulseek/cached`), re-ranked on read:
 reopening a track shows them, with "Search again".

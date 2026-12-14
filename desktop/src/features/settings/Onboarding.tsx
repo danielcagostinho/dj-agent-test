@@ -15,7 +15,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ReportProblem } from "@/features/feedback/ReportProblem";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { type DownloadFormat, api } from "@/lib/api";
+import { DownloadPrefsFields } from "@/features/settings/DownloadPrefs";
 import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +26,7 @@ export const ONBOARDING_STEPS = [
   "welcome",
   "library",
   "staging",
+  "downloads",
   "privacy",
   "spotify",
 ] as const;
@@ -35,6 +37,7 @@ const LABELS: Record<FlowStep, string> = {
   welcome: "Welcome",
   library: "Library",
   staging: "Staging",
+  downloads: "Downloads",
   privacy: "Privacy",
   spotify: "Spotify",
   done: "Done",
@@ -246,6 +249,13 @@ export function OnboardingView({
   const [library, setLibrary] = useState<string | null>(null);
   const [staging, setStaging] = useState<string | null>(null);
   const [history, setHistory] = useState(false); // opt-in: starts unticked
+  const [prefs, setPrefs] = useState<{
+    format: DownloadFormat;
+    extended: boolean;
+  }>({
+    format: "lossless",
+    extended: false,
+  });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -303,6 +313,8 @@ export function OnboardingView({
       () => api.saveFolders({ staging_path: staging ?? undefined }),
       "Couldn’t save. Check the folder still exists.",
     );
+  const savePrefs = () =>
+    save(() => api.setDownloadPrefs(prefs), "Couldn’t save those choices.");
   const saveHistory = () =>
     save(() => api.setHistory(history), "Couldn’t save that choice.");
 
@@ -441,6 +453,33 @@ export function OnboardingView({
                     Next <ArrowRight className="h-4 w-4" />
                   </Button>
                 </div>
+              </div>
+            </section>
+          )}
+
+          {cur === "downloads" && (
+            <section className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  What should downloads be?
+                </h1>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  When you look for a track on Soulseek, the app recommends the
+                  file that fits best. You can change this later in Settings.
+                </p>
+              </div>
+              <DownloadPrefsFields
+                format={prefs.format}
+                extended={prefs.extended}
+                onChange={(change) => setPrefs((p) => ({ ...p, ...change }))}
+              />
+              <div className="flex justify-between">
+                <Button variant="ghost" onClick={back} disabled={step === 0}>
+                  <ArrowLeft className="h-4 w-4" /> Back
+                </Button>
+                <Button onClick={() => void savePrefs()} disabled={saving}>
+                  Next <ArrowRight className="h-4 w-4" />
+                </Button>
               </div>
             </section>
           )}

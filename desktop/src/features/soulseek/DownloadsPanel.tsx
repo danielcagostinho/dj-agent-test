@@ -16,12 +16,20 @@ import { Button } from "@/components/ui/button";
 import { type QualityReport, qualityApi } from "@/features/library/api";
 import { QualityBadge, QualityDialog } from "@/features/library/Quality";
 import { usePlayer } from "@/features/player/PlayerProvider";
-import { type DownloadWant, type Transfer, soulseekApi } from "@/features/soulseek/api";
+import {
+  type DownloadWant,
+  type Transfer,
+  soulseekApi,
+} from "@/features/soulseek/api";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
+import { ProgressBar } from "@/features/soulseek/transfers";
 import type { Transfers } from "@/features/soulseek/useTransfers";
 import { approveStaged } from "@/features/staging/approve";
 import { stagingApi } from "@/features/staging/api";
-import { type StagingForm, StagingEditor } from "@/features/staging/StagingEditor";
+import {
+  type StagingForm,
+  StagingEditor,
+} from "@/features/staging/StagingEditor";
 import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
 
@@ -60,8 +68,13 @@ export function DownloadsDrawer({
       return () => cancelAnimationFrame(raf);
     }
     setWide(false);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const t = window.setTimeout(() => setMounted(false), reduced ? 0 : SLIDE_MS);
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const t = window.setTimeout(
+      () => setMounted(false),
+      reduced ? 0 : SLIDE_MS,
+    );
     return () => window.clearTimeout(t);
   }, [open]);
   if (!mounted) return null;
@@ -191,7 +204,10 @@ function TransferRow({
           <div className="truncate text-sm font-medium" title={wanted(t)}>
             {wanted(t)}
           </div>
-          <div className="truncate text-xs text-muted-foreground" title={t.filename}>
+          <div
+            className="truncate text-xs text-muted-foreground"
+            title={t.filename}
+          >
             {t.name} · from {t.username}
           </div>
         </div>
@@ -207,12 +223,15 @@ function TransferRow({
         )}
       </div>
       <div className="mt-2">
-        {t.state === "queued" || t.state === "downloading" ? (
-          <Progress t={t} />
-        ) : t.state === "done" ? (
+        {["queued", "downloading", "done", "arrived"].includes(t.state) && (
+          <div className="mb-2">
+            <Progress t={t} />
+          </div>
+        )}
+        {t.state === "queued" || t.state === "downloading" ? null : t.state ===
+          "done" ? (
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Loader2 className="h-3 w-3 animate-spin" /> Downloaded. Moving it
-            into Staging…
+            <Loader2 className="h-3 w-3 animate-spin" /> Moving it into Staging…
           </p>
         ) : t.state === "failed" ? (
           <div className="flex items-center gap-2">
@@ -236,9 +255,7 @@ function TransferRow({
             {baseName(t.library_path ?? "")}
           </p>
         ) : (
-          <p className="text-xs text-muted-foreground">
-            No longer in Staging.
-          </p>
+          <p className="text-xs text-muted-foreground">No longer in Staging.</p>
         )}
       </div>
     </div>
@@ -246,20 +263,21 @@ function TransferRow({
 }
 
 function Progress({ t }: { t: Transfer }) {
-  const pct = t.state === "downloading" ? t.percent ?? 0 : 0;
+  const finished = ["done", "arrived", "approved"].includes(t.state);
   return (
     <div className="flex items-center gap-2">
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-accent">
-        <div
-          className={cn(
-            "h-full rounded-full bg-sky-400 transition-[width] duration-500",
-            t.state === "queued" && "w-1/4 animate-pulse bg-muted-foreground/40",
-          )}
-          style={t.state === "downloading" ? { width: `${pct}%` } : undefined}
-        />
-      </div>
-      <span className="w-28 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-        {t.state === "queued" ? "Waiting in queue" : `${pct}%`}
+      <ProgressBar t={t} className="h-1.5 flex-1" />
+      <span
+        className={cn(
+          "w-28 shrink-0 text-right text-xs tabular-nums",
+          finished ? "text-emerald-300" : "text-muted-foreground",
+        )}
+      >
+        {t.state === "queued"
+          ? "Waiting in queue"
+          : finished
+            ? "Downloaded"
+            : `${t.percent ?? 0}%`}
       </span>
     </div>
   );
@@ -281,10 +299,20 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
 
   useEffect(() => {
     // What it'll be saved as: from its tags or name (and the wish it was for).
-    void stagingApi.suggestion(path).then(setForm, () =>
-      setForm({ artist: t.artist, title: t.title, version: t.version, genre: "" }),
+    void stagingApi
+      .suggestion(path)
+      .then(setForm, () =>
+        setForm({
+          artist: t.artist,
+          title: t.title,
+          version: t.version,
+          genre: "",
+        }),
+      );
+    void qualityApi.one(path).then(
+      (q) => setReport(q.report),
+      () => undefined,
     );
-    void qualityApi.one(path).then((q) => setReport(q.report), () => undefined);
   }, [path, t.artist, t.title, t.version]);
 
   function listen() {
@@ -341,14 +369,19 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
           <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
             Will be saved as
           </div>
-          <div className="truncate text-sm" title={form ? willSaveAs(form, ext) : ""}>
+          <div
+            className="truncate text-sm"
+            title={form ? willSaveAs(form, ext) : ""}
+          >
             {form ? willSaveAs(form, ext) : "…"}
           </div>
         </div>
         {report ? (
           <QualityBadge report={report} onClick={() => setChecking(true)} />
         ) : (
-          <span className="text-[10px] uppercase text-muted-foreground">{ext}</span>
+          <span className="text-[10px] uppercase text-muted-foreground">
+            {ext}
+          </span>
         )}
       </div>
       {editing && form && (
@@ -384,7 +417,10 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
             title="Check the artist, title, version and genre it's tagged with"
           >
             <ChevronDown
-              className={cn("h-3.5 w-3.5 transition-transform", editing && "rotate-180")}
+              className={cn(
+                "h-3.5 w-3.5 transition-transform",
+                editing && "rotate-180",
+              )}
             />
             {editing ? "Hide details" : "Check details"}
           </Button>

@@ -55,8 +55,9 @@ export function ProgressBar({
   t: Transfer;
   className?: string;
 }) {
-  const pct =
-    t.state === "downloading" ? (t.percent ?? 0) : t.state === "done" ? 100 : 0;
+  // Finished (moving in, in Staging, in the library): full and green.
+  const finished = ["done", "arrived", "approved"].includes(t.state);
+  const pct = finished ? 100 : t.state === "downloading" ? (t.percent ?? 0) : 0;
   return (
     <div
       className={cn("h-1 overflow-hidden rounded-full bg-accent", className)}
@@ -66,8 +67,9 @@ export function ProgressBar({
           "h-full rounded-full transition-[width] duration-700",
           t.state === "queued"
             ? "w-1/5 animate-pulse bg-muted-foreground/50"
-            : "bg-sky-400",
-          t.state === "done" && "animate-pulse",
+            : finished
+              ? "bg-emerald-400"
+              : "bg-sky-400",
         )}
         style={t.state === "queued" ? undefined : { width: `${pct}%` }}
       />
@@ -120,7 +122,9 @@ export function DownloadChip({
       }
       className={cn(
         "relative shrink-0 overflow-hidden rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
-        done ? "bg-sky-500/25 text-sky-200" : "bg-sky-500/10 text-sky-300",
+        done
+          ? "bg-emerald-500/20 text-emerald-300"
+          : "bg-sky-500/10 text-sky-300",
       )}
     >
       {!done && (

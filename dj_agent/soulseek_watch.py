@@ -247,10 +247,6 @@ class SoulseekWatcher:
                 self.tick()
 
 
-# A preferred format: "lossless" (any), "flac", "wav", "aiff" or "mp3" (320).
-PREFERENCES = ("lossless", "flac", "wav", "aiff", "mp3")
-
-
 def _format_rank(row: dict, prefer: str) -> int:
     """0 for the preferred format, then other good ones; unusable formats last."""
     ext = row["format"]
@@ -267,13 +263,20 @@ def _format_rank(row: dict, prefer: str) -> int:
     return 0 if lossless else 1
 
 
-def rank_results(rows: list[dict], prefer: str = "lossless") -> list[dict]:
-    """The wished-for track first, in the preferred format, then other good
-    formats; within those, peers who can send now, then the fastest."""
+_EXTENDED = re.compile(r"\bextended\b", re.IGNORECASE)
+
+
+def rank_results(
+    rows: list[dict], prefer: str = "lossless", *, extended: bool = False
+) -> list[dict]:
+    """The wished-for track first (its Extended Mix first, if preferred), in
+    the preferred format, then other good formats; within those, peers who can
+    send now, then the fastest."""
     return sorted(
         rows,
         key=lambda r: (
             not r["match"],
+            extended and not _EXTENDED.search(r["name"]),
             _format_rank(r, prefer),
             not r["free_slot"],
             -(r.get("speed_kbs") or 0),
@@ -287,6 +290,7 @@ def ranked_results(
     aliases: list[dict] | None = None,
     *,
     prefer: str = "lossless",
+    extended: bool = False,
 ) -> list[dict]:
     """Every file in the responses, ranked (`rank_results`); `match` marks the
     wished-for track."""
@@ -318,7 +322,7 @@ def ranked_results(
                     "match": bool(fmt) and _same_track(want, parts, aliases),
                 }
             )
-    return rank_results(rows, prefer)
+    return rank_results(rows, prefer, extended=extended)
 
 
 class SearchCache:

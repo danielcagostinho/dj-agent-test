@@ -2,8 +2,9 @@ import { Loader2, RotateCw, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { type Prefer, type SoulseekStatus, soulseekApi } from "@/features/soulseek/api";
-import { Select } from "@/components/ui/select";
+import { type SoulseekStatus, soulseekApi } from "@/features/soulseek/api";
+import { DownloadPrefsFields } from "@/features/settings/DownloadPrefs";
+import type { DownloadFormat } from "@/lib/api";
 import { type WishItem } from "@/features/wishlist/api";
 import { api } from "@/lib/api";
 import { useFeatures } from "@/lib/useFeatures";
@@ -172,20 +173,7 @@ export function ExperimentalSettings() {
                 }}
               />
             )}
-            {status && (
-              <PreferredFormat
-                prefer={status.prefer ?? "lossless"}
-                onChange={async (format) => {
-                  setNote(null);
-                  try {
-                    await soulseekApi.setPrefer(format);
-                    setStatus({ ...status, prefer: format });
-                  } catch (err) {
-                    setNote(err instanceof Error ? err.message : String(err));
-                  }
-                }}
-              />
-            )}
+            <DownloadPrefsSetting />
             {note && <p className="text-xs text-red-300">{note}</p>}
           </div>
         )}
@@ -590,42 +578,47 @@ export function ShareBanner() {
   );
 }
 
-const PREFERS: [Prefer, string][] = [
-  ["lossless", "Any lossless (FLAC, WAV, AIFF)"],
-  ["flac", "FLAC"],
-  ["wav", "WAV"],
-  ["aiff", "AIFF"],
-  ["mp3", "MP3 320"],
-];
-
-/** Which format Find on Soulseek recommends and lists first. */
-function PreferredFormat({
-  prefer,
-  onChange,
-}: {
-  prefer: Prefer;
-  onChange: (p: Prefer) => void;
-}) {
+/** Which format Find on Soulseek recommends first, and Extended Mixes. */
+function DownloadPrefsSetting() {
+  const [prefs, setPrefs] = useState<{
+    format: DownloadFormat;
+    extended: boolean;
+  } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    void api.settings().then((s) =>
+      setPrefs({
+        format: s.preferred_format ?? "lossless",
+        extended: !!s.prefer_extended,
+      }),
+    );
+  }, []);
+  if (!prefs) return null;
   return (
-    <div className="space-y-1.5 border-t border-border/60 pt-3">
-      <div className="text-xs font-medium text-foreground">Preferred format</div>
-      <Select
-        size="sm"
-        value={prefer}
-        onChange={(e) => onChange(e.target.value as Prefer)}
-        className="w-64"
-        aria-label="Preferred format"
-      >
-        {PREFERS.map(([id, label]) => (
-          <option key={id} value={id}>
-            {label}
-          </option>
-        ))}
-      </Select>
+    <div className="space-y-2 border-t border-border/60 pt-3">
+      <div className="text-xs font-medium text-foreground">
+        What to download
+      </div>
       <p className="text-xs text-muted-foreground">
-        Find on Soulseek recommends this format and lists it first. Other
-        lossless files and MP3 320 still show, after it.
+        Find on Soulseek recommends this and lists it first. Other good files
+        still show, after it.
       </p>
+      <DownloadPrefsFields
+        format={prefs.format}
+        extended={prefs.extended}
+        onChange={async (change) => {
+          setErr(null);
+          const before = prefs;
+          setPrefs({ ...prefs, ...change });
+          try {
+            await api.setDownloadPrefs(change);
+          } catch (e) {
+            setPrefs(before);
+            setErr(e instanceof Error ? e.message : String(e));
+          }
+        }}
+      />
+      {err && <p className="text-xs text-red-300">{err}</p>}
     </div>
   );
 }

@@ -29,6 +29,8 @@ def test_settings_status_reports_both_folders(tmp_path):
         "history_enabled": False,
         "onboarding_completed": [],
         "features": {},
+        "preferred_format": "lossless",
+        "prefer_extended": False,
     }
 
 

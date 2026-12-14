@@ -36,6 +36,7 @@ from dj_agent.config import (
     configure,
     configure_staging,
     load_config,
+    set_download_prefs,
     set_feature,
     set_history,
     set_playlist_hidden,
@@ -161,6 +162,18 @@ class HistoryIn(BaseModel):
 def settings_history(choice: HistoryIn) -> dict:
     """Opt in to (or out of) the local history."""
     set_history(choice.enabled)
+    return dj.settings_status()
+
+
+class DownloadPrefsIn(BaseModel):
+    format: Literal["lossless", "flac", "wav", "aiff", "mp3"] | None = None
+    extended: bool | None = None
+
+
+@api.put("/api/settings/downloads")
+def settings_downloads(req: DownloadPrefsIn) -> dict:
+    """The format Find on Soulseek puts first, and Extended Mixes first or not."""
+    set_download_prefs(format=req.format, extended=req.extended)
     return dj.settings_status()
 
 

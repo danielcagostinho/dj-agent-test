@@ -123,3 +123,35 @@ def test_hiding_and_showing_a_playlist_persists(tmp_path):
 
 def test_older_configs_have_no_hidden_playlists():
     assert Config.from_dict({"library_path": "/m"}).hidden_playlists == []
+
+
+def test_download_preferences_are_kept(tmp_path):
+    from dj_agent.config import load_config, set_download_prefs
+
+    path = tmp_path / "config.json"
+    assert (load_config(path).preferred_format, load_config(path).prefer_extended) == (
+        "lossless",
+        False,
+    )
+    set_download_prefs(format="flac", config_path=path)
+    set_download_prefs(extended=True, config_path=path)
+    cfg = load_config(path)
+    assert (cfg.preferred_format, cfg.prefer_extended) == ("flac", True)
+    with pytest.raises(ValueError):
+        set_download_prefs(format="ogg", config_path=path)
+
+
+def test_the_api_saves_download_preferences(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import server
+
+    calls = []
+    monkeypatch.setattr(server, "set_download_prefs", lambda **kw: calls.append(kw))
+    monkeypatch.setattr(server.dj, "settings_status", lambda: {"preferred_format": "wav"})
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    res = client.put("/api/settings/downloads", json={"format": "wav", "extended": True})
+    assert res.json() == {"preferred_format": "wav"}
+    assert calls == [{"format": "wav", "extended": True}]
+    assert client.put("/api/settings/downloads", json={"format": "ogg"}).status_code == 422

@@ -183,16 +183,6 @@ def set_share(folder: str | None, *, path: str | Path = DEFAULT_SETTINGS_PATH) -
     return settings
 
 
-def set_prefer(fmt: str, *, path: str | Path = DEFAULT_SETTINGS_PATH) -> dict:
-    """The format searches put first ("lossless", "flac", "wav", "aiff", "mp3")."""
-    path = Path(path)
-    settings = {**load_settings(path), "prefer": fmt}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(settings), encoding="utf-8")
-    os.chmod(path, 0o600)
-    return settings
-
-
 def set_downloads(
     folder: str | None, *, keep_folders: bool = False, path: str | Path = DEFAULT_SETTINGS_PATH
 ) -> dict:

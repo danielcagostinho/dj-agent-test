@@ -26,6 +26,8 @@ def settings_status(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> dict:
         "history_enabled": cfg.history_enabled,
         "onboarding_completed": cfg.onboarding_completed,
         "features": cfg.features,
+        "preferred_format": cfg.preferred_format,
+        "prefer_extended": cfg.prefer_extended,
     }
 
 

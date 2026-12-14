@@ -134,6 +134,7 @@ def test_there_is_no_way_to_write_to_the_users_files():
     assert writes == {
         ("PUT", "/api/settings/folders"),
         ("PUT", "/api/settings/history"),
+        ("PUT", "/api/settings/downloads"),  # preferred format, Extended Mixes first
         ("PUT", "/api/settings/hidden-playlists"),
         ("POST", "/api/settings/onboarding"),
         ("POST", "/api/history/played"),
@@ -148,7 +149,6 @@ def test_there_is_no_way_to_write_to_the_users_files():
         ("PUT", "/api/soulseek/downloads"),
         ("PUT", "/api/soulseek/share"),  # which folder the app's slskd shares
         ("PUT", "/api/soulseek/watch"),  # which wishes the app checks on Soulseek
-        ("PUT", "/api/soulseek/prefer"),  # which format searches put first
         ("DELETE", "/api/soulseek/settings"),  # forgets the app's own Soulseek sign-in
         ("POST", "/api/soulseek/search"),  # starts a search in the app's slskd
         ("POST", "/api/soulseek/search/{search_id}/finish"),  # stops + reads a search
