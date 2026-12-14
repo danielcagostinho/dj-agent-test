@@ -626,3 +626,22 @@ def test_a_wish_downloaded_from_its_soulseek_button_is_got_without_asking(monkey
     assert items["spotify:track:glue"].get("got_at")  # downloaded from its button: no review
     assert not items["spotify:track:baby"].get("got_at")  # turned up on its own: review it
     assert items["spotify:track:baby"]["arrival"]
+
+
+def test_the_search_is_just_the_words():
+    # Soulseek matches words in file names, which often leave punctuation out;
+    # a "-" before a word even means "without it".
+    from dj_agent.soulseek import search_text
+
+    assert search_text({"artist": "Tiësto", "title": "Don't Be Shy", "version": ""}) == (
+        "Tiësto Don Be Shy"
+    )
+    assert search_text(
+        {"artist": "Ray Volpe", "title": "Growing Wild - Move For Me", "version": "Remix"}
+    ) == ("Ray Volpe Growing Wild Move For Me")
+    assert search_text({"artist": "Jay-Z", "title": "99 Problems", "version": ""}) == (
+        "Jay 99 Problems"
+    )
+    assert search_text({"artist": "MUST DIE!", "title": "Gem Shards", "version": ""}) == (
+        "MUST DIE Gem Shards"
+    )

@@ -43,12 +43,16 @@ _NUMBER_IN = re.compile(r"^#?\s*(\d{1,3})")
 _ID_VERSION = re.compile(r"\bID\b")  # "(ID Remix)", "(ID Edit)": an unknown cut
 
 
+# Two tracks on one line joined by " x ", or else by a comma ("A - X, B - Y"):
+# only where another "Artist - Title" follows. The comma is tried only without
+# an " x ", since the second track's artists may be "A, B".
 _X_MASHUP = re.compile(r"\s+x\s+(?=.+?\s[-\u2013\u2014]\s)", re.IGNORECASE)
+_COMMA_MASHUP = re.compile("(?<=\\S),\\s+(?=[^,]+?\\s[-\u2013\u2014]\\s)")
 
 
 def _pieces(line: str) -> list[str]:
-    """The tracks on one line: "A - X w/ B - Y" and "A - X x B - Y" are two
-    played together. An "x" only splits after the first track's title has
+    """The tracks on one line: "A - X w/ B - Y", "A - X x B - Y" and
+    "A - X, B - Y" are two played together. An "x" only splits after the first track's title has
     started (so "Dabin x Trella - Song" stays one artist)."""
     out = []
     for part in _MID_WITH.split(line):
@@ -58,6 +62,8 @@ def _pieces(line: str) -> list[str]:
             continue
         head, tail = part[: m.end()], part[m.end() :]
         bits = _X_MASHUP.split(tail)
+        if len(bits) == 1:
+            bits = _COMMA_MASHUP.split(tail, maxsplit=1)
         out.append(head + bits[0])
         out.extend(bits[1:])
     return out

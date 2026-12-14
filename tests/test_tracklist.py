@@ -249,3 +249,16 @@ def test_a_time_too_late_is_the_one_not_trusted():
 def test_tracks_played_together_keep_their_shared_time():
     tracks = parse_tracklist("1:00 A - B\n2:00 C - D w/ E - F\n3:00 G - H")
     assert [t["at"] for t in tracks] == [60, 120, 120, 180]
+
+
+def test_two_tracks_joined_by_a_comma_are_split():
+    tracks = parse_tracklist(
+        "4:28 Ray Volpe - Growing Wild, Kaskade & Deadmau5 - Move For Me (Dave Darrel Remix)"
+    )
+    assert [(t["artist"], t["title"], t["version"], t["n"]) for t in tracks] == [
+        ("Ray Volpe", "Growing Wild", "", 1),
+        ("Kaskade & Deadmau5", "Move For Me", "Dave Darrel Remix", 1),
+    ]
+    # A comma in a title is just a comma.
+    (one,) = parse_tracklist("Bicep - Glue, Again")
+    assert one["title"] == "Glue, Again"

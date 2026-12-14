@@ -127,15 +127,18 @@ _PLAIN_VERSION = {
 
 def search_text(want: dict) -> str:
     """Soulseek search words for a track: the first artist, the title, and the
-    version's distinctive words ("Joseph Capriati" of "Joseph Capriati Remix")."""
+    version's distinctive words ("Joseph Capriati" of "Joseph Capriati Remix"),
+    without punctuation."""
     from dj_agent.suggestions import split_artists
 
     artists = split_artists(want.get("artist") or "")
     words = [artists[0] if artists else (want.get("artist") or ""), want.get("title") or ""]
     words += [w for w in (want.get("version") or "").split() if w.lower() not in _PLAIN_VERSION]
-    text = " ".join(words)
-    text = re.sub(r"[^\w\s'-]", " ", text)  # Soulseek ignores punctuation
-    return re.sub(r"\s+", " ", text).strip()
+    # Just the words: file names often leave punctuation out, and a "-" before
+    # a word means "without it" to Soulseek. "Don't" → "Don" (the "t" left
+    # over is no use); accented letters stay.
+    tokens = re.sub(r"[^\w\s]|_", " ", " ".join(words)).split()
+    return " ".join(t for t in tokens if len(t) > 1 or t.isdigit())
 
 
 def load_settings(path: str | Path = DEFAULT_SETTINGS_PATH) -> dict:
