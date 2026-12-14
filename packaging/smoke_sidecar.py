@@ -131,6 +131,20 @@ def main() -> None:
         dq = urllib.parse.quote(str(download))
         check(call("GET", f"/api/audio?path={dq}")[0] == 200, "staged file plays")
 
+        # The route groups in their own modules (api/*_routes.py) made it in.
+        status, body = call("GET", "/api/sets")
+        check(status == 200 and json.loads(body)["sets"] == [], "saved sets answer (sets_routes)")
+        status, body = call("GET", "/api/wishlist")
+        check(
+            status == 200 and json.loads(body)["items"] == [], "wishlist answers (wishlist_routes)"
+        )
+        status, body = call("PUT", "/api/settings/downloads", {"format": "flac", "extended": True})
+        prefs = json.loads(body) if status == 200 else {}
+        check(
+            (prefs.get("preferred_format"), prefs.get("prefer_extended")) == ("flac", True),
+            "download preferences save",
+        )
+
     finally:
         proc.terminate()
         proc.wait(timeout=20)
