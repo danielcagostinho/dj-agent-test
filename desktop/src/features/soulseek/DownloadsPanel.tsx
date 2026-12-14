@@ -34,6 +34,48 @@ const wanted = (t: Transfer) =>
 const willSaveAs = (f: StagingForm, ext: string) =>
   `${f.artist.trim()} - ${f.title.trim()}${f.version.trim() ? ` (${f.version.trim()})` : ""}.${ext}`;
 
+const SLIDE_MS = 250;
+
+/** The Downloads panel, sliding open and closed beside the page: the column
+ *  grows from nothing (the page eases over to make room) while the panel keeps
+ *  its width. It stays mounted until it has slid shut. */
+export function DownloadsDrawer({
+  open,
+  transfers,
+  onClose,
+}: {
+  open: boolean;
+  transfers: Transfers;
+  onClose: () => void;
+}) {
+  const [mounted, setMounted] = useState(open);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      // Next frame: start from zero width, so the width change animates.
+      const raf = requestAnimationFrame(() =>
+        requestAnimationFrame(() => setWide(true)),
+      );
+      return () => cancelAnimationFrame(raf);
+    }
+    setWide(false);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const t = window.setTimeout(() => setMounted(false), reduced ? 0 : SLIDE_MS);
+    return () => window.clearTimeout(t);
+  }, [open]);
+  if (!mounted) return null;
+  return (
+    <div
+      className="h-full shrink-0 overflow-hidden transition-[width] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+      style={{ width: wide ? "26rem" : 0, transitionDuration: `${SLIDE_MS}ms` }}
+      aria-hidden={!open}
+    >
+      <DownloadsPanel transfers={transfers} onClose={onClose} />
+    </div>
+  );
+}
+
 export function DownloadsPanel({
   transfers,
   onClose,

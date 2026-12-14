@@ -25,7 +25,7 @@ import { SpotifyView } from "@/features/search/Search";
 import { WishlistView } from "@/features/wishlist/Wishlist";
 import { StagingView } from "@/features/staging/Staging";
 import { readStored, writeStored } from "@/lib/stored";
-import { DownloadsPanel } from "@/features/soulseek/DownloadsPanel";
+import { DownloadsDrawer } from "@/features/soulseek/DownloadsPanel";
 import { useTransfers } from "@/features/soulseek/useTransfers";
 import { TransfersContext } from "@/features/soulseek/transfers";
 import { OPEN_DOWNLOADS } from "@/features/soulseek/api";
@@ -245,12 +245,11 @@ export default function App() {
               />
             )}
           </main>
-          {downloadsOpen && (
-            <DownloadsPanel
-              transfers={transfers}
-              onClose={() => setDownloadsOpen(false)}
-            />
-          )}
+          <DownloadsDrawer
+            open={downloadsOpen}
+            transfers={transfers}
+            onClose={() => setDownloadsOpen(false)}
+          />
           <ArrivalToast
             items={arrivals.fresh}
             onReview={() => {
