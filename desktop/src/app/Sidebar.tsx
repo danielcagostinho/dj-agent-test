@@ -65,8 +65,11 @@ export function Sidebar({
   canForward,
   badges = {},
   downloads,
+  downloadsOpen = false,
   onOpenDownloads,
 }: {
+  /** The Downloads panel is open (the item shows as on). */
+  downloadsOpen?: boolean;
   badges?: Partial<Record<ViewId, number>>;
   /** Soulseek downloads on their way, and arrived ones waiting to be checked. */
   downloads?: { active: number; waiting: number };
@@ -249,7 +252,14 @@ export function Sidebar({
         {features.soulseek && onOpenDownloads && (
           <button
             onClick={onOpenDownloads}
-            className="flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-accent-foreground"
+            aria-pressed={downloadsOpen}
+            title={downloadsOpen ? "Close Downloads" : "Open Downloads"}
+            className={cn(
+              "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+              downloadsOpen
+                ? "bg-accent text-foreground"
+                : "text-muted-foreground hover:bg-accent/60 hover:text-accent-foreground",
+            )}
           >
             <ArrowDownToLine className="h-4 w-4" />
             Downloads

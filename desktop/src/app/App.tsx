@@ -27,6 +27,7 @@ import { StagingView } from "@/features/staging/Staging";
 import { readStored, writeStored } from "@/lib/stored";
 import { DownloadsPanel } from "@/features/soulseek/DownloadsPanel";
 import { useTransfers } from "@/features/soulseek/useTransfers";
+import { TransfersContext } from "@/features/soulseek/transfers";
 import { OPEN_DOWNLOADS } from "@/features/soulseek/api";
 
 const VIEWS: ViewId[] = [
@@ -187,6 +188,7 @@ export default function App() {
 
   return (
     <PlayerProvider>
+      <TransfersContext.Provider value={transfers}>
       <SetPlayerProvider onExpand={() => pushView("sets")}>
         <div className="flex h-full w-full motion-safe:animate-appear">
           {/* The window is frameless (titleBarStyle: hiddenInset), so it can only be
@@ -203,14 +205,9 @@ export default function App() {
             canForward={hiRef.current < histRef.current.length - 1}
             badges={{ wishlist: arrivals.waiting.length }}
             downloads={{ active: transfers.active, waiting: transfers.waiting }}
-            onOpenDownloads={() => setDownloadsOpen(true)}
+            downloadsOpen={downloadsOpen}
+            onOpenDownloads={() => setDownloadsOpen((o) => !o)}
           />
-          {downloadsOpen && (
-            <DownloadsPanel
-              transfers={transfers}
-              onClose={() => setDownloadsOpen(false)}
-            />
-          )}
           <main className="relative min-w-0 flex-1">
             {tracklistsOpen && (
               <TracklistsPanel
@@ -248,6 +245,12 @@ export default function App() {
               />
             )}
           </main>
+          {downloadsOpen && (
+            <DownloadsPanel
+              transfers={transfers}
+              onClose={() => setDownloadsOpen(false)}
+            />
+          )}
           <ArrivalToast
             items={arrivals.fresh}
             onReview={() => {
@@ -266,6 +269,7 @@ export default function App() {
           />
         </div>
       </SetPlayerProvider>
+      </TransfersContext.Provider>
     </PlayerProvider>
   );
 }

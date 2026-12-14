@@ -3,10 +3,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ShareBanner } from "@/features/soulseek/Soulseek";
 import { Button } from "@/components/ui/button";
-import { type DownloadWant, type SoulseekResult, openDownloads, openSoulseek, soulseekApi } from "@/features/soulseek/api";
+import {
+  type DownloadWant,
+  type SoulseekResult,
+  openDownloads,
+  openSoulseek,
+  soulseekApi,
+} from "@/features/soulseek/api";
 import { useEscape } from "@/lib/useEscape";
+import {
+  ProgressBar,
+  progressText,
+  transferOf,
+  useTransferList,
+} from "@/features/soulseek/transfers";
 import { cn } from "@/lib/utils";
-
 
 // slskd only hands over a search's files once it has finished, and a search
 // runs 15s or more. Most answers come in the first few seconds, so stop it
@@ -31,6 +42,7 @@ export function SoulseekSearch({
   onClose: () => void;
 }) {
   useEscape(onClose);
+  const transfers = useTransferList();
   const [watched, setWatched] = useState(initiallyWatched);
   async function toggleWatch() {
     if (!want.uri) return;
@@ -171,18 +183,31 @@ export function SoulseekSearch({
     try {
       await soulseekApi.download(r, want);
       setQueued((q) => ({ ...q, [key]: "queued" }));
+      void transfers.reload();
     } catch {
       setQueued((q) => ({ ...q, [key]: "failed" }));
     }
   }
 
   const started = Object.values(queued).filter((v) => v === "queued").length;
+  // The downloads started here, as they come in.
+  const mine = Object.entries(queued)
+    .filter(([, v]) => v === "queued")
+    .map(([k]) => {
+      const [u, ...f] = k.split("|");
+      return transferOf(transfers.items, u, f.join("|"));
+    })
+    .filter((t): t is NonNullable<typeof t> => !!t);
   const matches = results?.filter((r) => r.match) ?? [];
   const others = results?.filter((r) => !r.match) ?? [];
 
   const row = (r: SoulseekResult) => {
     const key = `${r.username}|${r.filename}`;
     const state = queued[key];
+    const tr =
+      state === "queued"
+        ? transferOf(transfers.items, r.username, r.filename)
+        : undefined;
     return (
       <li
         key={key}
@@ -207,6 +232,14 @@ export function SoulseekSearch({
             {r.username}
             {r.folder ? ` · ${r.folder}` : ""}
           </div>
+          {tr && (
+            <div className="mt-1 flex items-center gap-2">
+              <ProgressBar t={tr} className="flex-1" />
+              <span className="w-20 shrink-0 text-[11px] tabular-nums text-sky-300">
+                {progressText(tr)}
+              </span>
+            </div>
+          )}
         </div>
         <span
           className={cn(
@@ -326,7 +359,9 @@ export function SoulseekSearch({
               {matches[0] && (
                 <Recommended
                   r={matches[0]}
-                  state={queued[`${matches[0].username}|${matches[0].filename}`]}
+                  state={
+                    queued[`${matches[0].username}|${matches[0].filename}`]
+                  }
                   onDownload={() => void download(matches[0])}
                 />
               )}
@@ -363,11 +398,32 @@ export function SoulseekSearch({
         </div>
         {started > 0 && (
           <div className="flex items-center gap-3 border-t border-sky-500/30 bg-sky-500/10 px-6 py-2.5 text-sm">
-            <Loader2 className="h-4 w-4 animate-spin text-sky-300" />
-            <span className="flex-1">
-              Downloading {started === 1 ? "1 file" : `${started} files`}. It
-              lands in Staging for you to check before it goes in your library.
-            </span>
+            {mine.length > 0 && mine.every((t) => t.state === "arrived") ? (
+              <Check className="h-4 w-4 text-emerald-300" />
+            ) : (
+              <Loader2 className="h-4 w-4 animate-spin text-sky-300" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div>
+                {mine.length > 0 && mine.every((t) => t.state === "arrived")
+                  ? "In Staging: check it in Downloads, then add it to your library."
+                  : `Downloading ${started === 1 ? "1 file" : `${started} files`}. It lands in Staging for you to check before it goes in your library.`}
+              </div>
+              {mine.map((t) => (
+                <div key={t.id} className="mt-1 flex items-center gap-2">
+                  <span
+                    className="w-48 truncate text-xs text-muted-foreground"
+                    title={t.filename}
+                  >
+                    {t.name}
+                  </span>
+                  <ProgressBar t={t} className="flex-1" />
+                  <span className="w-20 shrink-0 text-right text-xs tabular-nums text-sky-300">
+                    {progressText(t)}
+                  </span>
+                </div>
+              ))}
+            </div>
             <Button
               size="sm"
               onClick={() => {
@@ -454,7 +510,11 @@ function mergeResults(cur: SoulseekResult[], found: SoulseekResult[]) {
 
 function agoText(at: number) {
   const min = Math.round((Date.now() / 1000 - at) / 60);
-  return min < 1 ? "just now" : min === 1 ? "a minute ago" : `${min} minutes ago`;
+  return min < 1
+    ? "just now"
+    : min === 1
+      ? "a minute ago"
+      : `${min} minutes ago`;
 }
 
 /** Why the top result is the one to get, in a few words. */
@@ -503,7 +563,11 @@ function Recommended({
         ) : (
           <Download className="h-4 w-4" />
         )}
-        {state === "queued" ? "Downloading" : state === "failed" ? "Try again" : "Download"}
+        {state === "queued"
+          ? "Downloading"
+          : state === "failed"
+            ? "Try again"
+            : "Download"}
       </Button>
     </div>
   );

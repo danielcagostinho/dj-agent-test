@@ -12,7 +12,6 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { type QualityReport, qualityApi } from "@/features/library/api";
 import { QualityBadge, QualityDialog } from "@/features/library/Quality";
@@ -53,15 +52,15 @@ export function DownloadsPanel({
     await reload();
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/40" onMouseDown={onClose} />
+  // Docked beside the page (not over it): the page and the player bar stay
+  // usable while it's open. Closed with ✕, Esc, or Downloads in the sidebar.
+  return (
+    <>
       <aside
-        role="dialog"
         aria-label="Downloads"
-        className="relative flex h-full w-[32rem] max-w-full flex-col border-l border-border bg-card shadow-2xl shadow-black/50"
+        className="flex h-full w-[26rem] shrink-0 flex-col border-l border-border bg-card/60"
       >
-        <header className="flex items-start gap-3 border-b border-border/60 px-5 pb-4 pt-9">
+        <header className="flex items-start gap-3 border-b border-border/60 px-5 pb-4 pt-9 [-webkit-app-region:no-drag]">
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-semibold">Downloads</h2>
             <p className="text-xs text-muted-foreground">
@@ -122,8 +121,7 @@ export function DownloadsPanel({
           }}
         />
       )}
-    </div>,
-    document.body,
+    </>
   );
 }
 

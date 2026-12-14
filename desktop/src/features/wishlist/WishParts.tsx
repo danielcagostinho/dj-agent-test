@@ -206,11 +206,18 @@ export function DownloadTag({
     <span
       title={tip}
       className={cn(
-        "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
+        "relative shrink-0 overflow-hidden rounded px-1.5 py-0.5 text-[10px] font-medium",
         tone,
       )}
     >
-      {label}
+      {dl.state === "downloading" && (
+        <span
+          aria-hidden
+          className="absolute inset-y-0 left-0 bg-sky-500/25 transition-[width] duration-700"
+          style={{ width: `${dl.percent ?? 0}%` }}
+        />
+      )}
+      <span className="relative">{label}</span>
     </span>
   );
 }

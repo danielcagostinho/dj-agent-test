@@ -5,7 +5,7 @@ import { usePolling } from "@/lib/usePolling";
 
 const ACTIVE = ["queued", "downloading", "done"];
 
-/** Downloads started in the app: every 2s while any is on its way, else
+/** Downloads started in the app: every 1.5s while any is on its way, else
  *  every 10s (a local call). `waiting`: arrived in Staging, to check. */
 export function useTransfers() {
   const { features } = useFeatures();
@@ -15,7 +15,7 @@ export function useTransfers() {
   }, []);
   const active = items.filter((t) => ACTIVE.includes(t.state)).length;
   const waiting = items.filter((t) => t.state === "arrived").length;
-  usePolling(reload, active ? 2000 : 10_000, {
+  usePolling(reload, active ? 1500 : 10_000, {
     active: !!features.soulseek,
     immediate: true,
   });

@@ -2,7 +2,18 @@
 // track, add to the wishlist, find on Soulseek).
 import { setSearchQuery } from "@/features/sets/setQuery";
 import { useFeatures } from "@/lib/useFeatures";
-import { Crosshair, ExternalLink, ListMusic, ListPlus, Loader2, Plus, Trash2, X, Download, PenLine } from "lucide-react";
+import {
+  Crosshair,
+  ExternalLink,
+  ListMusic,
+  ListPlus,
+  Loader2,
+  Plus,
+  Trash2,
+  X,
+  Download,
+  PenLine,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { clock } from "@/lib/clock";
@@ -13,15 +24,34 @@ import { TracklistImport } from "@/features/wishlist/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { CratePicker } from "@/features/sets/SetCrates";
-import { type Crate, type SavedSet, type TracklistSource, type TrackStatus, setsApi } from "@/features/sets/api";
+import {
+  type Crate,
+  type SavedSet,
+  type TracklistSource,
+  type TrackStatus,
+  setsApi,
+} from "@/features/sets/api";
 import { isTracklistsUrl, open1001 } from "@/features/tracklists/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 import { TracklistEditor } from "@/features/sets/TracklistEditor";
-import { SOURCE_LABEL, TracklistSources } from "@/features/sets/TracklistSources";
+import {
+  DownloadChip,
+  inFlight,
+  transferFor,
+  useTransferList,
+} from "@/features/soulseek/transfers";
+import { openDownloads } from "@/features/soulseek/api";
+import {
+  SOURCE_LABEL,
+  TracklistSources,
+} from "@/features/sets/TracklistSources";
 
-export const PLATFORM = { youtube: "YouTube", soundcloud: "SoundCloud" } as const;
+export const PLATFORM = {
+  youtube: "YouTube",
+  soundcloud: "SoundCloud",
+} as const;
 
 export function SetDetail({
   set,
@@ -43,6 +73,7 @@ export function SetDetail({
 }) {
   const preview = !!onSave;
   const player = useSetPlayer();
+  const transfers = useTransferList();
   // Editing the shown tracklist, or writing one from scratch: either way it's
   // saved as the user's own.
   const [editing, setEditing] = useState<"edit" | "new" | null>(null);
@@ -110,9 +141,7 @@ export function SetDetail({
   }
   // Which tracks are already in the library or on the wishlist (by name; no
   // Spotify calls). Refreshed when the library changes.
-  const [status, setStatus] = useState<
-    TrackStatus[] | null
-  >(null);
+  const [status, setStatus] = useState<TrackStatus[] | null>(null);
   const loadStatus = () => {
     if (!tracks.length) return setStatus(null);
     const req = preview
@@ -216,7 +245,11 @@ export function SetDetail({
           >
             Remove
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setConfirming(false)}
+          >
             Cancel
           </Button>
         </div>
@@ -352,7 +385,7 @@ export function SetDetail({
         {editing ? (
           <TracklistEditor
             set={set}
-            initial={editing === "edit" ? set.tracklist_text ?? "" : ""}
+            initial={editing === "edit" ? (set.tracklist_text ?? "") : ""}
             note={
               editing === "edit" && source && source !== "custom"
                 ? `Your changes are saved as Your own. The ${SOURCE_LABEL[source]} tracklist stays, to switch back to.`
@@ -388,6 +421,10 @@ export function SetDetail({
               // one number and one timestamp for the moment, shown once.
               const prev = tracks[i - 1];
               const together = !!prev && prev.n === t.n && prev.at === t.at;
+              // A download started for this track (from here or elsewhere).
+              const tr = features.soulseek
+                ? transferFor(transfers.items, t)
+                : undefined;
               const seekable = t.at !== null && canSeek;
               const st = status?.[i];
               const playingAt =
@@ -430,7 +467,8 @@ export function SetDetail({
                     <span
                       className={cn(
                         "w-[4.5rem] shrink-0 px-2 text-xs tabular-nums text-muted-foreground",
-                        t.listed_at !== undefined && "line-through decoration-amber-300/60",
+                        t.listed_at !== undefined &&
+                          "line-through decoration-amber-300/60",
                       )}
                       title={
                         t.listed_at !== undefined
@@ -457,30 +495,36 @@ export function SetDetail({
                   </span>
                   {/* Fixed slots, so tags line up whether or not a row
                       has a download button. */}
-                  <span className="flex w-24 shrink-0 justify-end">
-                    {st?.owned && (
-                      <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                        In library
-                      </span>
-                    )}
-                    {!st?.owned && st?.wished && (
-                      <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                        On wishlist
-                      </span>
-                    )}
-                    {t.id && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation(); // not the row's "play from here"
-                          if (isTracklistsUrl(set.tracklist_url))
-                            open1001({ url: set.tracklist_url! });
-                          else open1001({ query: findQuery });
-                        }}
-                        title="Check 1001Tracklists: has this been identified?"
-                        className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300 hover:bg-amber-500/25"
-                      >
-                        ID · check
-                      </button>
+                  <span className="flex w-32 shrink-0 justify-end">
+                    {tr && (inFlight(tr) || tr.state === "arrived") ? (
+                      <DownloadChip t={tr} onOpen={openDownloads} />
+                    ) : (
+                      <>
+                        {st?.owned && (
+                          <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                            In library
+                          </span>
+                        )}
+                        {!st?.owned && st?.wished && (
+                          <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                            On wishlist
+                          </span>
+                        )}
+                        {t.id && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation(); // not the row's "play from here"
+                              if (isTracklistsUrl(set.tracklist_url))
+                                open1001({ url: set.tracklist_url! });
+                              else open1001({ query: findQuery });
+                            }}
+                            title="Check 1001Tracklists: has this been identified?"
+                            className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300 hover:bg-amber-500/25"
+                          >
+                            ID · check
+                          </button>
+                        )}
+                      </>
                     )}
                   </span>
                   <span className="flex w-7 shrink-0 justify-center">
