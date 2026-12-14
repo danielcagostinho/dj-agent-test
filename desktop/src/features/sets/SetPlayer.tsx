@@ -358,9 +358,26 @@ export function SetPlayerProvider({
   useEffect(() => {
     const path = audio.current?.path;
     if (path && path !== lastTrack.current && current) {
+      // Offer the way back on the track's bar, if the set was under way.
+      const set = current;
+      const at = latest.current.id === set.id ? latest.current.time : 0;
+      audio.setReturnTo(
+        at > 5
+          ? {
+              title: set.title,
+              at: clock(at),
+              image: set.image,
+              resume: () => {
+                audio.close();
+                load(set, { play: true });
+              },
+            }
+          : null,
+      );
       setCurrent(null);
     }
     lastTrack.current = path;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audio.current, current]);
   const wasPlaying = useRef(false);
   useEffect(() => {

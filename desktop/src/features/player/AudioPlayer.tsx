@@ -3,6 +3,7 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  Undo2,
   Volume2,
   VolumeX,
   X,
@@ -15,6 +16,7 @@ import {
   useState,
 } from "react";
 import type { LibraryRow } from "@/lib/api";
+import type { ReturnTo } from "@/features/player/PlayerProvider";
 import { api } from "@/lib/api";
 import { clock } from "@/lib/clock";
 import { withVersion } from "@/lib/utils";
@@ -40,6 +42,9 @@ interface Props {
   onNext?: () => void;
   hasPrev?: boolean;
   hasNext?: boolean;
+  /** What was playing before (a set), to go back to. */
+  returnTo?: ReturnTo | null;
+  onReturn?: () => void;
 }
 
 /**
@@ -61,6 +66,8 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
       onNext,
       hasPrev,
       hasNext,
+      returnTo,
+      onReturn,
     },
     ref,
   ) => {
@@ -299,6 +306,29 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
             title="Volume"
           />
         </div>
+
+        {returnTo && (
+          <button
+            onClick={onReturn}
+            title={`Stop this track and go back to ${returnTo.title}${returnTo.at ? ` at ${returnTo.at}` : ""}`}
+            className="flex max-w-60 shrink-0 items-center gap-2 rounded-md border border-border px-2 py-1 text-left hover:bg-accent"
+          >
+            <Undo2 className="h-4 w-4 shrink-0 text-primary" />
+            {returnTo.image && (
+              <img
+                src={returnTo.image}
+                alt=""
+                className="h-[22px] w-[39px] shrink-0 rounded-sm object-cover"
+              />
+            )}
+            <span className="min-w-0">
+              <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">
+                Back to{returnTo.at ? ` · ${returnTo.at}` : ""}
+              </span>
+              <span className="block truncate text-xs">{returnTo.title}</span>
+            </span>
+          </button>
+        )}
 
         <button
           onClick={onClose}

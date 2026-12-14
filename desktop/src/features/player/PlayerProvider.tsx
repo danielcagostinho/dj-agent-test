@@ -18,6 +18,20 @@ interface PlayerApi {
   pause: () => void;
   /** Stop and close the player bar (e.g. when a set starts: one player). */
   close: () => void;
+  /** What was playing before this track took over (a set), offered on the
+   *  bar as "Back to …" until it's used, the bar closes or a set starts. */
+  setReturnTo: (r: ReturnTo | null) => void;
+}
+
+/** Something to go back to from the track player bar. */
+export interface ReturnTo {
+  /** What it is, e.g. the set's title. */
+  title: string;
+  /** Where it was left, e.g. "4:26". */
+  at?: string;
+  image?: string | null;
+  /** Stop the track and resume it. */
+  resume: () => void;
 }
 
 const PlayerContext = createContext<PlayerApi | null>(null);
@@ -38,6 +52,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<LibraryRow[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolume] = useState(1);
+  const [returnTo, setReturnTo] = useState<ReturnTo | null>(null);
   const playerRef = useRef<PlayerHandle>(null);
   // Only the player mount that follows a real user selection should auto-play —
   // a bare remount (dev hot-reload / restore) must stay silent.
@@ -78,7 +93,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         close: () => {
           setCurrent(null);
           setIsPlaying(false);
+          setReturnTo(null);
         },
+        setReturnTo,
       }}
     >
       <div className="flex h-full flex-col">
@@ -103,6 +120,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             onClose={() => {
               setCurrent(null);
               setIsPlaying(false);
+              setReturnTo(null);
+            }}
+            returnTo={returnTo}
+            onReturn={() => {
+              const r = returnTo;
+              setReturnTo(null);
+              r?.resume();
             }}
           />
         )}
