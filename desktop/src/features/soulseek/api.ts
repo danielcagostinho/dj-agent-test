@@ -51,11 +51,16 @@ export interface SoulseekStatus {
   downloads: string | null;
   /** Keep the sharer's folders (else just the file). */
   keep_folders: boolean;
+  /** The format searches put first. */
+  prefer?: Prefer;
   running: boolean;
   /** Signed in to the Soulseek network. */
   connected: boolean;
   error: string | null;
 }
+
+/** The format Soulseek searches put first: any lossless, one of them, or MP3 320. */
+export type Prefer = "lossless" | "flac" | "wav" | "aiff" | "mp3";
 
 /** The track a download is meant to be. */
 export interface DownloadWant {
@@ -170,6 +175,19 @@ export const soulseekApi = {
       version: want.version,
       set_id: want.setId ?? null,
     }),
+  setPrefer: (format: Prefer) =>
+    slskdJSON<{ prefer: Prefer }>("PUT", "/api/soulseek/prefer", { format }),
+  /** The last hour's search for this track, if any (shown instead of a new one). */
+  cached: (want: DownloadWant) =>
+    slskdJSON<{ results: SoulseekResult[] | null; at: number | null }>(
+      "GET",
+      `/api/soulseek/cached?${new URLSearchParams({
+        artist: want.artist,
+        title: want.title,
+        version: want.version,
+        uri: want.uri ?? "",
+      })}`,
+    ),
   /** Downloads started in the app, newest first (the Downloads panel). */
   transfers: () =>
     slskdJSON<{ downloads: Transfer[] }>("GET", "/api/soulseek/transfers").then(

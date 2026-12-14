@@ -125,25 +125,45 @@ export function SoulseekSearch({
     [want],
   );
 
+  // When the results shown are from an earlier search (kept an hour).
+  const [cachedAt, setCachedAt] = useState<number | null>(null);
+  // Bumped by Search again: skips the kept results.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const signal = { cancelled: false, finish: false };
     // Start on the next tick: a run torn down straight away (React's dev
     // double-mount) never reaches slskd, which refuses a second search for
-    // the same words while one is running. Quick results first, then a
-    // full-length search (slow peers answer late) merged into them.
+    // the same words while one is running. A search from the last hour is
+    // shown as it is; else quick results first, then a full-length search
+    // (slow peers answer late) merged into them.
     const t = window.setTimeout(async () => {
+      if (attempt === 0) {
+        const kept = await soulseekApi.cached(want).catch(() => null);
+        if (signal.cancelled) return;
+        if (kept?.results) {
+          setResults(kept.results);
+          setCachedAt(kept.at);
+          return;
+        }
+      }
+      setCachedAt(null);
       await run(QUICK_MS, signal, false);
       if (signal.cancelled) return;
       signal.finish = false;
       setMore(true);
       await run(LONG_MS, signal, true);
+      if (signal.cancelled) return;
+      // Both searches together, ranked by the sidecar (preferred format first).
+      const all = await soulseekApi.cached(want).catch(() => null);
+      if (!signal.cancelled && all?.results) setResults(all.results);
       if (!signal.cancelled) setMore(false);
     }, 50);
     return () => {
       window.clearTimeout(t);
       signal.cancelled = true;
     };
-  }, [run]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, attempt]);
 
   async function download(r: SoulseekResult) {
     const key = `${r.username}|${r.filename}`;
@@ -288,6 +308,28 @@ export function SoulseekSearch({
           )}
           {results && (
             <>
+              {cachedAt && (
+                <div className="flex items-center gap-2 px-2 pt-2 text-xs text-muted-foreground">
+                  Results from {agoText(cachedAt)}: who's online may have
+                  changed.
+                  <button
+                    onClick={() => {
+                      setResults(null);
+                      setAttempt((n) => n + 1);
+                    }}
+                    className="font-medium text-sky-300 hover:text-sky-200"
+                  >
+                    Search again
+                  </button>
+                </div>
+              )}
+              {matches[0] && (
+                <Recommended
+                  r={matches[0]}
+                  state={queued[`${matches[0].username}|${matches[0].filename}`]}
+                  onDownload={() => void download(matches[0])}
+                />
+              )}
               <div className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">
                 {matches.length
                   ? `This track (${matches.length})`
@@ -408,4 +450,61 @@ function mergeResults(cur: SoulseekResult[], found: SoulseekResult[]) {
     ...all.filter((r) => r.match && r.earlier),
     ...all.filter((r) => !r.match),
   ];
+}
+
+function agoText(at: number) {
+  const min = Math.round((Date.now() / 1000 - at) / 60);
+  return min < 1 ? "just now" : min === 1 ? "a minute ago" : `${min} minutes ago`;
+}
+
+/** Why the top result is the one to get, in a few words. */
+function why(r: SoulseekResult) {
+  const fmt = ["flac", "wav", "aiff", "aif"].includes(r.format)
+    ? `${r.format.toUpperCase()} (lossless)`
+    : `MP3 ${r.bitrate ?? ""}`.trim();
+  const sending = r.free_slot
+    ? `can send now at ${r.speed_kbs >= 1024 ? `${(r.speed_kbs / 1024).toFixed(1)} MB/s` : `${r.speed_kbs} KB/s`}`
+    : `${r.queue} waiting ahead`;
+  return `${fmt} · ${r.size_mb} MB · ${sending}`;
+}
+
+/** The best match, by the preferred format, a free slot and speed. */
+function Recommended({
+  r,
+  state,
+  onDownload,
+}: {
+  r: SoulseekResult;
+  state?: "busy" | "queued" | "failed";
+  onDownload: () => void;
+}) {
+  return (
+    <div className="mx-2 mt-2 flex items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.07] p-3">
+      <div className="min-w-0 flex-1">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+          Recommended
+        </div>
+        <div className="truncate text-sm font-medium" title={r.filename}>
+          {r.name}
+        </div>
+        <div className="truncate text-xs text-muted-foreground">
+          {why(r)} · {r.username}
+        </div>
+      </div>
+      <Button
+        size="sm"
+        onClick={onDownload}
+        disabled={state === "busy" || state === "queued"}
+      >
+        {state === "busy" ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : state === "queued" ? (
+          <Check className="h-4 w-4" />
+        ) : (
+          <Download className="h-4 w-4" />
+        )}
+        {state === "queued" ? "Downloading" : state === "failed" ? "Try again" : "Download"}
+      </Button>
+    </div>
+  );
 }

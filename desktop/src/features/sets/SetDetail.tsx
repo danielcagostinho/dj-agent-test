@@ -455,50 +455,56 @@ export function SetDetail({
                       </span>
                     )}
                   </span>
-                  {st?.owned && (
-                    <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                      In library
-                    </span>
-                  )}
-                  {!st?.owned && st?.wished && (
-                    <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                      On wishlist
-                    </span>
-                  )}
-                  {features.soulseek && !t.id && !st?.owned && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation(); // not the row's "play from here"
-                        setSlsk({
-                          artist: t.artist,
-                          title: t.title,
-                          version: t.version ?? "",
-                          uri: st?.wish ?? undefined,
-                          watched: !!st?.watched,
-                          setId: preview ? undefined : set.id,
-                        });
-                      }}
-                      title="Find and download this track on Soulseek"
-                      aria-label="Find on Soulseek"
-                      className="shrink-0 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                  {t.id && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation(); // not the row's "play from here"
-                        if (isTracklistsUrl(set.tracklist_url))
-                          open1001({ url: set.tracklist_url! });
-                        else open1001({ query: findQuery });
-                      }}
-                      title="Check 1001Tracklists: has this been identified?"
-                      className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300 hover:bg-amber-500/25"
-                    >
-                      ID · check
-                    </button>
-                  )}
+                  {/* Fixed slots, so tags line up whether or not a row
+                      has a download button. */}
+                  <span className="flex w-24 shrink-0 justify-end">
+                    {st?.owned && (
+                      <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                        In library
+                      </span>
+                    )}
+                    {!st?.owned && st?.wished && (
+                      <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                        On wishlist
+                      </span>
+                    )}
+                    {t.id && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation(); // not the row's "play from here"
+                          if (isTracklistsUrl(set.tracklist_url))
+                            open1001({ url: set.tracklist_url! });
+                          else open1001({ query: findQuery });
+                        }}
+                        title="Check 1001Tracklists: has this been identified?"
+                        className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300 hover:bg-amber-500/25"
+                      >
+                        ID · check
+                      </button>
+                    )}
+                  </span>
+                  <span className="flex w-7 shrink-0 justify-center">
+                    {features.soulseek && !t.id && !st?.owned && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation(); // not the row's "play from here"
+                          setSlsk({
+                            artist: t.artist,
+                            title: t.title,
+                            version: t.version ?? "",
+                            uri: st?.wish ?? undefined,
+                            watched: !!st?.watched,
+                            setId: preview ? undefined : set.id,
+                          });
+                        }}
+                        title="Find and download this track on Soulseek"
+                        aria-label="Find on Soulseek"
+                        className="shrink-0 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </span>
                 </li>
               );
             })}

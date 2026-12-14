@@ -2,7 +2,8 @@ import { Loader2, RotateCw, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { type SoulseekStatus, soulseekApi } from "@/features/soulseek/api";
+import { type Prefer, type SoulseekStatus, soulseekApi } from "@/features/soulseek/api";
+import { Select } from "@/components/ui/select";
 import { type WishItem } from "@/features/wishlist/api";
 import { api } from "@/lib/api";
 import { useFeatures } from "@/lib/useFeatures";
@@ -165,6 +166,20 @@ export function ExperimentalSettings() {
                     setStatus(
                       await soulseekApi.setDownloads(folder, keepFolders),
                     );
+                  } catch (err) {
+                    setNote(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              />
+            )}
+            {status && (
+              <PreferredFormat
+                prefer={status.prefer ?? "lossless"}
+                onChange={async (format) => {
+                  setNote(null);
+                  try {
+                    await soulseekApi.setPrefer(format);
+                    setStatus({ ...status, prefer: format });
                   } catch (err) {
                     setNote(err instanceof Error ? err.message : String(err));
                   }
@@ -571,6 +586,46 @@ export function ShareBanner() {
       >
         Choose a folder…
       </Button>
+    </div>
+  );
+}
+
+const PREFERS: [Prefer, string][] = [
+  ["lossless", "Any lossless (FLAC, WAV, AIFF)"],
+  ["flac", "FLAC"],
+  ["wav", "WAV"],
+  ["aiff", "AIFF"],
+  ["mp3", "MP3 320"],
+];
+
+/** Which format Find on Soulseek recommends and lists first. */
+function PreferredFormat({
+  prefer,
+  onChange,
+}: {
+  prefer: Prefer;
+  onChange: (p: Prefer) => void;
+}) {
+  return (
+    <div className="space-y-1.5 border-t border-border/60 pt-3">
+      <div className="text-xs font-medium text-foreground">Preferred format</div>
+      <Select
+        size="sm"
+        value={prefer}
+        onChange={(e) => onChange(e.target.value as Prefer)}
+        className="w-64"
+        aria-label="Preferred format"
+      >
+        {PREFERS.map(([id, label]) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </Select>
+      <p className="text-xs text-muted-foreground">
+        Find on Soulseek recommends this format and lists it first. Other
+        lossless files and MP3 320 still show, after it.
+      </p>
     </div>
   );
 }

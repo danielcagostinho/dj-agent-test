@@ -227,3 +227,86 @@ def test_a_wish_that_changes_uri_keeps_its_soulseek_state(tmp_path):
     assert store.watched("deezer:track:1")
     assert store.get("manual:abc") is None
     assert FoundStore(tmp_path / "found.json").watched("deezer:track:1")  # saved
+
+
+def _peer(name, files, speed, free=True):
+    return {
+        "username": name,
+        "hasFreeUploadSlot": free,
+        "uploadSpeed": speed,
+        "files": [{"filename": f, "size": 1, "bitRate": b} for f, b in files],
+    }
+
+
+GLUE = {"artist": "Bicep", "title": "Glue", "version": ""}
+PEERS = [
+    _peer("mp3", [("Music\\Bicep - Glue.mp3", 320)], 9_000_000),
+    _peer("wav", [("Music\\Bicep - Glue.wav", None)], 5_000_000),
+    _peer("flac", [("Music\\Bicep - Glue.flac", None)], 1_000_000),
+]
+
+
+def test_lossless_first_by_default_then_the_fastest():
+    from dj_agent.soulseek_watch import ranked_results
+
+    assert [r["username"] for r in ranked_results(GLUE, PEERS)] == ["wav", "flac", "mp3"]
+
+
+def test_the_preferred_format_comes_first():
+    from dj_agent.soulseek_watch import ranked_results
+
+    names = lambda prefer: [r["username"] for r in ranked_results(GLUE, PEERS, prefer=prefer)]  # noqa: E731
+    assert names("flac") == ["flac", "wav", "mp3"]
+    assert names("mp3") == ["mp3", "wav", "flac"]
+    assert names("aiff") == ["wav", "flac", "mp3"]  # none: lossless, fastest first
+
+
+def test_searches_are_kept_an_hour_and_merged():
+    from dj_agent.soulseek_watch import SearchCache, ranked_results
+
+    cache = SearchCache()
+    cache.put(GLUE, ranked_results(GLUE, PEERS[:1]), now=1000)
+    cache.put(GLUE, ranked_results(GLUE, PEERS[1:]), now=1010)  # the longer search
+
+    results, at = cache.get(GLUE, now=2000)
+    assert at == 1010
+    assert sorted(r["username"] for r in results) == ["flac", "mp3", "wav"]
+    assert cache.get({**GLUE, "title": "Glue "}, now=2000)[1] == 1010  # same words
+    assert cache.get(GLUE, now=1010 + 3601) == (None, None)
+
+
+def test_the_api_returns_a_recent_search(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from api import soulseek_routes as sk
+    from dj_agent.config import Config
+    from dj_agent.soulseek_watch import SearchCache
+
+    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    monkeypatch.setattr(sk, "search_cache", SearchCache())
+    monkeypatch.setattr(sk, "slskd_settings_path", tmp_path / "slskd.json")
+
+    class Client:
+        def stop_search(self, sid):
+            pass
+
+        def results(self, sid, timeout=30.0):
+            return PEERS
+
+        def delete_search(self, sid):
+            pass
+
+    monkeypatch.setattr(sk, "_client", lambda: Client())
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    assert client.get("/api/soulseek/cached", params=GLUE).json()["results"] is None
+    client.post("/api/soulseek/search/s1/finish", json=GLUE)
+    got = client.get("/api/soulseek/cached", params=GLUE).json()
+    assert [r["username"] for r in got["results"]] == ["wav", "flac", "mp3"]
+
+    # Changing the preferred format re-ranks what's kept.
+    assert client.put("/api/soulseek/prefer", json={"format": "mp3"}).json()["prefer"] == "mp3"
+    got = client.get("/api/soulseek/cached", params=GLUE).json()
+    assert got["results"][0]["username"] == "mp3"
+    assert client.put("/api/soulseek/prefer", json={"format": "ogg"}).status_code == 422

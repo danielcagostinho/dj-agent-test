@@ -225,6 +225,12 @@ Each wish's matches are remembered (`remember_results`, newest 20) and come back
 in later searches as "Seen earlier" (`with_earlier`), since peers come and go and
 slow ones miss the quick search. Non-audio files are left out of results.
 
+Ranking (`rank_results`): the track first, in the user's preferred format
+(Settings: any lossless, FLAC, WAV, AIFF or MP3 320; `PUT /api/soulseek/prefer`,
+kept in `slskd.json`), then other good formats, a free slot, the faster peer.
+The search dialog recommends the top match. Searches are kept an hour in memory
+by their words (`SearchCache`, `GET /api/soulseek/cached`), re-ranked on read:
+reopening a track shows them, with "Search again".
 Searching: slskd only gives a search's files once it has finished (15s+), so
 the window's "Find on Soulseek" (`SoulseekSearch.tsx`) shows live counts and
 stops it after ~4s (`/api/soulseek/search/{id}/finish`), the track first

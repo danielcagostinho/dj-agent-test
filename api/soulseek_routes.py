@@ -13,6 +13,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
@@ -22,7 +23,14 @@ from dj_agent import soulseek
 from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
 from dj_agent.downloads import DownloadLog
 from dj_agent.slskd_runtime import SlskdRuntime
-from dj_agent.soulseek_watch import FoundStore, SoulseekWatcher, ranked_results
+from dj_agent.soulseek_watch import (
+    PREFERENCES,
+    FoundStore,
+    SearchCache,
+    SoulseekWatcher,
+    rank_results,
+    ranked_results,
+)
 
 router = APIRouter()
 
@@ -64,6 +72,14 @@ def slskd_inbox() -> Path:
 
 
 soulseek_arrivals = soulseek.ArrivalLog(Path(DEFAULT_CONFIG_PATH).parent / "soulseek_arrivals.json")
+
+
+search_cache = SearchCache()
+
+
+def _prefer() -> str:
+    p = soulseek.load_settings(slskd_settings_path).get("prefer")
+    return p if p in PREFERENCES else "lossless"
 
 
 download_log = DownloadLog(Path(DEFAULT_CONFIG_PATH).parent / "downloads.json")
@@ -177,6 +193,8 @@ def soulseek_status() -> dict:
         "downloads": s.get("downloads"),
         # Keep the sharer's folders (else just the file).
         "keep_folders": bool(s.get("keep_folders")),
+        # The format searches put first.
+        "prefer": _prefer(),
         "running": slskd.running(),
         "connected": bool(server_state and server_state.get("isLoggedIn")),
         "error": _slskd_error,
@@ -306,11 +324,40 @@ def soulseek_search_finish(search_id: str, req: WantIn) -> dict:
     with contextlib.suppress(Exception):
         client.delete_search(search_id)
     aliases = soulseek_found.aliases(req.uri) if req.uri else []
-    results = ranked_results(req.model_dump(), responses, aliases)[:200]
+    want = req.model_dump()
+    results = ranked_results(want, responses, aliases, prefer=_prefer())[:200]
+    search_cache.put(want, results, time.time())
     if req.uri:  # matches from earlier searches for this wish come back too
         soulseek_found.remember_results(req.uri, results, time.time())
         results = soulseek_found.with_earlier(req.uri, results)
     return {"results": results}
+
+
+@router.get("/api/soulseek/cached")
+def soulseek_cached(artist: str, title: str, version: str = "", uri: str = "") -> dict:
+    """The last hour's search for these words, ranked again (the preferred
+    format may have changed): shown on opening, instead of searching again."""
+    _soulseek_on()
+    want = {"artist": artist, "title": title, "version": version}
+    results, at = search_cache.get(want, time.time())
+    if results is None:
+        return {"results": None, "at": None}
+    results = rank_results(results, _prefer())
+    if uri:
+        results = soulseek_found.with_earlier(uri, results)
+    return {"results": results, "at": at}
+
+
+class PreferIn(BaseModel):
+    format: Literal["lossless", "flac", "wav", "aiff", "mp3"]
+
+
+@router.put("/api/soulseek/prefer")
+def soulseek_prefer(req: PreferIn) -> dict:
+    """The format searches put first (Settings)."""
+    _soulseek_on()
+    soulseek.set_prefer(req.format, path=slskd_settings_path)
+    return {"prefer": req.format}
 
 
 class SlskdDownloadIn(BaseModel):

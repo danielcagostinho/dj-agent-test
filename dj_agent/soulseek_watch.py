@@ -247,12 +247,50 @@ class SoulseekWatcher:
                 self.tick()
 
 
+# A preferred format: "lossless" (any), "flac", "wav", "aiff" or "mp3" (320).
+PREFERENCES = ("lossless", "flac", "wav", "aiff", "mp3")
+
+
+def _format_rank(row: dict, prefer: str) -> int:
+    """0 for the preferred format, then other good ones; unusable formats last."""
+    ext = row["format"]
+    lossless = f".{ext}" in LOSSLESS
+    mp3_320 = ext == "mp3" and (row.get("bitrate") or 0) >= 320
+    if not (lossless or mp3_320):
+        return 3
+    if prefer == "mp3":
+        return 0 if mp3_320 else 1
+    if prefer in ("flac", "wav", "aiff"):
+        if ext == prefer or (prefer == "aiff" and ext == "aif"):
+            return 0
+        return 1 if lossless else 2
+    return 0 if lossless else 1
+
+
+def rank_results(rows: list[dict], prefer: str = "lossless") -> list[dict]:
+    """The wished-for track first, in the preferred format, then other good
+    formats; within those, peers who can send now, then the fastest."""
+    return sorted(
+        rows,
+        key=lambda r: (
+            not r["match"],
+            _format_rank(r, prefer),
+            not r["free_slot"],
+            -(r.get("speed_kbs") or 0),
+        ),
+    )
+
+
 def ranked_results(
-    want: dict, responses: list[dict], aliases: list[dict] | None = None
+    want: dict,
+    responses: list[dict],
+    aliases: list[dict] | None = None,
+    *,
+    prefer: str = "lossless",
 ) -> list[dict]:
-    """Every file in the responses, the wished-for track first (lossless, then
-    MP3 320), then peers who can send now and faster ones; `match` marks it."""
-    ranked = []
+    """Every file in the responses, ranked (`rank_results`); `match` marks the
+    wished-for track."""
+    rows = []
     for user in responses or []:
         free = bool(user.get("hasFreeUploadSlot", True))
         speed = user.get("uploadSpeed") or 0
@@ -264,22 +302,55 @@ def ranked_results(
             if ext not in _AUDIO:
                 continue  # covers, playlists, .nfo…: not something to download
             fmt = _format(parts[-1], f.get("bitRate"))
-            match = bool(fmt) and _same_track(want, parts, aliases)
-            lossless = bool(fmt) and fmt != "MP3 320"
-            row = {
-                "username": user.get("username", ""),
-                "filename": f.get("filename", ""),
-                "name": parts[-1],
-                "folder": parts[-2] if len(parts) > 1 else "",
-                "size": f.get("size", 0),
-                "size_mb": round((f.get("size") or 0) / 1_048_576, 1),
-                "format": PurePosixPath(parts[-1]).suffix.lower().lstrip("."),
-                "bitrate": f.get("bitRate"),
-                "free_slot": free,
-                "speed_kbs": round(speed / 1024),
-                "queue": user.get("queueLength") or 0,
-                "match": match,
-            }
-            ranked.append(((not match, not lossless, not free, -speed), row))
-    ranked.sort(key=lambda r: r[0])
-    return [row for _, row in ranked]
+            rows.append(
+                {
+                    "username": user.get("username", ""),
+                    "filename": f.get("filename", ""),
+                    "name": parts[-1],
+                    "folder": parts[-2] if len(parts) > 1 else "",
+                    "size": f.get("size", 0),
+                    "size_mb": round((f.get("size") or 0) / 1_048_576, 1),
+                    "format": ext.lstrip("."),
+                    "bitrate": f.get("bitRate"),
+                    "free_slot": free,
+                    "speed_kbs": round(speed / 1024),
+                    "queue": user.get("queueLength") or 0,
+                    "match": bool(fmt) and _same_track(want, parts, aliases),
+                }
+            )
+    return rank_results(rows, prefer)
+
+
+class SearchCache:
+    """Recent searches' results by their search words, kept an hour (in
+    memory), so reopening a track's search shows them without asking Soulseek
+    again. A longer search for the same words adds to what's kept."""
+
+    TTL = 3600
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._data: dict[str, tuple[float, list[dict]]] = {}
+
+    @staticmethod
+    def _key(want: dict) -> str:
+        from dj_agent.soulseek import search_text
+
+        return search_text(want).lower()
+
+    def put(self, want: dict, results: list[dict], now: float) -> None:
+        key = self._key(want)
+        with self._lock:
+            at, kept = self._data.get(key, (0.0, []))
+            if now - at > self.TTL:
+                kept = []
+            seen = {(r["username"], r["filename"]) for r in results}
+            merged = results + [r for r in kept if (r["username"], r["filename"]) not in seen]
+            self._data[key] = (now, merged)
+
+    def get(self, want: dict, now: float) -> tuple[list[dict] | None, float | None]:
+        with self._lock:
+            hit = self._data.get(self._key(want))
+        if not hit or now - hit[0] > self.TTL:
+            return None, None
+        return list(hit[1]), hit[0]
