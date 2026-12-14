@@ -80,6 +80,20 @@ sign-in. If it doesn't work, use **Let the developer know** under the error.
 "Remove playlist" takes it out of your Spotify library (Spotify has no true
 delete).
 
+### New in 0.7.1
+
+- **Import, reviewed:** importing from another folder now works like
+  Staging: pick the files (**Select all**), then review each one (listen,
+  quality, the name and tags it'll get) and **Add to library**, or **Approve
+  all**. Files are copied and the copy is tagged; your originals stay as they
+  are.
+- **Back to what you were playing:** play a download (or another track)
+  while a set or track is going, and the player bar offers **Back to …** to
+  pick up where you left off.
+- **Watch any track** on Soulseek: one not on your wishlist is added to it.
+- **Fixes:** the Soulseek and 1001Tracklists pages no longer cover the
+  Downloads panel; a download's bar no longer jumps before it starts.
+
 ### New in 0.7
 
 - **Sets, organised:** group your sets by event, artist or year, sort them
