@@ -80,19 +80,33 @@ sign-in. If it doesn't work, use **Let the developer know** under the error.
 "Remove playlist" takes it out of your Spotify library (Spotify has no true
 delete).
 
-### New in 0.5
+### New in 0.7
 
-- **1001Tracklists inside the app:** **Find on 1001Tracklists** on a set, or
-  **Search 1001Tracklists** on the Wishlist, opens the site in the app. Sign in
-  once (a free account; you stay signed in), open a set's tracklist, and click
-  **Import to this set** / **Import to wishlist**. Copying tracklists needs an
-  account.
-- **More tracklists by themselves:** YouTube sets without chapters use the top
-  comment that lists the tracks.
-- **Listen before saving:** search results and pasted links have **Play**; the
-  player bar has **Save**.
-- **IDs:** click **ID · check** in a set, or **Check** on the Wishlist, to see
-  whether the tracklist has been updated.
+- **Sets, organised:** group your sets by event, artist or year, sort them
+  by added, played or title, and make your own **crates**. **Continue
+  listening** shows sets you're part-way through, and the Sets page reopens
+  the set you had open.
+- **Choose where a tracklist comes from:** under **Tracklist**, pick
+  **1001Tracklists**, **Chapters**, **Description** or **Your own**; each shows
+  how many tracks it has. **Edit** any of them: your changes are kept as
+  **Your own**, and the original stays to switch back to.
+- **Download a set's tracks:** hover a track in a set's tracklist and click
+  the download icon to find it on Soulseek (Soulseek is in Settings →
+  Experimental). The dialog **recommends** the best file and keeps its search
+  for an hour, so reopening it is instant (**Search again** to refresh).
+- **What to download:** a new setup step (and Settings → Soulseek) asks which
+  format you prefer (any lossless, FLAC, WAV, AIFF or MP3 320) and whether to
+  prefer **Extended Mixes**.
+- **Downloads:** **Downloads** at the bottom of the sidebar shows each
+  download's progress, then lets you listen, check the quality and the name and
+  tags it'll get, and **Add to library** (or **Remove**). Set rows and the
+  Wishlist show the progress too.
+- **Wishlist:** filter it by a saved set, group **Still looking** by set, and
+  see everything you're **Watching** on Soulseek (Watching button).
+- **Tidier tracklists:** a time that's out of order in a tracklist (a typo)
+  is struck through and not used; "Artist – Track, Artist – Track" lines are
+  read as two tracks played together.
+- **Updates** are checked every 15 minutes, and the app has its own icon.
 
 ### New in 0.5
 
