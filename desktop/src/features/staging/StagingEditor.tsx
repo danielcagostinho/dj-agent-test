@@ -2,17 +2,17 @@ import { Disc3, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { type StagingDetails, type StagingMatch, stagingApi } from "@/features/staging/api";
+import {
+  type StagingDetails,
+  type StagingMatch,
+  stagingApi,
+} from "@/features/staging/api";
 import { cn } from "@/lib/utils";
+import { trackFileName } from "@/lib/files";
 
 /** What Approve will write: the details, plus the Deezer match if any. */
 export interface StagingForm extends StagingDetails {
   meta?: StagingMatch | null;
-}
-
-function willSaveAs(f: StagingDetails, ext: string) {
-  const v = f.version.trim() ? ` (${f.version.trim()})` : "";
-  return `${f.artist.trim()} - ${f.title.trim()}${v}.${ext}`;
 }
 
 /** A download's details, checked and edited before Approve (the full app's
@@ -183,7 +183,7 @@ export function StagingEditor({
       <div className="truncate text-xs">
         <span className="text-muted-foreground">Will save as </span>
         <span className="font-medium text-primary">
-          {willSaveAs(form, ext)}
+          {trackFileName(form, ext)}
         </span>
       </div>
     </div>

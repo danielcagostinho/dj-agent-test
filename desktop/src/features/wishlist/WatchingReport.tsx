@@ -1,20 +1,17 @@
 // Watching on Soulseek: every watched wish, found yet or not, last checked,
 // any download.
 import { DownloadTag } from "@/features/wishlist/WishParts";
-import { transferForWish, useTransferList } from "@/features/soulseek/transfers";
+import {
+  transferForWish,
+  useTransferList,
+} from "@/features/soulseek/transfers";
 import { Download, Eye, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { type WishItem } from "@/features/wishlist/api";
 import { useEscape } from "@/lib/useEscape";
+import { ago } from "@/lib/time";
 
 /** "3h ago", "2 days ago". */
-function ago(ts: number): string {
-  const s = Math.max(0, Date.now() / 1000 - ts);
-  if (s < 90) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 36 * 3600) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86400)} days ago`;
-}
 
 /** Everything watched on Soulseek: found yet or not, when it was last
  *  checked, and any download started for it. */
@@ -79,7 +76,10 @@ export function WatchingReport({
                     <span className="text-muted-foreground">{i.artist}</span> –{" "}
                     {i.title}
                     {i.version && (
-                      <span className="text-muted-foreground"> ({i.version})</span>
+                      <span className="text-muted-foreground">
+                        {" "}
+                        ({i.version})
+                      </span>
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground">

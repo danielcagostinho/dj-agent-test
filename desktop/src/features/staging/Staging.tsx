@@ -20,10 +20,14 @@ import { Select } from "@/components/ui/select";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { stagingApi } from "@/features/staging/api";
 import { type LibraryRow, type StagingRow, api } from "@/lib/api";
-import { StagingEditor, type StagingForm } from "@/features/staging/StagingEditor";
+import {
+  StagingEditor,
+  type StagingForm,
+} from "@/features/staging/StagingEditor";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { cn } from "@/lib/utils";
 import { approveStaged } from "@/features/staging/approve";
+import { ago } from "@/lib/time";
 
 // The player speaks LibraryRow; a staging file only has partial info, so fill the
 // rest with harmless defaults (the player reads path/title/version/artist/format).
@@ -446,10 +450,3 @@ export function StagingView({
 }
 
 /** "just now", "5 min ago", "2h ago", "3d ago". */
-function ago(seconds: number): string {
-  const m = Math.floor((Date.now() / 1000 - seconds) / 60);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
-}

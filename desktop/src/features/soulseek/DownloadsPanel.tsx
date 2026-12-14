@@ -32,15 +32,12 @@ import {
 } from "@/features/staging/StagingEditor";
 import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
+import { baseName, extOf, trackFileName } from "@/lib/files";
 
-const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-const extOf = (p: string) => p.split(".").pop()?.toLowerCase() ?? "";
 const wanted = (t: Transfer) =>
   t.title
     ? `${t.artist} - ${t.title}${t.version ? ` (${t.version})` : ""}`
     : t.name;
-const willSaveAs = (f: StagingForm, ext: string) =>
-  `${f.artist.trim()} - ${f.title.trim()}${f.version.trim() ? ` (${f.version.trim()})` : ""}.${ext}`;
 
 const SLIDE_MS = 250;
 
@@ -299,16 +296,14 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
 
   useEffect(() => {
     // What it'll be saved as: from its tags or name (and the wish it was for).
-    void stagingApi
-      .suggestion(path)
-      .then(setForm, () =>
-        setForm({
-          artist: t.artist,
-          title: t.title,
-          version: t.version,
-          genre: "",
-        }),
-      );
+    void stagingApi.suggestion(path).then(setForm, () =>
+      setForm({
+        artist: t.artist,
+        title: t.title,
+        version: t.version,
+        genre: "",
+      }),
+    );
     void qualityApi.one(path).then(
       (q) => setReport(q.report),
       () => undefined,
@@ -371,9 +366,9 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
           </div>
           <div
             className="truncate text-sm"
-            title={form ? willSaveAs(form, ext) : ""}
+            title={form ? trackFileName(form, ext) : ""}
           >
-            {form ? willSaveAs(form, ext) : "…"}
+            {form ? trackFileName(form, ext) : "…"}
           </div>
         </div>
         {report ? (

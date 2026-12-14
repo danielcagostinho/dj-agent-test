@@ -18,6 +18,7 @@ import {
   useTransferList,
 } from "@/features/soulseek/transfers";
 import { cn } from "@/lib/utils";
+import { ago } from "@/lib/time";
 
 // slskd only hands over a search's files once it has finished, and a search
 // runs 15s or more. Most answers come in the first few seconds, so stop it
@@ -343,8 +344,7 @@ export function SoulseekSearch({
             <>
               {cachedAt && (
                 <div className="flex items-center gap-2 px-2 pt-2 text-xs text-muted-foreground">
-                  Results from {agoText(cachedAt)}: who's online may have
-                  changed.
+                  Results from {ago(cachedAt)}: who's online may have changed.
                   <button
                     onClick={() => {
                       setResults(null);
@@ -506,15 +506,6 @@ function mergeResults(cur: SoulseekResult[], found: SoulseekResult[]) {
     ...all.filter((r) => r.match && r.earlier),
     ...all.filter((r) => !r.match),
   ];
-}
-
-function agoText(at: number) {
-  const min = Math.round((Date.now() / 1000 - at) / 60);
-  return min < 1
-    ? "just now"
-    : min === 1
-      ? "a minute ago"
-      : `${min} minutes ago`;
 }
 
 /** Why the top result is the one to get, in a few words. */
