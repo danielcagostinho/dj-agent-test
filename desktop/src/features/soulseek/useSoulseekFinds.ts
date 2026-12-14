@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { type WishItem, wishlistApi } from "@/features/wishlist/api";
 import { useFeatures } from "@/lib/useFeatures";
+import { usePolling } from "@/lib/usePolling";
 
 // Watched wishes the app's Soulseek check has found: each announced once
 // (remembered across launches), until the user has the track.
@@ -38,12 +39,7 @@ export function useSoulseekFinds() {
   }, []);
 
   // The check runs in the background every few minutes; look as often.
-  useEffect(() => {
-    if (!features.soulseek) return;
-    void check();
-    const t = window.setInterval(() => void check(), 120_000);
-    return () => window.clearInterval(t);
-  }, [features.soulseek, check]);
+  usePolling(check, 120_000, { active: !!features.soulseek, immediate: true });
 
   const dismiss = useCallback(() => setFresh([]), []);
   return { fresh, dismiss };

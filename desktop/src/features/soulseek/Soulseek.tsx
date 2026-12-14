@@ -6,6 +6,7 @@ import { type SoulseekStatus, soulseekApi } from "@/features/soulseek/api";
 import { type WishItem } from "@/features/wishlist/api";
 import { api } from "@/lib/api";
 import { useFeatures } from "@/lib/useFeatures";
+import { usePolling } from "@/lib/usePolling";
 
 /** Settings → Experimental: the Soulseek flag, and the Soulseek account the
  *  app's own slskd signs in with. */
@@ -20,26 +21,12 @@ export function ExperimentalSettings() {
 
   // While slskd is starting or connecting, check again every few seconds.
   useEffect(() => {
-    if (!on) {
-      setStatus(null);
-      return;
-    }
-    let stop = false;
-    const load = () =>
-      soulseekApi
-        .status()
-        .then((s) => {
-          if (stop) return;
-          setStatus(s);
-        })
-        .catch(() => {});
-    void load();
-    const t = window.setInterval(load, 3000);
-    return () => {
-      stop = true;
-      window.clearInterval(t);
-    };
+    if (!on) setStatus(null);
   }, [on]);
+  usePolling(async () => setStatus(await soulseekApi.status()), 3000, {
+    active: on,
+    immediate: true,
+  });
 
   async function signIn(e: FormEvent) {
     e.preventDefault();

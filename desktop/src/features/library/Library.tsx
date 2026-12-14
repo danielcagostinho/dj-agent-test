@@ -9,7 +9,7 @@ import {
   Play,
   RefreshCw,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrivedNote, NewTag, useArrived } from "@/components/ArrivedNote";
 import { FolderNotSet } from "@/components/FolderNotSet";
 import {
@@ -19,13 +19,14 @@ import {
   MetadataReview,
   MetadataScanButtons,
   MetadataScanStatus,
-  useMetadata,
 } from "@/features/library/Metadata";
+import { useMetadata } from "@/features/library/useMetadata";
 import { usePlayer } from "@/features/player/PlayerProvider";
 import { Duplicates } from "@/features/library/Duplicates";
 import { ImportDialog } from "@/features/library/ImportDialog";
 import { TrackDetails } from "@/features/library/TrackDetails";
-import { QualityBadge, QualityDialog, useQuality } from "@/features/library/Quality";
+import { QualityBadge, QualityDialog } from "@/features/library/Quality";
+import { useQuality } from "@/features/library/useQuality";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
@@ -36,6 +37,7 @@ import { useFolderChanges } from "@/lib/useFolderChanges";
 import { CamelotKey, camelotOrder } from "@/features/library/CamelotKey";
 import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
+import { usePolling } from "@/lib/usePolling";
 
 type SortKey =
   "artist" | "title" | "album" | "year" | "bpm" | "key" | "format" | "size_mb";
@@ -205,22 +207,21 @@ export function LibraryView({
     done: number;
     total: number;
   } | null>(null);
-  useEffect(() => {
-    if (!data?.configured) return;
-    let seen = -1;
-    const t = window.setInterval(async () => {
-      const a = await api.libraryAnalysis().catch(() => null);
-      if (!a) return;
+  const analysedSeen = useRef(-1);
+  usePolling(
+    async () => {
+      const a = await api.libraryAnalysis();
       setAnalysing(a.running ? { done: a.done, total: a.total } : null);
+      const seen = analysedSeen.current;
       if (a.done !== seen && (a.done - seen >= 20 || !a.running)) {
         if (seen !== -1) void load(true);
-        seen = a.done;
+        analysedSeen.current = a.done;
       }
-      if (!a.running) window.clearInterval(t);
-    }, 4000);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.configured]);
+      return a.running;
+    },
+    4000,
+    { active: !!data?.configured },
+  );
 
   const formats = useMemo(() => {
     const counts = new Map<string, number>();

@@ -1,8 +1,10 @@
 // Organising saved sets without the user filing anything: who plays, which
 // event, which year, read from the title the uploader gave it.
 
-export type GroupBy = "none" | "event" | "artist" | "year";
-export type SortBy = "added" | "played" | "title";
+export const GROUP_BYS = ["none", "event", "artist", "year"] as const;
+export const SORT_BYS = ["added", "played", "title"] as const;
+export type GroupBy = (typeof GROUP_BYS)[number];
+export type SortBy = (typeof SORT_BYS)[number];
 
 interface SetLike {
   title: string;

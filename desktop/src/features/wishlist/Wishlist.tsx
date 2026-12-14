@@ -23,6 +23,8 @@ import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
 import { WatchingReport } from "@/features/wishlist/WatchingReport";
 import { FOLDER, Cover, TrackName, ArrivalCard, WishTags } from "@/features/wishlist/WishParts";
+import { usePolling } from "@/lib/usePolling";
+import { useStoredFlag } from "@/lib/useStoredState";
 
 function addedOn(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString(undefined, {
@@ -77,12 +79,7 @@ export function WishlistView({
   const downloading = w.items?.some((i) =>
     ["queued", "downloading"].includes(i.soulseek?.download?.state ?? ""),
   );
-  useEffect(() => {
-    if (!downloading) return;
-    const t = window.setInterval(() => void w.reload(), 4000);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [downloading]);
+  usePolling(w.reload, 4000, { active: !!downloading });
   useFolderChanges("staging", () => void w.reload());
   useFolderChanges("library", () => void w.reload());
 
@@ -130,13 +127,7 @@ export function WishlistView({
   // Long wishlists page, so the IDs and Got it sections stay in reach.
   // Still looking, grouped by the saved set each came from (or plays it),
   // newest first; a wish in several sets shows once, under where it came from.
-  const [bySet, setBySet] = useState(
-    () => localStorage.getItem("wishlist.bySet") === "1",
-  );
-  useEffect(
-    () => localStorage.setItem("wishlist.bySet", bySet ? "1" : "0"),
-    [bySet],
-  );
+  const [bySet, setBySet] = useStoredFlag("wishlist.bySet", false);
   const setGroups = (() => {
     const groups = new Map<
       string,
@@ -503,7 +494,7 @@ export function WishlistView({
               <div className="flex items-center gap-3">
                 <h2 className="text-sm font-semibold">Still looking</h2>
                 <button
-                  onClick={() => setBySet((b) => !b)}
+                  onClick={() => setBySet(!bySet)}
                   aria-pressed={bySet}
                   title="Group the tracks by the set they came from"
                   className={cn(

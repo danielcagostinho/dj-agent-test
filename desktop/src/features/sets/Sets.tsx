@@ -9,11 +9,12 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { ALL, CrateBar, type CrateView, FAVOURITES, ListOptions } from "@/features/sets/SetCrates";
-import { type GroupBy, type SortBy, groupSets, inProgress, sortSets } from "@/features/sets/setGroups";
+import { GROUP_BYS, type GroupBy, SORT_BYS, type SortBy, groupSets, inProgress, sortSets } from "@/features/sets/setGroups";
 import { type Crate, type SavedSet, type YouTubeResult, setsApi } from "@/features/sets/api";
 import { OPEN_SET, takePendingSet } from "@/features/sets/openSet";
 import { cn } from "@/lib/utils";
 import { PLATFORM, SetDetail } from "@/features/sets/SetDetail";
+import { useStoredState } from "@/lib/useStoredState";
 
 const FOR_YOU = "for-you"; // the For you page, in place of a set
 const PREVIEW = "preview"; // a suggestion opened without saving it
@@ -75,14 +76,16 @@ export function SetsView() {
 
   // How the list is organised: which crate, grouped and sorted how (kept).
   const [view, setView] = useState<CrateView>(ALL);
-  const [groupBy, setGroupBy] = useState<GroupBy>(
-    () => (localStorage.getItem("sets.groupBy") as GroupBy) || "none",
+  const [groupBy, setGroupBy] = useStoredState<GroupBy>(
+    "sets.groupBy",
+    "none",
+    GROUP_BYS,
   );
-  const [sortBy, setSortBy] = useState<SortBy>(
-    () => (localStorage.getItem("sets.sortBy") as SortBy) || "added",
+  const [sortBy, setSortBy] = useStoredState<SortBy>(
+    "sets.sortBy",
+    "added",
+    SORT_BYS,
   );
-  useEffect(() => localStorage.setItem("sets.groupBy", groupBy), [groupBy]);
-  useEffect(() => localStorage.setItem("sets.sortBy", sortBy), [sortBy]);
 
   async function createCrate(name: string): Promise<Crate | null> {
     try {

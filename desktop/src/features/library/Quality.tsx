@@ -1,6 +1,6 @@
 import { useEscape } from "@/lib/useEscape";
 import { Loader2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type QualityReport, type Spectrogram, qualityApi } from "@/features/library/api";
 import { cn } from "@/lib/utils";
@@ -223,51 +223,4 @@ export function QualityDialog({
     </div>,
     document.body,
   );
-}
-
-/** Saved quality results for the library/staging, and the background scan. */
-export function useQuality() {
-  const [reports, setReports] = useState<Record<string, QualityReport>>({});
-  const [progress, setProgress] = useState<{
-    running: boolean;
-    done: number;
-    total: number;
-  }>({ running: false, done: 0, total: 0 });
-
-  const refresh = useCallback(async () => {
-    try {
-      const r = await qualityApi.results();
-      setReports(r.reports);
-      setProgress({ running: r.running, done: r.done, total: r.total });
-      return r.running;
-    } catch {
-      return false;
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  // While a scan runs, follow it.
-  useEffect(() => {
-    if (!progress.running) return;
-    const t = window.setInterval(() => void refresh(), 1500);
-    return () => window.clearInterval(t);
-  }, [progress.running, refresh]);
-
-  return {
-    reports,
-    progress,
-    scan: async () => {
-      await qualityApi.scan();
-      await refresh();
-    },
-    stop: async () => {
-      await qualityApi.stop();
-      await refresh();
-    },
-    remember: (path: string, r: QualityReport) =>
-      setReports((cur) => ({ ...cur, [path]: r })),
-  };
 }

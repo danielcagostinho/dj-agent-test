@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { type WishLookup, wishlistApi } from "@/features/wishlist/api";
+import { usePolling } from "@/lib/usePolling";
 
 /** "Find on Deezer": looks the wishes added as written (tracklist lines not
  *  found before) up again, for their covers and links. */
@@ -13,16 +14,15 @@ export function WishlistLookup({ onDone }: { onDone: () => void }) {
     void wishlistApi.lookupState().then(setState, () => undefined);
   }, []);
 
-  useEffect(() => {
-    if (!state?.running) return;
-    const t = window.setInterval(async () => {
-      const next = await wishlistApi.lookupState().catch(() => null);
-      if (!next) return;
+  usePolling(
+    async () => {
+      const next = await wishlistApi.lookupState();
       setState(next);
       if (!next.running) onDone();
-    }, 1500);
-    return () => window.clearInterval(t);
-  }, [state?.running, onDone]);
+    },
+    1500,
+    { active: !!state?.running },
+  );
 
   if (!state) return null;
   if (state.running)

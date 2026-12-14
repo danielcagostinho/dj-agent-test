@@ -24,6 +24,7 @@ import { SettingsView } from "@/features/settings/Settings";
 import { SpotifyView } from "@/features/search/Search";
 import { WishlistView } from "@/features/wishlist/Wishlist";
 import { StagingView } from "@/features/staging/Staging";
+import { readStored, writeStored } from "@/lib/stored";
 
 const VIEWS: ViewId[] = [
   "spotify",
@@ -141,8 +142,7 @@ export default function App() {
           ),
         );
         if (!s.library_path) return pushView("library");
-        const saved = localStorage.getItem("dj-view") as ViewId | null;
-        pushView(saved && VIEWS.includes(saved) ? saved : "library");
+        pushView(readStored(localStorage, "dj-view", "library", VIEWS));
       })
       // Couldn't read settings (e.g. the sidecar was still starting): Setup is the
       // safe landing, since it works whether or not folders are already chosen.
@@ -157,7 +157,7 @@ export default function App() {
 
   // Remember the current view across refreshes/restarts.
   useEffect(() => {
-    if (view) localStorage.setItem("dj-view", view);
+    if (view) writeStored(localStorage, "dj-view", view);
   }, [view]);
 
   if (view === null) return <div className="h-full w-full bg-background" />;

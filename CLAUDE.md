@@ -36,7 +36,9 @@ See README.md for the layout and commands.
   features share (`ui/` primitives, icons); `lib/` is shared helpers. Calls to
   the sidecar: each feature's in `features/<name>/api.ts`, the core ones (settings,
   library and staging lists) in `lib/api.ts`, the token and request helpers in
-  `lib/http.ts`. New code goes in its feature's folder.
+  `lib/http.ts`. New code goes in its feature's folder. A feature's hooks go in their own
+  `use*.ts` file beside it. Timers that repeat a check use `lib/usePolling.ts`;
+  remembered UI choices use `lib/useStoredState.ts`.
 - **Local history** (`dj_agent/history.py`): append-only `history.jsonl` of track
   added/removed/played events, by identity (never file paths). **Opt-in**
   (`Config.history_enabled`, default off; set in onboarding or Settings): nothing is

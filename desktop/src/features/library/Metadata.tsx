@@ -2,13 +2,14 @@ import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
 import { useEscape } from "@/lib/useEscape";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Loader2, Search, Square, X } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { type MetadataEdits, type MetadataEntry, type MetadataStatus, type ScanState, metadata } from "@/features/library/api";
-import { type SpotifyTrack, SpotifyApiError, openInSpotify, spotify, spotifyLimitText } from "@/features/spotify/api";
+import { type MetadataEdits, type MetadataEntry, type MetadataStatus, metadata } from "@/features/library/api";
+import { type SpotifyTrack, openInSpotify, spotify } from "@/features/spotify/api";
 import { cn } from "@/lib/utils";
+import { errorText, type Metadata } from "@/features/library/useMetadata";
 
 type Track = Omit<SpotifyTrack, "owned">;
 
@@ -19,16 +20,6 @@ const TABS: { id: MetadataStatus; label: string }[] = [
   { id: "rejected", label: "Rejected" },
 ];
 
-function errorText(e: unknown): string {
-  if (e instanceof SpotifyApiError) {
-    if (e.code === "not_connected")
-      return "Connect Spotify first (Settings or the Spotify tab).";
-    const limit = spotifyLimitText(e);
-    if (limit) return limit;
-    return e.message;
-  }
-  return String(e);
-}
 
 function fileLabel(e: MetadataEntry) {
   return (
@@ -276,107 +267,6 @@ function Row({
 
 const PAGE = 50;
 
-/** Library metadata: the stored lookups, the scan job, and actions on them. */
-export function useMetadata() {
-  const [entries, setEntries] = useState<Record<string, MetadataEntry> | null>(
-    null,
-  );
-  const [scan, setScan] = useState<ScanState | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  // Set when a scan started here finishes, to show what it found.
-  const [finished, setFinished] = useState<ScanState | null>(null);
-  const poll = useRef<number | null>(null);
-  const wasRunning = useRef(false);
-
-  async function load() {
-    try {
-      const r = await metadata.all();
-      setEntries(r.entries);
-      setScan(r.scan);
-      if (wasRunning.current && !r.scan.running) setFinished(r.scan);
-      wasRunning.current = r.scan.running;
-      return r.scan;
-    } catch (e) {
-      setErr(errorText(e));
-      return null;
-    }
-  }
-
-  function watch() {
-    if (poll.current !== null) return;
-    poll.current = window.setInterval(async () => {
-      const s = await load();
-      if (!s?.running && poll.current !== null) {
-        window.clearInterval(poll.current);
-        poll.current = null;
-      }
-    }, 1500);
-  }
-
-  useEffect(() => {
-    void load().then((s) => s?.running && watch());
-    return () => {
-      if (poll.current !== null) window.clearInterval(poll.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function start(mode: "missing" | "all") {
-    setErr(null);
-    setFinished(null);
-    try {
-      const s = await metadata.scan(mode);
-      setScan(s);
-      wasRunning.current = true;
-      watch();
-    } catch (e) {
-      setErr(errorText(e));
-    }
-  }
-
-  async function stop() {
-    setScan(await metadata.stop());
-  }
-
-  async function confirmExact() {
-    setErr(null);
-    try {
-      await metadata.confirmExact();
-      await load();
-    } catch (e) {
-      setErr(errorText(e));
-    }
-  }
-
-  const update = (path: string, e: MetadataEntry) =>
-    setEntries((cur) => ({ ...(cur ?? {}), [path]: e }));
-
-  const counts = useMemo(() => {
-    const c: Record<MetadataStatus, number> = {
-      suggested: 0,
-      not_found: 0,
-      confirmed: 0,
-      rejected: 0,
-    };
-    for (const e of Object.values(entries ?? {})) c[e.status] += 1;
-    return c;
-  }, [entries]);
-
-  return {
-    entries,
-    scan,
-    err,
-    counts,
-    finished,
-    dismissFinished: () => setFinished(null),
-    confirmExact,
-    start,
-    stop,
-    update,
-  };
-}
-
-export type Metadata = ReturnType<typeof useMetadata>;
 
 /** Find metadata / Rescan all / Stop, for the Library header. */
 export function MetadataScanButtons({

@@ -2,6 +2,7 @@
 // one or two things people do most.
 import { MoreHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useClickOutside } from "@/lib/useClickOutside";
 import { cn } from "@/lib/utils";
 
 export interface MenuItem {
@@ -29,18 +30,12 @@ export function Menu({
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const shown = items.filter(Boolean) as MenuItem[];
+  useClickOutside(box, () => setOpen(false), open);
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
     document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", esc);
-    };
+    return () => document.removeEventListener("keydown", esc);
   }, [open]);
   if (!shown.length) return null;
   return (

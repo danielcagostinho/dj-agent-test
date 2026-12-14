@@ -11,7 +11,8 @@ import { AlbumPage, ArtistPage } from "@/features/search/Artist";
 import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 import { playlistStore, PREFETCH_FIRST, prefetch, clearSpotifyCache, message, PlaylistName, PlaylistDetail, Connect } from "@/features/search/Playlists";
-import { useTrackSearch, usePreview, SearchPreview, SearchResults } from "@/features/search/SearchResults";
+import { SearchPreview, SearchResults } from "@/features/search/SearchResults";
+import { usePreview, useTrackSearch } from "@/features/search/useTrackSearch";
 
 let lastTab: "playlists" | "search" = "search";
 

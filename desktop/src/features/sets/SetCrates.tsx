@@ -1,10 +1,11 @@
 // The user's crates on the Sets page: the bar that picks which sets the list
 // shows, and the picker on a set's page that files it into crates.
 import { Check, FolderPlus, Pencil, Plus, Star, Trash2, X } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import type { Crate, SavedSet } from "@/features/sets/api";
 import type { GroupBy, SortBy } from "@/features/sets/setGroups";
 import { cn } from "@/lib/utils";
+import { useClickOutside } from "@/lib/useClickOutside";
 
 /** "all", "favourites", or a crate's id. */
 export type CrateView = string;
@@ -257,14 +258,7 @@ export function CratePicker({
   const [adding, setAdding] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const mine = set.crates ?? [];
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
+  useClickOutside(box, () => setOpen(false), open);
   const names = crates.filter((c) => mine.includes(c.id)).map((c) => c.name);
   return (
     <div ref={box} className="relative">

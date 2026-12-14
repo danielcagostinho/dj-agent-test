@@ -16,6 +16,7 @@ import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { api } from "@/lib/api";
 import { useFeatures } from "@/lib/useFeatures";
 import { cn } from "@/lib/utils";
+import { usePolling } from "@/lib/usePolling";
 
 export type ViewId =
   | "spotify"
@@ -131,22 +132,18 @@ export function Sidebar({
   const [update, setUpdate] = useState<{ version: string; url: string } | null>(
     null,
   );
-  useEffect(() => {
-    const check = () =>
-      api
-        .update(__APP_VERSION__)
-        .then((u) =>
-          setUpdate(
-            u.available && u.version && u.url
-              ? { version: u.version, url: u.url }
-              : null,
-          ),
-        )
-        .catch(() => {});
-    void check();
-    const timer = window.setInterval(check, 15 * 60 * 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  usePolling(
+    async () => {
+      const u = await api.update(__APP_VERSION__);
+      setUpdate(
+        u.available && u.version && u.url
+          ? { version: u.version, url: u.url }
+          : null,
+      );
+    },
+    15 * 60 * 1000,
+    { immediate: true },
+  );
 
   // Windows: a newer version downloaded in the background, ready to install.
   const [ready, setReady] = useState<string | null>(null);
