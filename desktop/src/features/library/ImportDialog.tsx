@@ -8,18 +8,22 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { usePlayer } from "@/features/player/PlayerProvider";
 import { QualityBadge } from "@/features/library/Quality";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
-import { type ImportItem, type QualityReport, importApi, qualityApi } from "@/features/library/api";
+import {
+  type ImportItem,
+  type QualityReport,
+  importApi,
+  qualityApi,
+} from "@/features/library/api";
 import { type SpotifyTrack } from "@/features/spotify/api";
 import { wishlistApi } from "@/features/wishlist/api";
 import { type LibraryRow } from "@/lib/api";
-import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
+import { Dialog } from "@/components/ui/dialog";
 
 const asRow = (path: string, file: string, format: string): LibraryRow => ({
   artist: "",
@@ -91,7 +95,6 @@ function Compare({
   onDecide: (importIt: boolean) => void;
   onClose: () => void;
 }) {
-  useEscape(onClose);
   const side = (
     label: string,
     path: string,
@@ -117,39 +120,29 @@ function Compare({
       </div>
     </div>
   );
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="w-full max-w-3xl rounded-xl border border-border bg-background p-6 shadow-2xl"
-      >
-        <h2 className="mb-1 text-lg font-semibold">Already in your library</h2>
-        <p className="mb-4 text-sm text-muted-foreground">
-          {item.artist ? `${item.artist} – ` : ""}
-          {item.title}
-          {item.version ? ` (${item.version})` : ""}: compare them, then choose.
-        </p>
-        <div className="flex gap-3">
-          {side("New", item.path, item.file, item.format, item.size_mb)}
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            {item.in_library.map((d) =>
-              side("In your library", d.path, d.file, d.format, d.size_mb),
-            )}
-          </div>
-        </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => onDecide(false)}>
-            Skip it
-          </Button>
-          <Button onClick={() => onDecide(true)}>Import it too</Button>
+  return (
+    <Dialog onClose={onClose} className="max-w-3xl p-6">
+      <h2 className="mb-1 text-lg font-semibold">Already in your library</h2>
+      <p className="mb-4 text-sm text-muted-foreground">
+        {item.artist ? `${item.artist} – ` : ""}
+        {item.title}
+        {item.version ? ` (${item.version})` : ""}: compare them, then choose.
+      </p>
+      <div className="flex gap-3">
+        {side("New", item.path, item.file, item.format, item.size_mb)}
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          {item.in_library.map((d) =>
+            side("In your library", d.path, d.file, d.format, d.size_mb),
+          )}
         </div>
       </div>
-    </div>,
-    document.body,
+      <div className="mt-5 flex justify-end gap-2">
+        <Button variant="ghost" onClick={() => onDecide(false)}>
+          Skip it
+        </Button>
+        <Button onClick={() => onDecide(true)}>Import it too</Button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -169,7 +162,6 @@ export function ImportDialog({
   /** Importing from the staging folder: offer to remove the originals after. */
   fromStaging?: boolean;
 }) {
-  useEscape(onClose);
   // From staging the point is usually to move it in: after copying, the
   // staging file goes to the Trash (recoverable). Untick to keep both.
   const [removeAfter, setRemoveAfter] = useState(fromStaging);
@@ -312,222 +304,213 @@ export function ImportDialog({
       ),
     ) ?? [];
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+  return (
+    <Dialog
+      onClose={onClose}
+      className="flex h-[min(44rem,100%)] max-w-4xl flex-col p-6"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="flex h-[min(44rem,100%)] w-full max-w-4xl flex-col rounded-xl border border-border bg-background p-6 shadow-2xl"
-      >
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <FolderInput className="h-5 w-5" />{" "}
-              {fromStaging ? "Add to your library" : "Import into your library"}
-            </h2>
-            <p
-              className="truncate text-sm text-muted-foreground"
-              title={source}
-            >
-              From {source}. Files are copied: the originals stay where they
-              are.
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            title="Close"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="h-5 w-5" />
-          </button>
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <FolderInput className="h-5 w-5" />{" "}
+            {fromStaging ? "Add to your library" : "Import into your library"}
+          </h2>
+          <p className="truncate text-sm text-muted-foreground" title={source}>
+            From {source}. Files are copied: the originals stay where they are.
+          </p>
         </div>
+        <button
+          onClick={onClose}
+          title="Close"
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-        {copied !== null ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-            <Check className="h-10 w-10 text-emerald-400" />
-            <p className="text-sm">
-              Copied {copied} file{copied === 1 ? "" : "s"} into{" "}
-              <b>{folder || "your library"}</b>.
-            </p>
-            <Button onClick={onClose}>Done</Button>
-          </div>
-        ) : (
-          <>
-            <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-              <label className="flex items-center gap-2">
-                <span className="text-muted-foreground">Copy into</span>
-                <Select
-                  size="sm"
-                  value={folder}
-                  onChange={(e) => setFolder(e.target.value)}
-                >
-                  {folders.map((f) => (
-                    <option key={f} value={f}>
-                      {f || "Library (top level)"}
-                    </option>
-                  ))}
-                </Select>
+      {copied !== null ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+          <Check className="h-10 w-10 text-emerald-400" />
+          <p className="text-sm">
+            Copied {copied} file{copied === 1 ? "" : "s"} into{" "}
+            <b>{folder || "your library"}</b>.
+          </p>
+          <Button onClick={onClose}>Done</Button>
+        </div>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+            <label className="flex items-center gap-2">
+              <span className="text-muted-foreground">Copy into</span>
+              <Select
+                size="sm"
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+              >
+                {folders.map((f) => (
+                  <option key={f} value={f}>
+                    {f || "Library (top level)"}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            {fromStaging && window.djAgent?.trashStagingFile && (
+              <label
+                className="flex cursor-pointer items-center gap-2"
+                title="After copying, move the staging file to the Trash (it can be put back)"
+              >
+                <input
+                  type="checkbox"
+                  checked={removeAfter}
+                  onChange={(e) => setRemoveAfter(e.target.checked)}
+                  className="h-4 w-4 accent-[hsl(var(--primary))]"
+                />
+                Remove from Staging after adding
               </label>
-              {fromStaging && window.djAgent?.trashStagingFile && (
-                <label
-                  className="flex cursor-pointer items-center gap-2"
-                  title="After copying, move the staging file to the Trash (it can be put back)"
+            )}
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={rename}
+                onChange={(e) => setRename(e.target.checked)}
+                className="h-4 w-4 accent-[hsl(var(--primary))]"
+              />
+              Rename to “Artist - Title (Version)”
+            </label>
+            {already > 0 && (
+              <span className="text-xs text-amber-300">
+                {already} already in your library: compare before ticking
+              </span>
+            )}
+          </div>
+          {!!items?.length && (
+            <div className="mb-2 flex items-center gap-2">
+              <SearchInput
+                value={filter}
+                onChange={setFilter}
+                placeholder="Filter, e.g. an artist"
+                size="sm"
+                className="w-64"
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => shown.forEach((i) => toggle(i.path, true))}
+              >
+                All
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => shown.forEach((i) => toggle(i.path, false))}
+              >
+                None
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!picked.size}
+                onClick={() =>
+                  void lookUp(items.filter((i) => picked.has(i.path)))
+                }
+                title="Find each ticked file on Deezer: its details, and a clean name"
+              >
+                <Search className="h-4 w-4" /> Look up details
+              </Button>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {picked.size} of {items.length} picked
+                {words.length > 0 && ` · showing ${shown.length}`}
+              </span>
+            </div>
+          )}
+          {error && <p className="mb-2 text-sm text-red-300">{error}</p>}
+          {!items && !error && (
+            <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" /> Reading the folder…
+            </p>
+          )}
+          {items?.length === 0 && (
+            <p className="py-10 text-sm text-muted-foreground">
+              No audio files (MP3, FLAC, WAV, AIFF) in that folder.
+            </p>
+          )}
+          <ul className="min-h-0 flex-1 space-y-0.5 overflow-auto rounded-md border border-border/60 p-1">
+            {shown.map((i) => {
+              const dup = i.in_library.length > 0;
+              return (
+                <li
+                  key={i.path}
+                  className={cn(
+                    "flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/40",
+                    !picked.has(i.path) && "opacity-60",
+                  )}
                 >
                   <input
                     type="checkbox"
-                    checked={removeAfter}
-                    onChange={(e) => setRemoveAfter(e.target.checked)}
-                    className="h-4 w-4 accent-[hsl(var(--primary))]"
+                    checked={picked.has(i.path)}
+                    onChange={() => toggle(i.path)}
+                    className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+                    aria-label={`Import ${i.file}`}
                   />
-                  Remove from Staging after adding
-                </label>
-              )}
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={rename}
-                  onChange={(e) => setRename(e.target.checked)}
-                  className="h-4 w-4 accent-[hsl(var(--primary))]"
-                />
-                Rename to “Artist - Title (Version)”
-              </label>
-              {already > 0 && (
-                <span className="text-xs text-amber-300">
-                  {already} already in your library: compare before ticking
-                </span>
-              )}
-            </div>
-            {!!items?.length && (
-              <div className="mb-2 flex items-center gap-2">
-                <SearchInput
-                  value={filter}
-                  onChange={setFilter}
-                  placeholder="Filter, e.g. an artist"
-                  size="sm"
-                  className="w-64"
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => shown.forEach((i) => toggle(i.path, true))}
-                >
-                  All
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => shown.forEach((i) => toggle(i.path, false))}
-                >
-                  None
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!picked.size}
-                  onClick={() =>
-                    void lookUp(items.filter((i) => picked.has(i.path)))
-                  }
-                  title="Find each ticked file on Deezer: its details, and a clean name"
-                >
-                  <Search className="h-4 w-4" /> Look up details
-                </Button>
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {picked.size} of {items.length} picked
-                  {words.length > 0 && ` · showing ${shown.length}`}
-                </span>
-              </div>
-            )}
-            {error && <p className="mb-2 text-sm text-red-300">{error}</p>}
-            {!items && !error && (
-              <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" /> Reading the folder…
-              </p>
-            )}
-            {items?.length === 0 && (
-              <p className="py-10 text-sm text-muted-foreground">
-                No audio files (MP3, FLAC, WAV, AIFF) in that folder.
-              </p>
-            )}
-            <ul className="min-h-0 flex-1 space-y-0.5 overflow-auto rounded-md border border-border/60 p-1">
-              {shown.map((i) => {
-                const dup = i.in_library.length > 0;
-                return (
-                  <li
-                    key={i.path}
-                    className={cn(
-                      "flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/40",
-                      !picked.has(i.path) && "opacity-60",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={picked.has(i.path)}
-                      onChange={() => toggle(i.path)}
-                      className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
-                      aria-label={`Import ${i.file}`}
-                    />
-                    <PlayButton path={i.path} file={i.file} format={i.format} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate" title={i.path}>
-                        {nameFor(i)}
-                      </div>
-                      <div className="truncate text-xs text-muted-foreground">
-                        {rename
-                          ? `was ${i.file}`
-                          : i.folder
-                            ? `in ${i.folder}`
-                            : ""}
-                        {!rename && !i.folder && (
-                          <>
-                            Reads as {i.artist || "?"} – {i.title}
-                            {i.version ? ` (${i.version})` : ""}
-                          </>
-                        )}
-                      </div>
+                  <PlayButton path={i.path} file={i.file} format={i.format} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate" title={i.path}>
+                      {nameFor(i)}
                     </div>
-                    <SpotifyDetails
-                      m={meta[i.path]}
-                      onUse={(use) => setOne(i.path, { use })}
-                      onLookUp={() => void lookUp([i])}
-                    />
-                    <span className="w-12 shrink-0 text-xs uppercase text-muted-foreground">
-                      {i.format}
-                    </span>
-                    <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-                      {i.size_mb ?? "?"} MB
-                    </span>
-                    {dup ? (
-                      <button
-                        onClick={() => setComparing(i)}
-                        className="w-40 shrink-0 rounded-md px-2 py-1 text-right text-xs text-amber-300 hover:bg-accent"
-                      >
-                        Already in library · Compare
-                      </button>
-                    ) : (
-                      <span className="w-40 shrink-0" />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => void copy()}
-                disabled={!picked.size || copying}
-              >
-                {copying && <Loader2 className="h-4 w-4 animate-spin" />}
-                Copy {picked.size || ""} file{picked.size === 1 ? "" : "s"}
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      {rename
+                        ? `was ${i.file}`
+                        : i.folder
+                          ? `in ${i.folder}`
+                          : ""}
+                      {!rename && !i.folder && (
+                        <>
+                          Reads as {i.artist || "?"} – {i.title}
+                          {i.version ? ` (${i.version})` : ""}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <SpotifyDetails
+                    m={meta[i.path]}
+                    onUse={(use) => setOne(i.path, { use })}
+                    onLookUp={() => void lookUp([i])}
+                  />
+                  <span className="w-12 shrink-0 text-xs uppercase text-muted-foreground">
+                    {i.format}
+                  </span>
+                  <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                    {i.size_mb ?? "?"} MB
+                  </span>
+                  {dup ? (
+                    <button
+                      onClick={() => setComparing(i)}
+                      className="w-40 shrink-0 rounded-md px-2 py-1 text-right text-xs text-amber-300 hover:bg-accent"
+                    >
+                      Already in library · Compare
+                    </button>
+                  ) : (
+                    <span className="w-40 shrink-0" />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void copy()}
+              disabled={!picked.size || copying}
+            >
+              {copying && <Loader2 className="h-4 w-4 animate-spin" />}
+              Copy {picked.size || ""} file{picked.size === 1 ? "" : "s"}
+            </Button>
+          </div>
+        </>
+      )}
+      {/* Its own dialog, stacked over this one. */}
       {comparing && (
         <Compare
           item={comparing}
@@ -538,8 +521,7 @@ export function ImportDialog({
           }}
         />
       )}
-    </div>,
-    document.body,
+    </Dialog>
   );
 }
 

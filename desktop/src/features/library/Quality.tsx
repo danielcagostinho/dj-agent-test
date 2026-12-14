@@ -1,9 +1,12 @@
-import { useEscape } from "@/lib/useEscape";
 import { Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { type QualityReport, type Spectrogram, qualityApi } from "@/features/library/api";
+import {
+  type QualityReport,
+  type Spectrogram,
+  qualityApi,
+} from "@/features/library/api";
 import { cn } from "@/lib/utils";
+import { Dialog } from "@/components/ui/dialog";
 
 /** What a report says, in a few words, and how worried to be. */
 function qualityLabel(r: QualityReport): {
@@ -154,7 +157,6 @@ export function QualityDialog({
   onClose: () => void;
   onChecked?: (r: QualityReport) => void;
 }) {
-  useEscape(onClose);
   const [data, setData] = useState<{
     report: QualityReport;
     spectrogram: Spectrogram | null;
@@ -171,56 +173,46 @@ export function QualityDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="w-full max-w-3xl rounded-xl border border-border bg-background p-6 shadow-2xl"
-      >
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold">Quality</h2>
-            <p className="truncate text-sm text-muted-foreground" title={path}>
-              {name}
+  return (
+    <Dialog onClose={onClose} className="max-w-3xl p-6">
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold">Quality</h2>
+          <p className="truncate text-sm text-muted-foreground" title={path}>
+            {name}
+          </p>
+        </div>
+        <button
+          onClick={onClose}
+          title="Close"
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      {error && <p className="text-sm text-red-300">{error}</p>}
+      {!data && !error && (
+        <p className="flex items-center gap-2 py-16 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Analysing the spectrum…
+        </p>
+      )}
+      {data && (
+        <>
+          {data.spectrogram && <SpectrogramCanvas spec={data.spectrogram} />}
+          <div className="mt-4 flex items-start gap-3">
+            <QualityBadge report={data.report} />
+            <p className="text-sm text-muted-foreground">
+              {explain(data.report)}
+              {data.report.note && ` (${data.report.note})`}
             </p>
           </div>
-          <button
-            onClick={onClose}
-            title="Close"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        {error && <p className="text-sm text-red-300">{error}</p>}
-        {!data && !error && (
-          <p className="flex items-center gap-2 py-16 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Analysing the spectrum…
+          <p className="mt-3 text-xs text-muted-foreground/70">
+            Read from the frequency cutoff: lossy encoders cut the highs (128
+            kbps around 16 kHz, 320 around 20 kHz), lossless goes to ~22 kHz. A
+            very dark master can look lower than it is.
           </p>
-        )}
-        {data && (
-          <>
-            {data.spectrogram && <SpectrogramCanvas spec={data.spectrogram} />}
-            <div className="mt-4 flex items-start gap-3">
-              <QualityBadge report={data.report} />
-              <p className="text-sm text-muted-foreground">
-                {explain(data.report)}
-                {data.report.note && ` (${data.report.note})`}
-              </p>
-            </div>
-            <p className="mt-3 text-xs text-muted-foreground/70">
-              Read from the frequency cutoff: lossy encoders cut the highs (128
-              kbps around 16 kHz, 320 around 20 kHz), lossless goes to ~22 kHz.
-              A very dark master can look lower than it is.
-            </p>
-          </>
-        )}
-      </div>
-    </div>,
-    document.body,
+        </>
+      )}
+    </Dialog>
   );
 }

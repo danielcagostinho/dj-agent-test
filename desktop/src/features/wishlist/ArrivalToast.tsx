@@ -37,7 +37,7 @@ export function ArrivalToast({
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       className={cn(
-        "fixed right-6 z-40 w-80 animate-fade-in rounded-lg border border-border bg-card shadow-xl shadow-black/40",
+        "fixed right-6 z-toast w-80 animate-fade-in rounded-lg border border-border bg-card shadow-xl shadow-black/40",
         ["bottom-6", "bottom-28", "bottom-[11rem]"][bars],
       )}
     >

@@ -1,6 +1,5 @@
 import { Check, Download, ExternalLink, Eye, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { ShareBanner } from "@/features/soulseek/Soulseek";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,7 +9,6 @@ import {
   openSoulseek,
   soulseekApi,
 } from "@/features/soulseek/api";
-import { useEscape } from "@/lib/useEscape";
 import {
   ProgressBar,
   progressText,
@@ -19,6 +17,7 @@ import {
 } from "@/features/soulseek/transfers";
 import { cn } from "@/lib/utils";
 import { ago } from "@/lib/time";
+import { Dialog } from "@/components/ui/dialog";
 
 // slskd only hands over a search's files once it has finished, and a search
 // runs 15s or more. Most answers come in the first few seconds, so stop it
@@ -42,7 +41,6 @@ export function SoulseekSearch({
   onWatchChange?: () => void;
   onClose: () => void;
 }) {
-  useEscape(onClose);
   const transfers = useTransferList();
   const [watched, setWatched] = useState(initiallyWatched);
   async function toggleWatch() {
@@ -294,191 +292,179 @@ export function SoulseekSearch({
     );
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+  return (
+    <Dialog
+      onClose={onClose}
+      className="flex h-[min(42rem,100%)] max-w-4xl flex-col overflow-hidden"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="flex h-[min(42rem,100%)] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
-      >
-        <div className="flex items-start justify-between gap-4 p-6 pb-3">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold">Find on Soulseek</h2>
-            <p className="truncate text-sm text-muted-foreground">
-              {want.artist} – {want.title}
-              {want.version ? ` (${want.version})` : ""}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            title="Close"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="h-5 w-5" />
-          </button>
+      <div className="flex items-start justify-between gap-4 p-6 pb-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold">Find on Soulseek</h2>
+          <p className="truncate text-sm text-muted-foreground">
+            {want.artist} – {want.title}
+            {want.version ? ` (${want.version})` : ""}
+          </p>
         </div>
-        <ShareBanner />
-        <div className="min-h-0 flex-1 overflow-auto px-4 pb-2">
-          {error && <p className="px-2 py-6 text-sm text-red-300">{error}</p>}
-          {!results && !error && (
-            <div className="flex items-center gap-3 px-2 py-8 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>
-                Searching… {progress.responses}{" "}
-                {progress.responses === 1 ? "person has" : "people have"}{" "}
-                answered ({progress.files} files)
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => finishNow.current()}
-              >
-                Show results now
-              </Button>
-            </div>
-          )}
-          {results && (
-            <>
-              {cachedAt && (
-                <div className="flex items-center gap-2 px-2 pt-2 text-xs text-muted-foreground">
-                  Results from {ago(cachedAt)}: who's online may have changed.
-                  <button
-                    onClick={() => {
-                      setResults(null);
-                      setAttempt((n) => n + 1);
-                    }}
-                    className="font-medium text-sky-300 hover:text-sky-200"
-                  >
-                    Search again
-                  </button>
-                </div>
-              )}
-              {matches[0] && (
-                <Recommended
-                  r={matches[0]}
-                  state={
-                    queued[`${matches[0].username}|${matches[0].filename}`]
-                  }
-                  onDownload={() => void download(matches[0])}
-                />
-              )}
-              <div className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">
-                {matches.length
-                  ? `This track (${matches.length})`
-                  : more
-                    ? "Nothing yet that's this exact track…"
-                    : "Nobody online has this exact track in a good format right now."}
-                {more && (
-                  <span className="ml-2 inline-flex items-center gap-1 text-sky-300">
-                    <Loader2 className="h-3 w-3 animate-spin" /> Looking for
-                    more…
-                  </span>
-                )}
-              </div>
-              <ul className="space-y-0.5">{matches.map(row)}</ul>
-              {others.length > 0 && (
-                <>
-                  <button
-                    onClick={() => setShowOthers((v) => !v)}
-                    className="mt-3 px-2 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    {showOthers ? "Hide" : "Show"} other results (
-                    {others.length})
-                  </button>
-                  {showOthers && (
-                    <ul className="mt-1 space-y-0.5">{others.map(row)}</ul>
-                  )}
-                </>
-              )}
-            </>
-          )}
-        </div>
-        {started > 0 && (
-          <div className="flex items-center gap-3 border-t border-sky-500/30 bg-sky-500/10 px-6 py-2.5 text-sm">
-            {mine.length > 0 && mine.every((t) => t.state === "arrived") ? (
-              <Check className="h-4 w-4 text-emerald-300" />
-            ) : (
-              <Loader2 className="h-4 w-4 animate-spin text-sky-300" />
-            )}
-            <div className="min-w-0 flex-1">
-              <div>
-                {mine.length > 0 && mine.every((t) => t.state === "arrived")
-                  ? "In Staging: check it in Downloads, then add it to your library."
-                  : `Downloading ${started === 1 ? "1 file" : `${started} files`}. It lands in Staging for you to check before it goes in your library.`}
-              </div>
-              {mine.map((t) => (
-                <div key={t.id} className="mt-1 flex items-center gap-2">
-                  <span
-                    className="w-48 truncate text-xs text-muted-foreground"
-                    title={t.filename}
-                  >
-                    {t.name}
-                  </span>
-                  <ProgressBar t={t} className="flex-1" />
-                  <span className="w-20 shrink-0 text-right text-xs tabular-nums text-sky-300">
-                    {progressText(t)}
-                  </span>
-                </div>
-              ))}
-            </div>
+        <button
+          onClick={onClose}
+          title="Close"
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <ShareBanner />
+      <div className="min-h-0 flex-1 overflow-auto px-4 pb-2">
+        {error && <p className="px-2 py-6 text-sm text-red-300">{error}</p>}
+        {!results && !error && (
+          <div className="flex items-center gap-3 px-2 py-8 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>
+              Searching… {progress.responses}{" "}
+              {progress.responses === 1 ? "person has" : "people have"} answered
+              ({progress.files} files)
+            </span>
             <Button
               size="sm"
-              onClick={() => {
-                onClose();
-                openDownloads();
-              }}
+              variant="outline"
+              onClick={() => finishNow.current()}
             >
-              See in Downloads
+              Show results now
             </Button>
           </div>
         )}
-        <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-3">
-          <p className="text-xs text-muted-foreground">
-            Downloads land in your Staging folder (just the file), to check in
-            Downloads.
-          </p>
-          <div className="flex shrink-0 gap-2">
-            {want.uri && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void toggleWatch()}
-                aria-pressed={watched}
-                className={cn(
-                  watched &&
-                    "border-sky-500/40 text-sky-300 hover:text-sky-200",
-                )}
-                title={
-                  watched
-                    ? "Watching: Soulseek is checked for this song once a day. Click to stop."
-                    : "Check Soulseek for this song once a day, and tell me when it's there"
-                }
-              >
-                <Eye className="h-3.5 w-3.5" /> {watched ? "Watching" : "Watch"}
-              </Button>
+        {results && (
+          <>
+            {cachedAt && (
+              <div className="flex items-center gap-2 px-2 pt-2 text-xs text-muted-foreground">
+                Results from {ago(cachedAt)}: who's online may have changed.
+                <button
+                  onClick={() => {
+                    setResults(null);
+                    setAttempt((n) => n + 1);
+                  }}
+                  className="font-medium text-sky-300 hover:text-sky-200"
+                >
+                  Search again
+                </button>
+              </div>
             )}
+            {matches[0] && (
+              <Recommended
+                r={matches[0]}
+                state={queued[`${matches[0].username}|${matches[0].filename}`]}
+                onDownload={() => void download(matches[0])}
+              />
+            )}
+            <div className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">
+              {matches.length
+                ? `This track (${matches.length})`
+                : more
+                  ? "Nothing yet that's this exact track…"
+                  : "Nobody online has this exact track in a good format right now."}
+              {more && (
+                <span className="ml-2 inline-flex items-center gap-1 text-sky-300">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Looking for more…
+                </span>
+              )}
+            </div>
+            <ul className="space-y-0.5">{matches.map(row)}</ul>
+            {others.length > 0 && (
+              <>
+                <button
+                  onClick={() => setShowOthers((v) => !v)}
+                  className="mt-3 px-2 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  {showOthers ? "Hide" : "Show"} other results ({others.length})
+                </button>
+                {showOthers && (
+                  <ul className="mt-1 space-y-0.5">{others.map(row)}</ul>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </div>
+      {started > 0 && (
+        <div className="flex items-center gap-3 border-t border-sky-500/30 bg-sky-500/10 px-6 py-2.5 text-sm">
+          {mine.length > 0 && mine.every((t) => t.state === "arrived") ? (
+            <Check className="h-4 w-4 text-emerald-300" />
+          ) : (
+            <Loader2 className="h-4 w-4 animate-spin text-sky-300" />
+          )}
+          <div className="min-w-0 flex-1">
+            <div>
+              {mine.length > 0 && mine.every((t) => t.state === "arrived")
+                ? "In Staging: check it in Downloads, then add it to your library."
+                : `Downloading ${started === 1 ? "1 file" : `${started} files`}. It lands in Staging for you to check before it goes in your library.`}
+            </div>
+            {mine.map((t) => (
+              <div key={t.id} className="mt-1 flex items-center gap-2">
+                <span
+                  className="w-48 truncate text-xs text-muted-foreground"
+                  title={t.filename}
+                >
+                  {t.name}
+                </span>
+                <ProgressBar t={t} className="flex-1" />
+                <span className="w-20 shrink-0 text-right text-xs tabular-nums text-sky-300">
+                  {progressText(t)}
+                </span>
+              </div>
+            ))}
+          </div>
+          <Button
+            size="sm"
+            onClick={() => {
+              onClose();
+              openDownloads();
+            }}
+          >
+            See in Downloads
+          </Button>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-3">
+        <p className="text-xs text-muted-foreground">
+          Downloads land in your Staging folder (just the file), to check in
+          Downloads.
+        </p>
+        <div className="flex shrink-0 gap-2">
+          {want.uri && (
             <Button
               size="sm"
-              variant="ghost"
-              disabled={opening}
-              onClick={() => void openInSoulseek()}
-              title="Search for this song in Soulseek itself: browse users, folders and every result"
-            >
-              {opening ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <ExternalLink className="h-3.5 w-3.5" />
+              variant="outline"
+              onClick={() => void toggleWatch()}
+              aria-pressed={watched}
+              className={cn(
+                watched && "border-sky-500/40 text-sky-300 hover:text-sky-200",
               )}
-              Open in Soulseek
+              title={
+                watched
+                  ? "Watching: Soulseek is checked for this song once a day. Click to stop."
+                  : "Check Soulseek for this song once a day, and tell me when it's there"
+              }
+            >
+              <Eye className="h-3.5 w-3.5" /> {watched ? "Watching" : "Watch"}
             </Button>
-          </div>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={opening}
+            onClick={() => void openInSoulseek()}
+            title="Search for this song in Soulseek itself: browse users, folders and every result"
+          >
+            {opening ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ExternalLink className="h-3.5 w-3.5" />
+            )}
+            Open in Soulseek
+          </Button>
         </div>
       </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }
 

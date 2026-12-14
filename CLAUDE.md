@@ -36,7 +36,10 @@ See README.md for the layout and commands.
   features share (`ui/` primitives, icons); `lib/` is shared helpers. Calls to
   the sidecar: each feature's in `features/<name>/api.ts`, the core ones (settings,
   library and staging lists) in `lib/api.ts`, the token and request helpers in
-  `lib/http.ts`. New code goes in its feature's folder. A feature's hooks go in their own
+  `lib/http.ts`. New code goes in its feature's folder. Dialogs use `components/ui/dialog.tsx`
+  (backdrop, Esc, portal). Anything that floats uses the named layers in
+  `tailwind.config.js` (`z-player`, `z-drag`, `z-overlay`, `z-popover`,
+  `z-dialog`, `z-toast`), never raw z numbers. A feature's hooks go in their own
   `use*.ts` file beside it. Timers that repeat a check use `lib/usePolling.ts`;
   remembered UI choices use `lib/useStoredState.ts`.
 - **Local history** (`dj_agent/history.py`): append-only `history.jsonl` of track

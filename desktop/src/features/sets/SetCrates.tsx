@@ -134,7 +134,10 @@ export function CrateBar({
           <button
             onClick={() => setAdding(true)}
             title="Make a crate: your own collection of sets (Peak time, Warm-up…)"
-            className={cn(chip, "border-dashed border-border text-muted-foreground hover:text-foreground")}
+            className={cn(
+              chip,
+              "border-dashed border-border text-muted-foreground hover:text-foreground",
+            )}
           >
             <Plus className="h-3 w-3" /> Crate
           </button>
@@ -264,7 +267,9 @@ export function CratePicker({
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        title={names.length ? `In: ${names.join(", ")}` : "Put this set in a crate"}
+        title={
+          names.length ? `In: ${names.join(", ")}` : "Put this set in a crate"
+        }
         className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         <FolderPlus className="h-4 w-4" />
@@ -275,10 +280,11 @@ export function CratePicker({
             : `${names.length} crates`}
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-40 mt-1 w-56 rounded-lg border border-border bg-card p-1 shadow-xl shadow-black/40">
+        <div className="absolute right-0 top-full z-popover mt-1 w-56 rounded-lg border border-border bg-card p-1 shadow-xl shadow-black/40">
           {crates.length === 0 && !adding && (
             <p className="px-2 py-1.5 text-xs text-muted-foreground">
-              No crates yet. Make one for a kind of set: Peak time, Warm-up, To learn…
+              No crates yet. Make one for a kind of set: Peak time, Warm-up, To
+              learn…
             </p>
           )}
           {crates.map((c) => {
@@ -294,7 +300,9 @@ export function CratePicker({
                 <span
                   className={cn(
                     "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-                    on ? "border-primary bg-primary text-primary-foreground" : "border-border",
+                    on
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border",
                   )}
                 >
                   {on && <Check className="h-3 w-3" />}
@@ -311,7 +319,8 @@ export function CratePicker({
                   onDone={(name) => {
                     setAdding(false);
                     void onCreate(name).then(
-                      (c) => c && onSet([...mine.filter((x) => x !== c.id), c.id]),
+                      (c) =>
+                        c && onSet([...mine.filter((x) => x !== c.id), c.id]),
                     );
                   }}
                   onCancel={() => setAdding(false)}

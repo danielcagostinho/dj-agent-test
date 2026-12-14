@@ -618,12 +618,13 @@ export function SetPlayerProvider({
               : undefined,
             // Wholly scrolled away: hidden, but still playing.
             visibility:
-              clip[0] + clip[2] >= rect.height || clip[1] + clip[3] >= rect.width
+              clip[0] + clip[2] >= rect.height ||
+              clip[1] + clip[3] >= rect.width
                 ? "hidden"
                 : undefined,
           }}
           className={cn(
-            "fixed z-30 overflow-hidden bg-black",
+            "fixed z-player overflow-hidden bg-black",
             // (relative children: the click-to-open cover in the bar)
             docked ? "rounded-lg border border-border" : "rounded",
           )}
@@ -689,11 +690,7 @@ export function SetPlayerSlot({ set }: { set: SavedSet }) {
     <div className="relative">
       <div
         ref={ref}
-        className={cn(
-          "w-full rounded-lg",
-          size,
-          !mine && "invisible",
-        )}
+        className={cn("w-full rounded-lg", size, !mine && "invisible")}
       />
       {!mine && (
         <button

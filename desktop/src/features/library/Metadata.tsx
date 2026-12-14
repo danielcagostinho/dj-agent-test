@@ -1,15 +1,23 @@
 import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
-import { useEscape } from "@/lib/useEscape";
-import { createPortal } from "react-dom";
 import { Check, ChevronDown, Loader2, Search, Square, X } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { type MetadataEdits, type MetadataEntry, type MetadataStatus, metadata } from "@/features/library/api";
-import { type SpotifyTrack, openInSpotify, spotify } from "@/features/spotify/api";
+import {
+  type MetadataEdits,
+  type MetadataEntry,
+  type MetadataStatus,
+  metadata,
+} from "@/features/library/api";
+import {
+  type SpotifyTrack,
+  openInSpotify,
+  spotify,
+} from "@/features/spotify/api";
 import { cn } from "@/lib/utils";
 import { errorText, type Metadata } from "@/features/library/useMetadata";
+import { Dialog } from "@/components/ui/dialog";
 
 type Track = Omit<SpotifyTrack, "owned">;
 
@@ -19,7 +27,6 @@ const TABS: { id: MetadataStatus; label: string }[] = [
   { id: "confirmed", label: "Confirmed" },
   { id: "rejected", label: "Rejected" },
 ];
-
 
 function fileLabel(e: MetadataEntry) {
   return (
@@ -267,7 +274,6 @@ function Row({
 
 const PAGE = 50;
 
-
 /** Find metadata / Rescan all / Stop, for the Library header. */
 export function MetadataScanButtons({
   md,
@@ -454,7 +460,6 @@ export function MetadataDialog({
   md: Metadata;
   onClose: () => void;
 }) {
-  useEscape(onClose);
   const fromSpotify = (k: keyof MetadataEdits): string =>
     (k === "genre"
       ? currentGenres(entry).join(", ")
@@ -494,89 +499,76 @@ export function MetadataDialog({
   }
 
   // Rendered at the top of the page so it sits above the set player.
-  return createPortal(
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="max-h-full w-full max-w-3xl overflow-auto rounded-xl border border-border bg-background p-6 shadow-2xl"
-      >
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="truncate text-lg font-semibold">
-              {entry.title}
-              {entry.version && (
-                <span className="text-muted-foreground">
-                  {" "}
-                  ({entry.version})
-                </span>
-              )}
-            </h2>
-            <p className="truncate text-sm text-muted-foreground" title={path}>
-              {entry.artist || "Unknown artist"} · {path}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground"
-            title="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Spotify match
-        </h3>
-        <ul>
-          <Row path={path} entry={entry} onChange={md.update} />
-        </ul>
-
-        <form onSubmit={save} className="mt-6">
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Details
-          </h3>
-          <div className="grid grid-cols-2 gap-3">
-            {FIELDS.map((f) => (
-              <label key={f.key} className="block text-sm">
-                <span className="mb-1 block text-xs text-muted-foreground">
-                  {f.label}
-                </span>
-                <Input
-                  value={values[f.key] ?? ""}
-                  placeholder={f.placeholder}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, [f.key]: e.target.value }))
-                  }
-                />
-              </label>
-            ))}
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            Saved in the app only; your files aren’t changed. Genre comes from
-            MusicBrainz.
+  return (
+    <Dialog onClose={onClose} className="max-w-3xl overflow-auto p-6">
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="truncate text-lg font-semibold">
+            {entry.title}
+            {entry.version && (
+              <span className="text-muted-foreground"> ({entry.version})</span>
+            )}
+          </h2>
+          <p className="truncate text-sm text-muted-foreground" title={path}>
+            {entry.artist || "Unknown artist"} · {path}
           </p>
-          {err && <p className="mt-2 text-sm text-red-300">{err}</p>}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Check className="h-4 w-4" />
-              )}
-              Save details
-            </Button>
-          </div>
-        </form>
+        </div>
+        <button
+          onClick={onClose}
+          className="text-muted-foreground hover:text-foreground"
+          title="Close"
+        >
+          <X className="h-5 w-5" />
+        </button>
       </div>
-    </div>,
-    document.body,
+
+      <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        Spotify match
+      </h3>
+      <ul>
+        <Row path={path} entry={entry} onChange={md.update} />
+      </ul>
+
+      <form onSubmit={save} className="mt-6">
+        <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          Details
+        </h3>
+        <div className="grid grid-cols-2 gap-3">
+          {FIELDS.map((f) => (
+            <label key={f.key} className="block text-sm">
+              <span className="mb-1 block text-xs text-muted-foreground">
+                {f.label}
+              </span>
+              <Input
+                value={values[f.key] ?? ""}
+                placeholder={f.placeholder}
+                onChange={(e) =>
+                  setValues((v) => ({ ...v, [f.key]: e.target.value }))
+                }
+              />
+            </label>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Saved in the app only; your files aren’t changed. Genre comes from
+          MusicBrainz.
+        </p>
+        {err && <p className="mt-2 text-sm text-red-300">{err}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Check className="h-4 w-4" />
+            )}
+            Save details
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

@@ -1,5 +1,3 @@
-import { useEscape } from "@/lib/useEscape";
-import { createPortal } from "react-dom";
 import {
   ArrowLeftRight,
   Check,
@@ -13,10 +11,21 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { setsApi } from "@/features/sets/api";
-import { SpotifyApiError, type SpotifyPlaylist, openInSpotify, spotify, spotifyLimitText } from "@/features/spotify/api";
+import {
+  SpotifyApiError,
+  type SpotifyPlaylist,
+  openInSpotify,
+  spotify,
+  spotifyLimitText,
+} from "@/features/spotify/api";
 import { open1001, readClipboard } from "@/features/tracklists/api";
-import { type TracklistLine, type TracklistMatch, wishlistApi } from "@/features/wishlist/api";
+import {
+  type TracklistLine,
+  type TracklistMatch,
+  wishlistApi,
+} from "@/features/wishlist/api";
 import { cn } from "@/lib/utils";
+import { Dialog } from "@/components/ui/dialog";
 
 type Row = {
   line: TracklistLine;
@@ -49,7 +58,6 @@ export function TracklistImport({
    *  them to the wishlist: everything found is ticked, IDs are left out. */
   playlist?: { name: string; description: string };
 }) {
-  useEscape(onClose);
   const forPlaylist = !!playlist;
   // A Spotify playlist needs Spotify's tracks; the wishlist uses Deezer.
   const service = forPlaylist ? "spotify" : "deezer";
@@ -289,217 +297,209 @@ export function TracklistImport({
   }
 
   // Rendered at the top of the page so it sits above the set player.
-  return createPortal(
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+  return (
+    <Dialog
+      onClose={onClose}
+      label="Add a tracklist to your wishlist"
+      className="flex h-[min(44rem,100%)] max-w-3xl flex-col p-6"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Add a tracklist to your wishlist"
-        className="flex h-[min(44rem,100%)] w-full max-w-3xl flex-col rounded-xl border border-border bg-background p-6 shadow-2xl"
-      >
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold">
-              {forPlaylist ? "Make a Spotify playlist" : "Add from a tracklist"}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {forPlaylist
-                ? `Each track is looked up on Spotify; untick any you don’t want. The playlist “${playlist!.name}” is made in your Spotify, in set order.`
-                : "Paste a set’s tracklist, one track per line. Each one is looked up on Deezer; pick the ones you want."}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground"
-            title="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold">
+            {forPlaylist ? "Make a Spotify playlist" : "Add from a tracklist"}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {forPlaylist
+              ? `Each track is looked up on Spotify; untick any you don’t want. The playlist “${playlist!.name}” is made in your Spotify, in set order.`
+              : "Paste a set’s tracklist, one track per line. Each one is looked up on Deezer; pick the ones you want."}
+          </p>
         </div>
+        <button
+          onClick={onClose}
+          className="text-muted-foreground hover:text-foreground"
+          title="Close"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-        {made ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-            <Check className="h-10 w-10 text-emerald-400" />
-            <p className="text-sm">
-              Made <b>{made.name}</b> in your Spotify with {made.total} tracks.
-            </p>
-            <div className="flex gap-2">
+      {made ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+          <Check className="h-10 w-10 text-emerald-400" />
+          <p className="text-sm">
+            Made <b>{made.name}</b> in your Spotify with {made.total} tracks.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              onClick={() =>
+                openInSpotify(`spotify:playlist:${made.id}`, made.url)
+              }
+            >
+              Open in Spotify
+            </Button>
+            <Button variant="ghost" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </div>
+      ) : rows === null ? (
+        <>
+          {/* Fixed-size panel: the paste form scrolls inside it (e.g. when
+                the how-to is opened), the buttons stay put. */}
+          <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-auto px-1">
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Name (optional; taken from a 1001Tracklists paste)"
+              className="mb-2"
+            />
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="Link to the tracklist (optional), e.g. its 1001Tracklists page"
+              className="mb-2"
+            />
+            <details className="mb-3 rounded-md border border-border/60 bg-card/40 px-3 py-2 text-sm">
+              <summary className="cursor-pointer select-none text-muted-foreground hover:text-foreground">
+                How to get a tracklist from 1001Tracklists
+              </summary>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => open1001({ target: { kind: "wishlist" } })}
+                    className="text-sky-300 hover:underline"
+                  >
+                    Open 1001Tracklists
+                  </button>{" "}
+                  (it opens in its own window) and sign in. Copying a tracklist
+                  needs a free account; you stay signed in.
+                </li>
+                <li>Open the set’s tracklist page.</li>
+                <li>
+                  In the <b className="text-foreground">Tracklist Actions</b>{" "}
+                  box on the left, click the{" "}
+                  <b className="text-foreground">export tracklist</b> icon (the
+                  last one, a floppy disk).
+                </li>
+                <li>
+                  In{" "}
+                  <b className="text-foreground">
+                    Copy &amp; paste the tracklist text
+                  </b>
+                  , click <b className="text-foreground">Copy &amp; Close</b>.
+                </li>
+                <li>
+                  Come back here and click{" "}
+                  <b className="text-foreground">Paste from clipboard</b>. No
+                  need to tidy it up.
+                </li>
+              </ol>
+              <p className="mt-2 text-xs text-muted-foreground">
+                The set’s name and link fill in by themselves. The link lets you
+                keep the IDs and check back later when they’re identified. Lists
+                from anywhere else work too: one “Artist - Title” per line.
+              </p>
+            </details>
+            <textarea
+              autoFocus
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={
+                "01. Artist - Title\n02. Artist - Title (Extended Mix)\n[12:34] Artist - Title [LABEL]\nID - ID"
+              }
+              className="min-h-[16rem] w-full flex-1 shrink-0 resize-none rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <div className="mt-2 flex justify-end">
               <Button
-                onClick={() =>
-                  openInSpotify(`spotify:playlist:${made.id}`, made.url)
-                }
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={async () => {
+                  const clip = await readClipboard();
+                  if (clip?.trim()) setText(clip);
+                }}
               >
-                Open in Spotify
-              </Button>
-              <Button variant="ghost" onClick={onClose}>
-                Close
+                <ClipboardPaste className="h-4 w-4" /> Paste from clipboard
               </Button>
             </div>
+            {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
           </div>
-        ) : rows === null ? (
-          <>
-            {/* Fixed-size panel: the paste form scrolls inside it (e.g. when
-                the how-to is opened), the buttons stay put. */}
-            <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-auto px-1">
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Name (optional; taken from a 1001Tracklists paste)"
-                className="mb-2"
-              />
+          <div className="mt-4 flex shrink-0 justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={() => void find()} disabled={!text.trim()}>
+              <ListPlus className="h-4 w-4" /> Find tracks
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              {pending
+                ? `Looking up ${looked - pending} of ${looked}…`
+                : `${rows.length} tracks · ${count} picked`}
+            </span>
+            {note && <span className="text-amber-300">{note}</span>}
+          </div>
+          {hasIds && !link && (
+            <div className="mb-2 rounded-md border border-border bg-card/60 p-2 text-xs text-muted-foreground">
+              To keep the unidentified tracks (IDs) and check back when they’re
+              named, add the tracklist’s link:
               <Input
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="Link to the tracklist (optional), e.g. its 1001Tracklists page"
-                className="mb-2"
+                placeholder="https://www.1001tracklists.com/tracklist/…"
+                className="mt-1.5 h-8 text-xs"
               />
-              <details className="mb-3 rounded-md border border-border/60 bg-card/40 px-3 py-2 text-sm">
-                <summary className="cursor-pointer select-none text-muted-foreground hover:text-foreground">
-                  How to get a tracklist from 1001Tracklists
-                </summary>
-                <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => open1001({ target: { kind: "wishlist" } })}
-                      className="text-sky-300 hover:underline"
-                    >
-                      Open 1001Tracklists
-                    </button>{" "}
-                    (it opens in its own window) and sign in. Copying a
-                    tracklist needs a free account; you stay signed in.
-                  </li>
-                  <li>Open the set’s tracklist page.</li>
-                  <li>
-                    In the <b className="text-foreground">Tracklist Actions</b>{" "}
-                    box on the left, click the{" "}
-                    <b className="text-foreground">export tracklist</b> icon
-                    (the last one, a floppy disk).
-                  </li>
-                  <li>
-                    In{" "}
-                    <b className="text-foreground">
-                      Copy &amp; paste the tracklist text
-                    </b>
-                    , click <b className="text-foreground">Copy &amp; Close</b>.
-                  </li>
-                  <li>
-                    Come back here and click{" "}
-                    <b className="text-foreground">Paste from clipboard</b>. No
-                    need to tidy it up.
-                  </li>
-                </ol>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  The set’s name and link fill in by themselves. The link lets
-                  you keep the IDs and check back later when they’re identified.
-                  Lists from anywhere else work too: one “Artist - Title” per
-                  line.
-                </p>
-              </details>
-              <textarea
-                autoFocus
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder={
-                  "01. Artist - Title\n02. Artist - Title (Extended Mix)\n[12:34] Artist - Title [LABEL]\nID - ID"
-                }
-                className="min-h-[16rem] w-full flex-1 shrink-0 resize-none rounded-md border border-input bg-background p-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            </div>
+          )}
+          <ul className="min-h-0 flex-1 space-y-1 overflow-auto pr-1">
+            {rows.map((r, i) => (
+              <TracklistRow
+                key={i}
+                row={r}
+                canKeepIds={!!link && !forPlaylist}
+                forPlaylist={forPlaylist}
+                onToggle={() => update(i, { picked: !r.picked })}
+                onFix={(fix) => void relook(i, fix)}
               />
-              <div className="mt-2 flex justify-end">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={async () => {
-                    const clip = await readClipboard();
-                    if (clip?.trim()) setText(clip);
-                  }}
-                >
-                  <ClipboardPaste className="h-4 w-4" /> Paste from clipboard
-                </Button>
-              </div>
-              {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
-            </div>
-            <div className="mt-4 flex shrink-0 justify-end gap-2">
-              <Button variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button onClick={() => void find()} disabled={!text.trim()}>
-                <ListPlus className="h-4 w-4" /> Find tracks
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                {pending
-                  ? `Looking up ${looked - pending} of ${looked}…`
-                  : `${rows.length} tracks · ${count} picked`}
-              </span>
-              {note && <span className="text-amber-300">{note}</span>}
-            </div>
-            {hasIds && !link && (
-              <div className="mb-2 rounded-md border border-border bg-card/60 p-2 text-xs text-muted-foreground">
-                To keep the unidentified tracks (IDs) and check back when
-                they’re named, add the tracklist’s link:
-                <Input
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://www.1001tracklists.com/tracklist/…"
-                  className="mt-1.5 h-8 text-xs"
-                />
-              </div>
-            )}
-            <ul className="min-h-0 flex-1 space-y-1 overflow-auto pr-1">
-              {rows.map((r, i) => (
-                <TracklistRow
-                  key={i}
-                  row={r}
-                  canKeepIds={!!link && !forPlaylist}
-                  forPlaylist={forPlaylist}
-                  onToggle={() => update(i, { picked: !r.picked })}
-                  onFix={(fix) => void relook(i, fix)}
-                />
-              ))}
-            </ul>
-            {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
-            <div className="mt-4 flex items-center justify-between gap-2">
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  stopped.current = true;
-                  setRows(null);
-                  setNote(null);
-                }}
-              >
-                Back
-              </Button>
-              <Button
-                onClick={() => void add()}
-                // Only once every line has been looked up.
-                disabled={!count || adding || pending > 0}
-              >
-                {adding || pending > 0 ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Check className="h-4 w-4" />
-                )}
-                {pending > 0
-                  ? `Looking up ${looked - pending} of ${looked}…`
-                  : forPlaylist
-                    ? `Create playlist with ${count || ""} tracks`
-                    : `Add ${count || ""} to wishlist`}
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>,
-    document.body,
+            ))}
+          </ul>
+          {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
+          <div className="mt-4 flex items-center justify-between gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                stopped.current = true;
+                setRows(null);
+                setNote(null);
+              }}
+            >
+              Back
+            </Button>
+            <Button
+              onClick={() => void add()}
+              // Only once every line has been looked up.
+              disabled={!count || adding || pending > 0}
+            >
+              {adding || pending > 0 ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Check className="h-4 w-4" />
+              )}
+              {pending > 0
+                ? `Looking up ${looked - pending} of ${looked}…`
+                : forPlaylist
+                  ? `Create playlist with ${count || ""} tracks`
+                  : `Add ${count || ""} to wishlist`}
+            </Button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 

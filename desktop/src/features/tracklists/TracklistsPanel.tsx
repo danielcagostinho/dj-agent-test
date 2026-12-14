@@ -10,7 +10,10 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { TracklistsState, TracklistsTarget } from "@/features/tracklists/api";
+import type {
+  TracklistsState,
+  TracklistsTarget,
+} from "@/features/tracklists/api";
 import { cn } from "@/lib/utils";
 
 /** 1001Tracklists inside the app: a toolbar, and a space the page (a view the
@@ -92,7 +95,7 @@ export function TracklistsPanel({
     "rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent";
 
   return (
-    <div className="absolute inset-0 z-20 flex flex-col bg-background pt-7">
+    <div className="absolute inset-0 z-overlay flex flex-col bg-background pt-7">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-3">
         <button
           onClick={() => nav("back")}

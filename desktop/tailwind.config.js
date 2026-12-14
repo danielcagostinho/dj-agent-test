@@ -5,6 +5,16 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // Layers, bottom to top. Use these names, never raw numbers, for anything
+      // that floats: the order is decided here, not by which opened last.
+      zIndex: {
+        player: "30", // the YouTube/SoundCloud player floating over its slot
+        drag: "35", // the frameless window's drag strip along the top
+        overlay: "40", // panels over the page: 1001Tracklists, Downloads
+        popover: "50", // menus, dropdowns, the search preview
+        dialog: "60", // dialogs (a dialog opened from one stacks by DOM order)
+        toast: "70", // notifications
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

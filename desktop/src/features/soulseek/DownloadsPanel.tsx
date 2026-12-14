@@ -67,15 +67,20 @@ export function DownloadsDrawer({
       return () => cancelAnimationFrame(raf);
     }
     setShown(false);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const t = window.setTimeout(() => setMounted(false), reduced ? 0 : SLIDE_MS);
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const t = window.setTimeout(
+      () => setMounted(false),
+      reduced ? 0 : SLIDE_MS,
+    );
     return () => window.clearTimeout(t);
   }, [open]);
   if (!mounted) return null;
   return (
     <div
       className={cn(
-        "absolute inset-y-0 right-0 z-40 flex w-[26rem] max-w-full transition-transform ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+        "absolute inset-y-0 right-0 z-overlay flex w-[26rem] max-w-full transition-transform ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         shown ? "translate-x-0" : "translate-x-full",
       )}
       style={{ transitionDuration: `${SLIDE_MS}ms` }}

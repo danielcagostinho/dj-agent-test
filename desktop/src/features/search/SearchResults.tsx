@@ -2,12 +2,15 @@
 // the full results list.
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type ArtistRef, type SpotifyArtist, type SpotifyTrack } from "@/features/spotify/api";
+import {
+  type ArtistRef,
+  type SpotifyArtist,
+  type SpotifyTrack,
+} from "@/features/spotify/api";
 import { TrackRow, WishButton } from "@/features/search/SpotifyParts";
 import { prefetchArtist } from "@/features/search/Artist";
 import { useWishlist } from "@/features/wishlist/useWishlist";
 import type { useTrackSearch } from "@/features/search/useTrackSearch";
-
 
 // ---- as-you-type preview ---------------------------------------------------------
 
@@ -21,7 +24,6 @@ function hoverArtist(id: string) {
 function cancelHover() {
   window.clearTimeout(hoverTimer);
 }
-
 
 export function SearchPreview({
   preview,
@@ -41,7 +43,7 @@ export function SearchPreview({
     <div
       // Keep focus in the search box while clicking inside the preview.
       onMouseDown={(e) => e.preventDefault()}
-      className="absolute left-0 right-0 top-full z-30 mt-2 max-h-[70vh] overflow-auto rounded-lg border border-border bg-card p-2 shadow-2xl"
+      className="absolute left-0 right-0 top-full z-popover mt-2 max-h-[70vh] overflow-auto rounded-lg border border-border bg-card p-2 shadow-2xl"
     >
       {!preview && loading && (
         <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">

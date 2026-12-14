@@ -395,7 +395,7 @@ export function SoulseekFoundToast({
       role="status"
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      className="fixed bottom-6 left-1/2 z-40 w-80 -translate-x-1/2 animate-fade-in rounded-lg border border-sky-500/30 bg-card shadow-xl shadow-black/40"
+      className="fixed bottom-6 left-1/2 z-toast w-80 -translate-x-1/2 animate-fade-in rounded-lg border border-sky-500/30 bg-card shadow-xl shadow-black/40"
     >
       <div className="flex items-start gap-3 p-3">
         <button onClick={onOpen} className="min-w-0 flex-1 text-left">

@@ -180,7 +180,7 @@ export default function App() {
   if (pending.length > 0) {
     return (
       <>
-        <div className="fixed inset-x-0 top-0 z-30 h-7 [-webkit-app-region:drag]" />
+        <div className="fixed inset-x-0 top-0 z-drag h-7 [-webkit-app-region:drag]" />
         <OnboardingView steps={pending} onFinish={() => setPending([])} />
       </>
     );
@@ -189,85 +189,88 @@ export default function App() {
   return (
     <PlayerProvider>
       <TransfersContext.Provider value={transfers}>
-      <SetPlayerProvider onExpand={() => pushView("sets")}>
-        <div className="relative flex h-full w-full motion-safe:animate-appear">
-          {/* The window is frameless (titleBarStyle: hiddenInset), so it can only be
+        <SetPlayerProvider onExpand={() => pushView("sets")}>
+          <div className="relative flex h-full w-full motion-safe:animate-appear">
+            {/* The window is frameless (titleBarStyle: hiddenInset), so it can only be
             moved by an -webkit-app-region: drag zone. This slim top strip is that
             handle; it sits above every view's header (titles start at pt-7) and
             below any overlay, so it never blocks a control. */}
-          <div className="fixed inset-x-0 top-0 z-30 h-7 [-webkit-app-region:drag]" />
-          <Sidebar
-            active={view}
-            onSelect={pushView}
-            onBack={goBack}
-            onForward={goForward}
-            canBack={hiRef.current > 0}
-            canForward={hiRef.current < histRef.current.length - 1}
-            badges={{ wishlist: arrivals.waiting.length }}
-            downloads={{ active: transfers.active, waiting: transfers.waiting }}
-            downloadsOpen={downloadsOpen}
-            onOpenDownloads={() => setDownloadsOpen((o) => !o)}
-          />
-          <main className="relative min-w-0 flex-1">
-            {tracklistsOpen && (
-              <TracklistsPanel
-                target={tracklistsTarget}
-                onImport={(text, url) => void importTracklist(text, url)}
-                onClose={() => setTracklistsOpen(false)}
-              />
-            )}
-            {view === "settings" && (
-              <SettingsView onDone={() => pushView("library")} />
-            )}
-            {view === "library" && (
-              <LibraryView
-                query={libraryQuery}
-                onQueryChange={setLibraryQuery}
-                onOpenSettings={() => pushView("settings")}
-              />
-            )}
-            {view === "staging" && (
-              <StagingView onOpenSettings={() => pushView("settings")} />
-            )}
-            {view === "spotify" && <SpotifyView />}
-            {view === "sets" && <SetsView />}
-            {view === "soulseek" && (
-              <SoulseekView
-                searchId={soulseekSearch}
-                onOpenSettings={() => pushView("settings")}
-              />
-            )}
-            {view === "wishlist" && (
-              <WishlistView
-                onReviewed={() => void arrivals.check()}
-                pendingImport={wishlistImport}
-                onImportOpened={() => setWishlistImport(null)}
-              />
-            )}
-          </main>
-          <DownloadsDrawer
-            open={downloadsOpen}
-            transfers={transfers}
-            onClose={() => setDownloadsOpen(false)}
-          />
-          <ArrivalToast
-            items={arrivals.fresh}
-            onReview={() => {
-              arrivals.dismiss();
-              pushView("wishlist");
-            }}
-            onDismiss={arrivals.dismiss}
-          />
-          <SoulseekFoundToast
-            items={finds.fresh}
-            onOpen={() => {
-              finds.dismiss();
-              pushView("wishlist");
-            }}
-            onDismiss={finds.dismiss}
-          />
-        </div>
-      </SetPlayerProvider>
+            <div className="fixed inset-x-0 top-0 z-drag h-7 [-webkit-app-region:drag]" />
+            <Sidebar
+              active={view}
+              onSelect={pushView}
+              onBack={goBack}
+              onForward={goForward}
+              canBack={hiRef.current > 0}
+              canForward={hiRef.current < histRef.current.length - 1}
+              badges={{ wishlist: arrivals.waiting.length }}
+              downloads={{
+                active: transfers.active,
+                waiting: transfers.waiting,
+              }}
+              downloadsOpen={downloadsOpen}
+              onOpenDownloads={() => setDownloadsOpen((o) => !o)}
+            />
+            <main className="relative min-w-0 flex-1">
+              {tracklistsOpen && (
+                <TracklistsPanel
+                  target={tracklistsTarget}
+                  onImport={(text, url) => void importTracklist(text, url)}
+                  onClose={() => setTracklistsOpen(false)}
+                />
+              )}
+              {view === "settings" && (
+                <SettingsView onDone={() => pushView("library")} />
+              )}
+              {view === "library" && (
+                <LibraryView
+                  query={libraryQuery}
+                  onQueryChange={setLibraryQuery}
+                  onOpenSettings={() => pushView("settings")}
+                />
+              )}
+              {view === "staging" && (
+                <StagingView onOpenSettings={() => pushView("settings")} />
+              )}
+              {view === "spotify" && <SpotifyView />}
+              {view === "sets" && <SetsView />}
+              {view === "soulseek" && (
+                <SoulseekView
+                  searchId={soulseekSearch}
+                  onOpenSettings={() => pushView("settings")}
+                />
+              )}
+              {view === "wishlist" && (
+                <WishlistView
+                  onReviewed={() => void arrivals.check()}
+                  pendingImport={wishlistImport}
+                  onImportOpened={() => setWishlistImport(null)}
+                />
+              )}
+            </main>
+            <DownloadsDrawer
+              open={downloadsOpen}
+              transfers={transfers}
+              onClose={() => setDownloadsOpen(false)}
+            />
+            <ArrivalToast
+              items={arrivals.fresh}
+              onReview={() => {
+                arrivals.dismiss();
+                pushView("wishlist");
+              }}
+              onDismiss={arrivals.dismiss}
+            />
+            <SoulseekFoundToast
+              items={finds.fresh}
+              onOpen={() => {
+                finds.dismiss();
+                pushView("wishlist");
+              }}
+              onDismiss={finds.dismiss}
+            />
+          </div>
+        </SetPlayerProvider>
       </TransfersContext.Provider>
     </PlayerProvider>
   );
