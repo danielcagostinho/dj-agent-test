@@ -503,9 +503,9 @@ def test_a_set_with_no_tracklist_anywhere_is_only_checked_once(monkeypatch, tmp_
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     made = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]
-    assert made["tracklist_checked"] is True
+    assert made["sources_checked"] is True
     assert client.post(f"/api/sets/{made['id']}/sources").json()["set"]["tracklist"] is None
-    assert client.get("/api/sets").json()["sets"][0]["tracklist_checked"] is True
+    assert client.get("/api/sets").json()["sets"][0]["sources_checked"] is True
 
 
 def test_a_set_can_be_previewed_without_saving_it(monkeypatch, tmp_path):
@@ -674,7 +674,6 @@ def test_what_the_page_offers_is_kept_and_the_first_found_is_chosen(tmp_path):
     assert got["tracklist_source"] == "chapters"
     assert [t["title"] for t in got["tracklist"]] == ["B"]
     assert got["sources_checked"] is True
-    assert got["tracklist_checked"] is True
 
 
 def test_switching_source_shows_that_tracklist(tmp_path):

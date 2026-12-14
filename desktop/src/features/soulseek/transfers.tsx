@@ -30,6 +30,14 @@ export function transferOf(
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
+/** The newest download started for this wish, while it has something to
+ *  say (not once it's gone from Staging or into the library, when the wish's
+ *  own tags take over). */
+export function transferForWish(items: Transfer[], uri: string) {
+  const t = items.find((x) => x.uri === uri);
+  return t && !["gone", "approved", "unknown"].includes(t.state) ? t : undefined;
+}
+
 /** The newest download started for this track. */
 export function transferFor(
   items: Transfer[],

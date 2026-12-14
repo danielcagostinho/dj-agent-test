@@ -31,14 +31,6 @@ export interface SoulseekFind {
   /** Matching files at the last check (0: none online then). */
   count?: number;
   best?: string;
-  /** A download the user started for this wish, and how it's going in slskd. */
-  download?: {
-    name: string;
-    at: number;
-    state: "queued" | "downloading" | "done" | "failed" | "unknown";
-    percent?: number;
-    reason?: string;
-  };
 }
 
 /** The app's own slskd: who it's signed in as, and whether it's up. */

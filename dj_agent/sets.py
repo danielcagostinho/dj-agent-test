@@ -189,6 +189,7 @@ def fetch_youtube_sources(
 def _with_sources(s: dict) -> dict:
     """A stored set with `tracklist_sources` (sets saved before there were
     sources hold just the one tracklist, named for where it came from)."""
+    s.pop("tracklist_checked", None)  # replaced by sources_checked
     if "tracklist_sources" in s:
         return s
     source = s.get("tracklist_source")
@@ -242,7 +243,6 @@ class SetsStore:
                 s["crates"] = list(s.get("crates") or [])
                 s["tracklist_sources"] = dict(s.get("tracklist_sources") or {})
                 s["sources_checked"] = bool(s.get("sources_checked"))
-                s["tracklist_checked"] = bool(s.get("tracklist_checked") or s.get("tracklist"))
                 out.append(s)
             return sorted(out, key=lambda s: (s["favorite"], s.get("added_at", 0)), reverse=True)
 
@@ -331,7 +331,6 @@ class SetsStore:
                 current = next(iter(new), None) or next(iter(kept), None)
             self._show(s, current)
             s["sources_checked"] = True
-            s["tracklist_checked"] = True
             self._save()
         return self._fresh(set_id)
 
@@ -346,15 +345,6 @@ class SetsStore:
             self._show(s, source)
             self._save()
         return self._fresh(set_id)
-
-    def mark_checked(self, set_id: str) -> None:
-        """Its page has been looked at for a tracklist (found or not), so the
-        app doesn't look again every time the set is opened."""
-        with self._lock:
-            for s in self._sets:
-                if s["id"] == set_id:
-                    s["tracklist_checked"] = True
-                    self._save()
 
     def set_position(
         self,

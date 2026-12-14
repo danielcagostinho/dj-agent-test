@@ -44,8 +44,6 @@ export interface SavedSet {
   tracklist_sources?: Partial<Record<TracklistSource, string>>;
   /** Its page has been looked at for chapters/description/comment tracklists. */
   sources_checked?: boolean;
-  /** Its page has been looked at for a tracklist (so don't look every time). */
-  tracklist_checked?: boolean;
   favorite?: boolean;
   /** Where the user got to (seconds), to resume from. */
   position?: number;

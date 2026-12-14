@@ -1209,20 +1209,13 @@ def wishlist_items() -> dict:
     _link_to_sets(items)
     _sets_playing(items)
     if load_config().features.get("soulseek"):
-        # Watched on Soulseek, when it was first found there, and a download
-        # the user started for it (with its progress in slskd).
-        states = None
+        # Watched on Soulseek, and when it was first found there. A download
+        # started for it is shown from the download log
+        # (/api/soulseek/transfers, by the wish's uri).
         for i in items:
             found = sk.soulseek_found.get(i["uri"])
-            if not found:
-                continue
-            found = dict(found)
-            if dl := found.get("download"):
-                if states is None:
-                    states = sk.download_states()
-                live = states.get((dl["username"], dl["filename"]))
-                found["download"] = {**dl, **(live or {"state": "unknown"})}
-            i["soulseek"] = found
+            if found:
+                i["soulseek"] = {k: v for k, v in found.items() if k != "download"}
     return {"items": items}
 
 
@@ -1690,7 +1683,6 @@ def sets_preview(url: str) -> dict:
             "tracklist_source": source,
             "tracklist_sources": found,
             "sources_checked": True,
-            "tracklist_checked": True,
         },
         "saved": None,
     }
@@ -1723,7 +1715,6 @@ def sets_add(req: SetIn) -> JSONResponse:
         # often the set's tracklist. Best effort: never fails a save.
         with contextlib.suppress(Exception):
             s = sets.set_sources(s["id"], _page_sources(link, details)) or s
-        sets.mark_checked(s["id"])
         s = next((x for x in sets.all() if x["id"] == s["id"]), s)
     return JSONResponse({"set": s, "added": added}, status_code=201 if added else 200)
 

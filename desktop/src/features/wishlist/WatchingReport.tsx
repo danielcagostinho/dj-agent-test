@@ -1,6 +1,7 @@
 // Watching on Soulseek: every watched wish, found yet or not, last checked,
 // any download.
 import { DownloadTag } from "@/features/wishlist/WishParts";
+import { transferForWish, useTransferList } from "@/features/soulseek/transfers";
 import { Download, Eye, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { type WishItem } from "@/features/wishlist/api";
@@ -29,6 +30,7 @@ export function WatchingReport({
   onClose: () => void;
 }) {
   useEscape(onClose);
+  const { items: transfers } = useTransferList();
   // Found ones first, then the longest since a check.
   const sorted = [...items].sort(
     (a, b) =>
@@ -86,8 +88,8 @@ export function WatchingReport({
                       : "Waiting for its first check"}
                   </div>
                 </div>
-                {f.download ? (
-                  <DownloadTag dl={f.download} />
+                {transferForWish(transfers, i.uri) ? (
+                  <DownloadTag t={transferForWish(transfers, i.uri)!} />
                 ) : f.found_at ? (
                   <span
                     title={`First found ${ago(f.found_at)}`}

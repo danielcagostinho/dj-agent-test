@@ -457,7 +457,7 @@ def test_the_search_words_are_short_enough_to_find_things():
     ) == ("Fred again Delilah pull me out of this")
 
 
-def test_a_download_for_a_wish_shows_its_progress_on_the_wishlist(monkeypatch, tmp_path):
+def test_a_download_for_a_wish_is_followed_for_its_row(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
     from api import server
@@ -507,21 +507,20 @@ def test_a_download_for_a_wish_shows_its_progress_on_the_wishlist(monkeypatch, t
             "uri": "spotify:track:glue",
         },
     )
-    item = client.get("/api/wishlist").json()["items"][0]
-    dl = item["soulseek"]["download"]
-    assert dl["name"] == "Bicep - Glue.flac"
+    # The row finds it in the download log by the wish's uri.
+    (dl,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert (dl["uri"], dl["name"]) == ("spotify:track:glue", "Bicep - Glue.flac")
     assert (dl["state"], dl["percent"]) == ("downloading", 45)
+    # The wishlist itself no longer asks slskd how it's going.
+    assert "download" not in client.get("/api/wishlist").json()["items"][0]["soulseek"]
 
     transfers[0]["directories"][0]["files"][0].update(
         state="Completed, Rejected",
         exception="Transfer rejected: Please share files to download from me",
     )
-    dl = client.get("/api/wishlist").json()["items"][0]["soulseek"]["download"]
+    (dl,) = client.get("/api/soulseek/transfers").json()["downloads"]
     assert dl["state"] == "failed"
     assert "share files" in dl["reason"]
-
-    transfers[0]["directories"][0]["files"][0].update(state="Completed, Succeeded", exception=None)
-    assert client.get("/api/wishlist").json()["items"][0]["soulseek"]["download"]["state"] == "done"
 
 
 def test_files_moved_in_from_soulseek_are_remembered_and_shown_in_staging(monkeypatch, tmp_path):

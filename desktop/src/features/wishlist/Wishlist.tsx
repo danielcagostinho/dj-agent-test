@@ -23,7 +23,6 @@ import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
 import { WatchingReport } from "@/features/wishlist/WatchingReport";
 import { FOLDER, Cover, TrackName, ArrivalCard, WishTags } from "@/features/wishlist/WishParts";
-import { usePolling } from "@/lib/usePolling";
 import { useStoredFlag } from "@/lib/useStoredState";
 
 function addedOn(ts: number): string {
@@ -75,11 +74,6 @@ export function WishlistView({
   }, [pendingImport, onImportOpened]);
   const [added, setAdded] = useState<number | null>(null);
   // New files may be wished-for tracks: re-check while this view is open.
-  // Downloads in progress: keep their rows up to date.
-  const downloading = w.items?.some((i) =>
-    ["queued", "downloading"].includes(i.soulseek?.download?.state ?? ""),
-  );
-  usePolling(w.reload, 4000, { active: !!downloading });
   useFolderChanges("staging", () => void w.reload());
   useFolderChanges("library", () => void w.reload());
 

@@ -8,6 +8,8 @@ import { openInSpotify } from "@/features/spotify/api";
 import { type WishItem } from "@/features/wishlist/api";
 import { type LibraryRow } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import type { Transfer } from "@/features/soulseek/api";
+import { transferForWish, useTransferList } from "@/features/soulseek/transfers";
 
 export const FOLDER = { staging: "Staging", library: "Library" } as const;
 
@@ -126,11 +128,12 @@ export function ArrivalCard({
  *  there, watched, a remix only found as the original. */
 export function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
   const f = soulseek ? i.soulseek : undefined;
-  const dl = f?.download;
+  const { items } = useTransferList();
+  const dl = soulseek ? transferForWish(items, i.uri) : undefined;
   const tag = "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium";
   return (
     <>
-      {dl && <DownloadTag dl={dl} />}
+      {dl && <DownloadTag t={dl} />}
       {f?.found_at && !dl && (
         <span
           title={
@@ -164,44 +167,31 @@ export function WishTags({ i, soulseek }: { i: WishItem; soulseek: boolean }) {
 }
 
 
-/** How a download started from Find on Soulseek is going. */
-export function DownloadTag({
-  dl,
-}: {
-  dl: NonNullable<NonNullable<WishItem["soulseek"]>["download"]>;
-}) {
+/** How a download started for this wish is going. */
+export function DownloadTag({ t }: { t: Transfer }) {
+  const sharing = t.state === "failed" && /share/i.test(t.reason ?? "");
   const [label, tone, tip] =
-    dl.state === "done"
+    t.state === "done" || t.state === "arrived"
       ? [
-          "Downloaded",
+          t.state === "arrived" ? "In Staging" : "Downloaded",
           "bg-emerald-500/15 text-emerald-300",
-          `${dl.name}: in your downloads folder`,
+          `${t.name}: check it in Downloads`,
         ]
-      : dl.state === "failed" && /share/i.test(dl.reason ?? "")
+      : sharing
         ? [
             "Turned down: not sharing",
             "bg-red-500/15 text-red-300",
-            `${dl.name}: this person only sends to users who share. Share a folder in Settings → Experimental → Soulseek, then try again.`,
+            `${t.name}: this person only sends to users who share. Share a folder in Settings → Experimental → Soulseek, then try again.`,
           ]
-        : dl.state === "failed"
+        : t.state === "failed"
           ? [
               "Download failed",
               "bg-red-500/15 text-red-300",
-              `${dl.name}: ${dl.reason ?? "failed"}`,
+              `${t.name}: ${t.reason ?? "failed"}`,
             ]
-          : dl.state === "downloading"
-            ? [
-                `Downloading ${dl.percent ?? 0}%`,
-                "bg-sky-500/15 text-sky-300",
-                dl.name,
-              ]
-            : dl.state === "queued"
-              ? [
-                  "Queued",
-                  "bg-sky-500/15 text-sky-300",
-                  `${dl.name}: waiting for the peer`,
-                ]
-              : ["Download started", "bg-muted text-muted-foreground", dl.name];
+          : t.state === "downloading"
+            ? [`Downloading ${t.percent ?? 0}%`, "bg-sky-500/15 text-sky-300", t.name]
+            : ["Queued", "bg-sky-500/15 text-sky-300", `${t.name}: waiting for the peer`];
   return (
     <span
       title={tip}
@@ -210,11 +200,11 @@ export function DownloadTag({
         tone,
       )}
     >
-      {dl.state === "downloading" && (
+      {t.state === "downloading" && (
         <span
           aria-hidden
           className="absolute inset-y-0 left-0 bg-sky-500/25 transition-[width] duration-700"
-          style={{ width: `${dl.percent ?? 0}%` }}
+          style={{ width: `${t.percent ?? 0}%` }}
         />
       )}
       <span className="relative">{label}</span>
