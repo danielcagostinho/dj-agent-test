@@ -538,16 +538,40 @@ class StagingApproveIn(BaseModel):
     match_kind: str = "exact"
 
 
+def _cover_for(match: dict | None) -> bytes | None:
+    """The accepted Deezer match's cover, to embed (none is fine)."""
+    image = (match or {}).get("image")
+    if image:
+        with contextlib.suppress(Exception):  # e.g. Deezer refusing
+            return covers.get(image)
+    return None
+
+
+def _save_accepted_match(dest: Path, req: StagingApproveIn) -> None:
+    """The Deezer match the user accepted becomes the file's confirmed
+    metadata, as if a metadata scan had found it and the user confirmed it."""
+    if not req.match:
+        return
+    metadata_store.put(
+        dest.relative_to(Path(load_config().library_path)).as_posix(),
+        {
+            "artist": req.artist,
+            "title": req.title,
+            "version": req.version,
+            "status": "confirmed",
+            "match": "original" if req.match_kind == "original" else "exact",
+            "spotify": req.match,
+            "candidates": [req.match],
+        },
+    )
+
+
 @api.post("/api/staging/approve")
 def staging_approve(req: StagingApproveIn) -> dict:
     cfg = load_config()
     if not cfg.library_path or not cfg.staging_path:
         raise HTTPException(status_code=400, detail="choose your Library and Staging folders first")
-    cover = None
-    image = (req.match or {}).get("image")
-    if image:
-        with contextlib.suppress(Exception):  # no cover (e.g. Deezer refusing) is fine
-            cover = covers.get(image)
+    cover = _cover_for(req.match)
     try:
         dest = staging_mod.approve(
             req.path,
@@ -570,19 +594,7 @@ def staging_approve(req: StagingApproveIn) -> dict:
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if req.match:
-        metadata_store.put(
-            dest.relative_to(Path(cfg.library_path)).as_posix(),
-            {
-                "artist": req.artist,
-                "title": req.title,
-                "version": req.version,
-                "status": "confirmed",
-                "match": "original" if req.match_kind == "original" else "exact",
-                "spotify": req.match,
-                "candidates": [req.match],
-            },
-        )
+    _save_accepted_match(dest, req)
     # A download the Downloads panel follows: it's in the library now.
     sk.download_log.approved(req.path, str(dest), time.time())
     return {"to": str(dest), "name": dest.name}
@@ -674,6 +686,43 @@ def import_copy(req: ImportCopyIn) -> dict:
             },
         )
     return {"copied": copied}
+
+
+@api.get("/api/import/suggestion")
+def import_suggestion(path: str) -> dict:
+    """A file's details to review, from its tags or name (like Staging's), for
+    a file in the folder being imported from."""
+    src = import_source["path"]
+    if not src or not Path(path).is_file() or not importer._inside(Path(path), Path(src)):
+        raise HTTPException(status_code=403, detail="not a file in the folder being imported")
+    return staging_mod.suggestion(path)
+
+
+@api.post("/api/import/approve")
+def import_approve(req: StagingApproveIn) -> dict:
+    """Copy one reviewed file into the library with the checked details written
+    into the copy's tags (and the cover). The original is left as it was."""
+    cfg = load_config()
+    if not cfg.library_path or not import_source["path"]:
+        raise HTTPException(status_code=400, detail="preview a folder first")
+    try:
+        dest = importer.approve_copy(
+            req.path,
+            source=import_source["path"],
+            library=cfg.library_path,
+            artist=req.artist,
+            title=req.title,
+            version=req.version,
+            genre=req.genre,
+            album=req.album,
+            year=req.year,
+            cover=_cover_for(req.match),
+            folder=req.folder,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _save_accepted_match(dest, req)
+    return {"to": str(dest), "name": dest.name}
 
 
 def record_play(track: dict) -> None:

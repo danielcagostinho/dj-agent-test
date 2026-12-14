@@ -143,7 +143,9 @@ def test_there_is_no_way_to_write_to_the_users_files():
         ("POST", "/api/quality/scan/stop"),
         ("POST", "/api/import/preview"),
         ("POST", "/api/staging/approve"),  # tags + moves a download into the library
-        ("POST", "/api/import/copy"),  # copies into the library; never moves or overwrites
+        ("POST", "/api/import/copy"),
+        # Copies one reviewed file in and tags the copy (never the original).
+        ("POST", "/api/import/approve"),  # copies into the library; never moves or overwrites
         ("PUT", "/api/settings/features"),
         ("PUT", "/api/soulseek/settings"),
         ("PUT", "/api/soulseek/downloads"),

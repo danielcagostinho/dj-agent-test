@@ -1,21 +1,9 @@
 // Downloads started from the wishlist or a set, followed from Soulseek into
 // Staging: progress while it comes in, then a listen, the quality, the tags
 // and file name it'll get, and Add to library.
-import {
-  Check,
-  ChevronDown,
-  Loader2,
-  Pause,
-  Play,
-  Search,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Check, Loader2, Search, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { type QualityReport, qualityApi } from "@/features/library/api";
-import { QualityBadge, QualityDialog } from "@/features/library/Quality";
-import { usePlayer } from "@/features/player/PlayerProvider";
 import {
   type DownloadWant,
   type Transfer,
@@ -25,14 +13,12 @@ import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
 import { ProgressBar } from "@/features/soulseek/transfers";
 import type { Transfers } from "@/features/soulseek/useTransfers";
 import { approveStaged } from "@/features/staging/approve";
+import { ReviewCard } from "@/features/staging/ReviewCard";
 import { stagingApi } from "@/features/staging/api";
-import {
-  type StagingForm,
-  StagingEditor,
-} from "@/features/staging/StagingEditor";
+import { type StagingForm } from "@/features/staging/StagingEditor";
 import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
-import { baseName, extOf, trackFileName } from "@/lib/files";
+import { baseName } from "@/lib/files";
 import { COVERS_NATIVE } from "@/lib/nativeView";
 
 const wanted = (t: Transfer) =>
@@ -289,49 +275,27 @@ function Progress({ t }: { t: Transfer }) {
   );
 }
 
-/** A download that's in Staging: listen, quality, details, Add to library. */
+/** A download that's in Staging: the review card, and Remove (to the Trash). */
 function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
   const path = t.path!;
-  const ext = extOf(path);
-  const { current, isPlaying, play, toggle } = usePlayer();
-  const playing = current?.path === path;
   const [form, setForm] = useState<StagingForm | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [report, setReport] = useState<QualityReport | null>(null);
-  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
     // What it'll be saved as: from its tags or name (and the wish it was for).
-    void stagingApi.suggestion(path).then(setForm, () =>
-      setForm({
-        artist: t.artist,
-        title: t.title,
-        version: t.version,
-        genre: "",
-      }),
-    );
-    void qualityApi.one(path).then(
-      (q) => setReport(q.report),
-      () => undefined,
-    );
+    void stagingApi
+      .suggestion(path)
+      .then(setForm, () =>
+        setForm({
+          artist: t.artist,
+          title: t.title,
+          version: t.version,
+          genre: "",
+        }),
+      );
   }, [path, t.artist, t.title, t.version]);
-
-  function listen() {
-    if (playing) return toggle();
-    play({
-      artist: form?.artist ?? t.artist,
-      title: form?.title ?? t.title,
-      version: form?.version ?? t.version,
-      format: ext,
-      size_mb: null,
-      folder: "",
-      file: baseName(path),
-      path,
-    });
-  }
 
   async function approve() {
     if (!form) return;
@@ -355,79 +319,34 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <button
-          onClick={listen}
-          aria-label={playing && isPlaying ? "Pause" : "Listen"}
-          title={playing && isPlaying ? "Pause" : "Listen"}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary hover:bg-primary/25"
-        >
-          {playing && isPlaying ? (
-            <Pause className="h-4 w-4" />
-          ) : (
-            <Play className="ml-0.5 h-4 w-4" />
-          )}
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
-            Will be saved as
-          </div>
-          <div
-            className="truncate text-sm"
-            title={form ? trackFileName(form, ext) : ""}
-          >
-            {form ? trackFileName(form, ext) : "…"}
-          </div>
-        </div>
-        {report ? (
-          <QualityBadge report={report} onClick={() => setChecking(true)} />
-        ) : (
-          <span className="text-[10px] uppercase text-muted-foreground">
-            {ext}
+    <ReviewCard
+      path={path}
+      form={form}
+      onFormChange={setForm}
+      onApprove={() => void approve()}
+      busy={busy}
+      error={error}
+      approveTitle="Tag it, rename it and move it into your library"
+      secondary={
+        removing ? (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            To the Trash?
+            <Button
+              size="sm"
+              className="bg-red-600 text-white hover:bg-red-600/90"
+              onClick={() => void remove()}
+            >
+              Move
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setRemoving(false)}
+            >
+              Cancel
+            </Button>
           </span>
-        )}
-      </div>
-      {editing && form && (
-        <StagingEditor
-          name={baseName(path)}
-          ext={ext}
-          form={form}
-          onChange={setForm}
-        />
-      )}
-      {error && <p className="text-xs text-red-300">{error}</p>}
-      {removing ? (
-        <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
-          Move this file to the Trash?
-          <Button
-            size="sm"
-            className="bg-red-600 text-white hover:bg-red-600/90"
-            onClick={() => void remove()}
-          >
-            Move to Trash
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setRemoving(false)}>
-            Cancel
-          </Button>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setEditing((e) => !e)}
-            disabled={!form}
-            title="Check the artist, title, version and genre it's tagged with"
-          >
-            <ChevronDown
-              className={cn(
-                "h-3.5 w-3.5 transition-transform",
-                editing && "rotate-180",
-              )}
-            />
-            {editing ? "Hide details" : "Check details"}
-          </Button>
+        ) : (
           <Button
             size="sm"
             variant="ghost"
@@ -437,26 +356,8 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
           >
             <Trash2 className="h-3.5 w-3.5" /> Remove
           </Button>
-          <Button
-            size="sm"
-            className="ml-auto"
-            onClick={() => void approve()}
-            disabled={!form || busy}
-            title="Tag it, rename it and move it into your library"
-          >
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Add to
-            library
-          </Button>
-        </div>
-      )}
-      {checking && (
-        <QualityDialog
-          path={path}
-          name={baseName(path)}
-          onClose={() => setChecking(false)}
-          onChecked={setReport}
-        />
-      )}
-    </div>
+        )
+      }
+    />
   );
 }

@@ -1,11 +1,12 @@
-// Approve a staged file: tag it with the checked details (and its Deezer match),
-// rename it and move it into the library. Shared by Staging and Downloads.
+// Approving a reviewed file: the checked details (and the accepted Deezer
+// match) as the sidecar takes them. Staging moves the file in; Import copies it.
 import type { StagingForm } from "@/features/staging/StagingEditor";
 import { stagingApi } from "@/features/staging/api";
 
-export function approveStaged(path: string, f: StagingForm) {
+/** What an approve sends: the details, and the Deezer match if accepted. */
+export function approveBody(path: string, f: StagingForm) {
   const m = f.meta?.match ?? null;
-  return stagingApi.approve({
+  return {
     path,
     artist: f.artist,
     title: f.title,
@@ -15,5 +16,10 @@ export function approveStaged(path: string, f: StagingForm) {
     year: f.meta?.year ?? "",
     match: m,
     match_kind: f.meta?.kind ?? "exact",
-  });
+  };
+}
+
+/** Tag, rename and move a Staging file into the library. */
+export function approveStaged(path: string, f: StagingForm) {
+  return stagingApi.approve(approveBody(path, f));
 }

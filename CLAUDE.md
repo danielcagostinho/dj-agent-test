@@ -24,7 +24,10 @@ See README.md for the layout and commands.
   (`dj_agent/importer.py`, `/api/import/*`) only **copies** files from a folder
   the user picks into a folder inside their library: never overwriting (a taken
   name gets " (2)"), only from the previewed folder, only into the library, and
-  only after the user confirms in the preview. And "Remove" (a staging
+  only after the user reviews it (`POST /api/import/approve`, one file at a
+  time, or Approve all): the copy gets the convention's name and the checked
+  details written into its tags (`importer.approve_copy`); the original is
+  never touched, and a copy that can't be tagged is removed again. And "Remove" (a staging
   download, or a duplicate copy on the Duplicates tab) moves one file to the
   Trash after an inline confirmation, via the main process (`trashInside`),
   which checks it's inside the saved folder. `tests/test_api.py` pins every

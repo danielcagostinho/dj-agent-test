@@ -6,6 +6,10 @@ First a preview: what each audio file is (read from its name, as the library
 reads it), its tidy "Artist - Title (Version)" name, and which files the library
 already has as the same cut, so the user can compare before copying. Nothing in
 the library is ever overwritten: a name already taken gets " (2)", " (3)", ….
+
+Reviewed one by one (`approve_copy`, like Staging's Approve): the copy gets
+the convention's name and the checked details written into its tags (and the
+cover). Only the copy: the original stays exactly as it was.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from pathlib import Path
 
 from dj_agent.library import AUDIO_EXTENSIONS, FilesystemLibrary, _parse_filename
 from dj_agent.match import _version, credits, normalize, same_artists
+from dj_agent.tagging import embed_cover, write_tags
 
 _BAD_CHARS = re.compile(r"[\\/:]")
 _DROP_CHARS = re.compile(r'[?*"<>|\x00-\x1f]')
@@ -157,3 +162,49 @@ def copy_into_library(
         shutil.copy2(src, dest)  # copy (with its dates); the original stays
         out.append({"from": str(src), "to": str(dest)})
     return out
+
+
+def approve_copy(
+    path: str,
+    *,
+    source: str | Path,
+    library: str | Path,
+    artist: str,
+    title: str,
+    version: str = "",
+    genre: str = "",
+    album: str = "",
+    year: str = "",
+    cover: bytes | None = None,
+    cover_mime: str = "image/jpeg",
+    folder: str = "",
+) -> Path:
+    """Copy one reviewed file from `source` into the library (`folder` inside
+    it) as "Artist - Title (Version).ext", then write the details into the
+    copy's tags. The original is never touched; a copy that can't be tagged is
+    removed again. Returns where the copy went."""
+    src, source, library = Path(path), Path(source), Path(library)
+    if not (_inside(src, source) and src.is_file() and src.suffix.lower() in AUDIO_EXTENSIONS):
+        raise ValueError("not an audio file in the folder being imported")
+    dest_dir = library / folder
+    if not _inside(dest_dir, library):
+        raise ValueError("the destination must be inside your library")
+    if not artist.strip() or not title.strip():
+        raise ValueError("an artist and a title are needed")
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = _free(dest_dir / tidy_name(artist.strip(), title.strip(), version.strip(), src.suffix))
+    shutil.copy2(src, dest)
+    full_title = f"{title.strip()} ({version.strip()})" if version.strip() else title.strip()
+    writes = {"artist": artist.strip(), "title": full_title}
+    for key, value in (("genre", genre), ("album", album), ("date", year)):
+        if value and value.strip():
+            writes[key] = value.strip()
+    try:
+        write_tags(str(dest), writes)
+        if cover:
+            embed_cover(str(dest), cover, cover_mime)
+    except Exception:
+        dest.unlink(missing_ok=True)  # only the copy just made
+        raise
+    return dest

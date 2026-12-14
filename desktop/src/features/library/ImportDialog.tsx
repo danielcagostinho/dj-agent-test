@@ -4,7 +4,8 @@ import {
   Loader2,
   Pause,
   Play,
-  Search,
+  ArrowLeft,
+  CheckCheck,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -19,8 +20,8 @@ import {
   importApi,
   qualityApi,
 } from "@/features/library/api";
-import { type SpotifyTrack } from "@/features/spotify/api";
-import { wishlistApi } from "@/features/wishlist/api";
+import { ReviewCard } from "@/features/staging/ReviewCard";
+import { type StagingForm } from "@/features/staging/StagingEditor";
 import { type LibraryRow } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/ui/dialog";
@@ -147,96 +148,42 @@ function Compare({
 }
 
 /** Copy songs from another folder into the library: preview, pick, copy. */
+/** How a picked file's review is going. */
+type Review = {
+  busy?: boolean;
+  error?: string | null;
+  /** Added: the name it was given in the library. */
+  added?: string;
+  skipped?: boolean;
+};
+
+/**
+ * Bringing songs in from another folder, like Staging's review: pick the
+ * files (none to start; Select all), then review each one (listen, quality,
+ * the name and tags it'll get) and add it, or Approve all. Each is copied
+ * in, the copy tagged; the originals are never touched.
+ */
 export function ImportDialog({
   source,
   onClose,
   onDone,
-  preselect = [],
-  fromStaging = false,
 }: {
   source: string;
   onClose: () => void;
+  /** Called as files are added (the library reloads). */
   onDone: (count: number) => void;
-  /** Files to start ticked (e.g. the download "Add to library" was clicked on). */
-  preselect?: string[];
-  /** Importing from the staging folder: offer to remove the originals after. */
-  fromStaging?: boolean;
 }) {
-  // From staging the point is usually to move it in: after copying, the
-  // staging file goes to the Trash (recoverable). Untick to keep both.
-  const [removeAfter, setRemoveAfter] = useState(fromStaging);
   const [items, setItems] = useState<ImportItem[] | null>(null);
   const [folders, setFolders] = useState<string[]>([""]);
   const [folder, setFolder] = useState("");
-  const [rename, setRename] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [comparing, setComparing] = useState<ImportItem | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copying, setCopying] = useState(false);
-  const [copied, setCopied] = useState<number | null>(null);
-
-  // Spotify details per file: looked up on request (and straight away for a
-  // download opened from Staging). An exact match is used by default.
-  const [meta, setMeta] = useState<Record<string, Meta>>({});
-  const setOne = (path: string, m: Partial<Meta>) =>
-    setMeta((cur) => ({
-      ...cur,
-      [path]: { ...(cur[path] ?? { state: "idle", use: false }), ...m },
-    }));
-  async function lookUp(list: ImportItem[]) {
-    const queue = list.filter(
-      (i) => !meta[i.path] || meta[i.path].state === "failed",
-    );
-    queue.forEach((i) => setOne(i.path, { state: "looking" }));
-    const worker = async () => {
-      for (let i = queue.shift(); i; i = queue.shift()) {
-        try {
-          const r = await wishlistApi.matchLine({
-            n: 0,
-            line: i.file,
-            artist: i.artist,
-            title: i.title,
-            version: i.version,
-            id: false,
-          });
-          setOne(
-            i.path,
-            r.match
-              ? {
-                  state: "found",
-                  match: r.match,
-                  kind: r.kind,
-                  use: r.kind === "exact",
-                }
-              : { state: "none", use: false },
-          );
-        } catch {
-          setOne(i.path, { state: "failed", use: false });
-        }
-      }
-    };
-    await Promise.all([worker(), worker()]);
-  }
-  useEffect(() => {
-    if (!items || !preselect.length) return;
-    void lookUp(items.filter((i) => preselect.includes(i.path)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items]);
-
-  /** The name a file gets: from its accepted Spotify details, else its own. */
-  const nameFor = (i: ImportItem) => {
-    const m = meta[i.path];
-    if (!rename) return i.file;
-    if (m?.use && m.match)
-      return tidyName(
-        m.match.artist,
-        m.match.title,
-        // Only the original on Spotify: the file is still its own cut.
-        m.kind === "original" ? i.version : m.match.version,
-        i.format,
-      );
-    return i.tidy_name;
-  };
+  const [stage, setStage] = useState<"pick" | "review">("pick");
+  // Each picked file's details (as read, then as edited) and review state.
+  const [forms, setForms] = useState<Record<string, StagingForm>>({});
+  const [reviews, setReviews] = useState<Record<string, Review>>({});
+  const [approvingAll, setApprovingAll] = useState(false);
 
   useEffect(() => {
     importApi
@@ -244,14 +191,6 @@ export function ImportDialog({
       .then((d) => {
         setItems(d.items);
         setFolders(d.folders);
-        // Nothing starts ticked (the user picks), except what they came for.
-        setPicked(
-          new Set(
-            d.items
-              .filter((i) => preselect.includes(i.path))
-              .map((i) => i.path),
-          ),
-        );
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [source]);
@@ -264,35 +203,8 @@ export function ImportDialog({
       return next;
     });
 
-  async function copy() {
-    if (!items) return;
-    setCopying(true);
-    setError(null);
-    try {
-      const chosen = items.filter((i) => picked.has(i.path));
-      const out = await importApi.copy(
-        chosen.map((i) => ({
-          path: i.path,
-          rename: rename ? nameFor(i) : null,
-          spotify: meta[i.path]?.use ? (meta[i.path].match ?? null) : null,
-          spotify_match:
-            meta[i.path]?.kind === "original" ? "original" : "exact",
-        })),
-        folder,
-      );
-      if (removeAfter)
-        for (const c of out) await window.djAgent?.trashStagingFile?.(c.from);
-      setCopied(out.length);
-      onDone(out.length);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setCopying(false);
-    }
-  }
-
   const already = items?.filter((i) => i.in_library.length).length ?? 0;
-  // Narrow the list; All / None apply to what's shown.
+  // Narrow the list; Select all / None apply to what's shown.
   const [filter, setFilter] = useState("");
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown =
@@ -303,6 +215,54 @@ export function ImportDialog({
           .includes(w),
       ),
     ) ?? [];
+  const chosen = items?.filter((i) => picked.has(i.path)) ?? [];
+  const pending = chosen.filter(
+    (i) => !reviews[i.path]?.added && !reviews[i.path]?.skipped,
+  );
+  const added = chosen.filter((i) => reviews[i.path]?.added).length;
+
+  const setReview = (path: string, r: Review) =>
+    setReviews((cur) => ({ ...cur, [path]: { ...cur[path], ...r } }));
+
+  // Into review: read each picked file's details to start from.
+  const fallback = (i: ImportItem): StagingForm => ({
+    artist: i.artist,
+    title: i.title,
+    version: i.version,
+    genre: "",
+  });
+  async function formOf(i: ImportItem): Promise<StagingForm> {
+    if (forms[i.path]) return forms[i.path];
+    const f = await importApi.suggestion(i.path).catch(() => fallback(i));
+    setForms((cur) => ({ ...cur, [i.path]: cur[i.path] ?? f }));
+    return f;
+  }
+  useEffect(() => {
+    if (stage !== "review") return;
+    for (const i of chosen) if (!forms[i.path]) void formOf(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+
+  async function approve(i: ImportItem) {
+    setReview(i.path, { busy: true, error: null });
+    try {
+      const r = await importApi.approve(i.path, await formOf(i), folder);
+      setReview(i.path, { busy: false, added: r.name });
+      onDone(1);
+    } catch (e) {
+      setReview(i.path, {
+        busy: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  // Approve all: the rest, one at a time, with their details as they stand.
+  async function approveAll() {
+    setApprovingAll(true);
+    for (const i of pending) await approve(i);
+    setApprovingAll(false);
+  }
 
   return (
     <Dialog
@@ -312,11 +272,10 @@ export function ImportDialog({
       <div className="mb-4 flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <FolderInput className="h-5 w-5" />{" "}
-            {fromStaging ? "Add to your library" : "Import into your library"}
+            <FolderInput className="h-5 w-5" /> Import into your library
           </h2>
           <p className="truncate text-sm text-muted-foreground" title={source}>
-            From {source}. Files are copied: the originals stay where they are.
+            From {source}. Files are copied: the originals stay as they are.
           </p>
         </div>
         <button
@@ -328,16 +287,7 @@ export function ImportDialog({
         </button>
       </div>
 
-      {copied !== null ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-          <Check className="h-10 w-10 text-emerald-400" />
-          <p className="text-sm">
-            Copied {copied} file{copied === 1 ? "" : "s"} into{" "}
-            <b>{folder || "your library"}</b>.
-          </p>
-          <Button onClick={onClose}>Done</Button>
-        </div>
-      ) : (
+      {stage === "pick" ? (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-2">
@@ -354,32 +304,9 @@ export function ImportDialog({
                 ))}
               </Select>
             </label>
-            {fromStaging && window.djAgent?.trashStagingFile && (
-              <label
-                className="flex cursor-pointer items-center gap-2"
-                title="After copying, move the staging file to the Trash (it can be put back)"
-              >
-                <input
-                  type="checkbox"
-                  checked={removeAfter}
-                  onChange={(e) => setRemoveAfter(e.target.checked)}
-                  className="h-4 w-4 accent-[hsl(var(--primary))]"
-                />
-                Remove from Staging after adding
-              </label>
-            )}
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={rename}
-                onChange={(e) => setRename(e.target.checked)}
-                className="h-4 w-4 accent-[hsl(var(--primary))]"
-              />
-              Rename to “Artist - Title (Version)”
-            </label>
             {already > 0 && (
               <span className="text-xs text-amber-300">
-                {already} already in your library: compare before ticking
+                {already} already in your library: compare before picking
               </span>
             )}
           </div>
@@ -397,7 +324,7 @@ export function ImportDialog({
                 variant="ghost"
                 onClick={() => shown.forEach((i) => toggle(i.path, true))}
               >
-                All
+                Select all
               </Button>
               <Button
                 size="sm"
@@ -405,17 +332,6 @@ export function ImportDialog({
                 onClick={() => shown.forEach((i) => toggle(i.path, false))}
               >
                 None
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!picked.size}
-                onClick={() =>
-                  void lookUp(items.filter((i) => picked.has(i.path)))
-                }
-                title="Find each ticked file on Deezer: its details, and a clean name"
-              >
-                <Search className="h-4 w-4" /> Look up details
               </Button>
               <span className="ml-auto text-xs text-muted-foreground">
                 {picked.size} of {items.length} picked
@@ -435,77 +351,168 @@ export function ImportDialog({
             </p>
           )}
           <ul className="min-h-0 flex-1 space-y-0.5 overflow-auto rounded-md border border-border/60 p-1">
-            {shown.map((i) => {
-              const dup = i.in_library.length > 0;
-              return (
-                <li
-                  key={i.path}
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/40",
-                    !picked.has(i.path) && "opacity-60",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={picked.has(i.path)}
-                    onChange={() => toggle(i.path)}
-                    className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
-                    aria-label={`Import ${i.file}`}
-                  />
-                  <PlayButton path={i.path} file={i.file} format={i.format} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate" title={i.path}>
-                      {nameFor(i)}
-                    </div>
-                    <div className="truncate text-xs text-muted-foreground">
-                      {rename
-                        ? `was ${i.file}`
-                        : i.folder
-                          ? `in ${i.folder}`
-                          : ""}
-                      {!rename && !i.folder && (
-                        <>
-                          Reads as {i.artist || "?"} – {i.title}
-                          {i.version ? ` (${i.version})` : ""}
-                        </>
-                      )}
-                    </div>
+            {shown.map((i) => (
+              <li
+                key={i.path}
+                className={cn(
+                  "flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/40",
+                  !picked.has(i.path) && "opacity-60",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={picked.has(i.path)}
+                  onChange={() => toggle(i.path)}
+                  className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+                  aria-label={`Pick ${i.file}`}
+                />
+                <PlayButton path={i.path} file={i.file} format={i.format} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate" title={i.path}>
+                    {i.file}
                   </div>
-                  <SpotifyDetails
-                    m={meta[i.path]}
-                    onUse={(use) => setOne(i.path, { use })}
-                    onLookUp={() => void lookUp([i])}
-                  />
-                  <span className="w-12 shrink-0 text-xs uppercase text-muted-foreground">
-                    {i.format}
-                  </span>
-                  <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-                    {i.size_mb ?? "?"} MB
-                  </span>
-                  {dup ? (
-                    <button
-                      onClick={() => setComparing(i)}
-                      className="w-40 shrink-0 rounded-md px-2 py-1 text-right text-xs text-amber-300 hover:bg-accent"
-                    >
-                      Already in library · Compare
-                    </button>
-                  ) : (
-                    <span className="w-40 shrink-0" />
-                  )}
-                </li>
-              );
-            })}
+                  <div className="truncate text-xs text-muted-foreground">
+                    {i.folder ? `in ${i.folder} · ` : ""}reads as{" "}
+                    {i.artist || "?"} – {i.title}
+                    {i.version ? ` (${i.version})` : ""}
+                  </div>
+                </div>
+                <span className="w-12 shrink-0 text-xs uppercase text-muted-foreground">
+                  {i.format}
+                </span>
+                <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                  {i.size_mb ?? "?"} MB
+                </span>
+                {i.in_library.length > 0 ? (
+                  <button
+                    onClick={() => setComparing(i)}
+                    className="w-40 shrink-0 rounded-md px-2 py-1 text-right text-xs text-amber-300 hover:bg-accent"
+                  >
+                    Already in library · Compare
+                  </button>
+                ) : (
+                  <span className="w-40 shrink-0" />
+                )}
+              </li>
+            ))}
           </ul>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
+            <Button onClick={() => setStage("review")} disabled={!picked.size}>
+              Review {picked.size || ""} file{picked.size === 1 ? "" : "s"}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="mb-3 flex items-center gap-3 text-sm">
             <Button
-              onClick={() => void copy()}
-              disabled={!picked.size || copying}
+              size="sm"
+              variant="ghost"
+              onClick={() => setStage("pick")}
+              disabled={approvingAll}
             >
-              {copying && <Loader2 className="h-4 w-4 animate-spin" />}
-              Copy {picked.size || ""} file{picked.size === 1 ? "" : "s"}
+              <ArrowLeft className="h-4 w-4" /> Pick
+            </Button>
+            <span className="text-muted-foreground">
+              {added} of {chosen.length} added into{" "}
+              <b>{folder || "your library"}</b>
+              {pending.length > 0 && ` · ${pending.length} to review`}
+            </span>
+            {pending.length > 0 && (
+              <Button
+                size="sm"
+                className="ml-auto"
+                onClick={() => void approveAll()}
+                disabled={approvingAll}
+                title="Add every file still to review, with its details as they stand"
+              >
+                {approvingAll ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCheck className="h-4 w-4" />
+                )}
+                Approve all ({pending.length})
+              </Button>
+            )}
+          </div>
+          <ul className="min-h-0 flex-1 space-y-2 overflow-auto pr-1">
+            {chosen.map((i) => {
+              const r = reviews[i.path] ?? {};
+              return (
+                <li
+                  key={i.path}
+                  className={cn(
+                    "rounded-lg border p-3",
+                    r.added ? "border-emerald-500/30" : "border-border/60",
+                    r.skipped && "opacity-60",
+                  )}
+                >
+                  <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="min-w-0 flex-1 truncate" title={i.path}>
+                      {i.folder ? `${i.folder}/` : ""}
+                      {i.file}
+                    </span>
+                    {i.in_library.length > 0 && !r.added && (
+                      <button
+                        onClick={() => setComparing(i)}
+                        className="shrink-0 text-amber-300 hover:underline"
+                      >
+                        Already in library · Compare
+                      </button>
+                    )}
+                  </div>
+                  {r.added ? (
+                    <p className="flex items-center gap-1.5 text-sm text-emerald-300">
+                      <Check className="h-4 w-4" /> Added as {r.added}
+                    </p>
+                  ) : r.skipped ? (
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                      Skipped
+                      <button
+                        onClick={() => setReview(i.path, { skipped: false })}
+                        className="text-xs text-sky-300 hover:underline"
+                      >
+                        Undo
+                      </button>
+                    </p>
+                  ) : (
+                    <ReviewCard
+                      path={i.path}
+                      form={forms[i.path] ?? null}
+                      onFormChange={(f) =>
+                        setForms((cur) => ({ ...cur, [i.path]: f }))
+                      }
+                      onApprove={() => void approve(i)}
+                      busy={!!r.busy}
+                      error={r.error}
+                      approveTitle="Copy it into your library with these details (the original stays as it is)"
+                      secondary={
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-muted-foreground"
+                          onClick={() => setReview(i.path, { skipped: true })}
+                          disabled={!!r.busy}
+                          title="Leave this one out"
+                        >
+                          Skip
+                        </Button>
+                      }
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-4 flex justify-end">
+            <Button
+              variant={pending.length ? "ghost" : "default"}
+              onClick={onClose}
+            >
+              {pending.length ? "Close" : "Done"}
             </Button>
           </div>
         </>
@@ -516,104 +523,12 @@ export function ImportDialog({
           item={comparing}
           onClose={() => setComparing(null)}
           onDecide={(importIt) => {
-            toggle(comparing.path, importIt);
+            if (stage === "pick") toggle(comparing.path, importIt);
+            else if (!importIt) setReview(comparing.path, { skipped: true });
             setComparing(null);
           }}
         />
       )}
     </Dialog>
-  );
-}
-
-type Meta = {
-  state: "idle" | "looking" | "found" | "none" | "failed";
-  match?: SpotifyTrack;
-  kind?: "exact" | "original" | null;
-  /** Use these details: name the copy from them, and save them as its metadata. */
-  use: boolean;
-};
-
-/** The library's naming convention (as dj_agent.importer.tidy_name). */
-function tidyName(
-  artist: string,
-  title: string,
-  version: string,
-  format: string,
-) {
-  const clean = (x: string) =>
-    x
-      .replace(/[\\/:]/g, "-")
-      .replace(/[?*"<>|]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  return `${clean(artist)} - ${clean(title)}${version ? ` (${clean(version)})` : ""}.${format.toLowerCase()}`;
-}
-
-/** A file's Spotify match, with a Use toggle; or a Look up button. */
-function SpotifyDetails({
-  m,
-  onUse,
-  onLookUp,
-}: {
-  m?: Meta;
-  onUse: (use: boolean) => void;
-  onLookUp: () => void;
-}) {
-  if (!m || m.state === "idle" || m.state === "failed")
-    return (
-      <button
-        onClick={onLookUp}
-        title="Find this file on Deezer"
-        className="w-48 shrink-0 truncate rounded px-1.5 py-0.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-      >
-        {m?.state === "failed" ? "Couldn’t check Deezer · Retry" : "Look up"}
-      </button>
-    );
-  if (m.state === "looking")
-    return (
-      <span className="flex w-48 shrink-0 items-center gap-1 text-xs text-muted-foreground">
-        <Loader2 className="h-3 w-3 animate-spin" /> Looking up…
-      </span>
-    );
-  if (m.state === "none" || !m.match)
-    return (
-      <span className="w-48 shrink-0 text-xs text-muted-foreground">
-        Not found on Deezer
-      </span>
-    );
-  const t = m.match;
-  return (
-    <label
-      className="flex w-48 shrink-0 cursor-pointer items-center gap-2"
-      title={`${t.artist} – ${t.title}${t.version ? ` (${t.version})` : ""}${t.album ? ` · ${t.album}` : ""}${t.release_date ? ` · ${t.release_date.slice(0, 4)}` : ""}`}
-    >
-      <input
-        type="checkbox"
-        checked={m.use}
-        onChange={(e) => onUse(e.target.checked)}
-        className="h-3.5 w-3.5 shrink-0 accent-[hsl(var(--primary))]"
-        aria-label="Use these details"
-      />
-      {t.image ? (
-        <img
-          src={t.image}
-          alt=""
-          className="h-7 w-7 shrink-0 rounded object-cover"
-        />
-      ) : (
-        <span className="h-7 w-7 shrink-0 rounded bg-muted" />
-      )}
-      <span className="min-w-0 text-[11px] leading-tight">
-        <span className="block truncate">
-          {t.title}
-          {t.version ? ` (${t.version})` : ""}
-        </span>
-        <span className="block truncate text-muted-foreground">
-          {m.kind === "original" ? "Original only · " : ""}
-          {t.album ?? t.artist}
-          {t.release_date ? ` · ${t.release_date.slice(0, 4)}` : ""}
-        </span>
-      </span>
-    </label>
   );
 }

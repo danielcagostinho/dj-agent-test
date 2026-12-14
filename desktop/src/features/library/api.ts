@@ -1,6 +1,9 @@
 // The library feature's calls to the sidecar (the shared helpers are in lib/http.ts).
 import { type SpotifyTrack, spotifyJSON } from "@/features/spotify/api";
 import { API_BASE, AUTH, getJSON, sendJSON } from "@/lib/http";
+import type { StagingDetails } from "@/features/staging/api";
+import type { StagingForm } from "@/features/staging/StagingEditor";
+import { approveBody } from "@/features/staging/approve";
 
 // ---- Library metadata -------------------------------------------------------------
 
@@ -64,7 +67,6 @@ export const metadata = {
   confirmExact: () =>
     spotifyJSON<{ confirmed: number }>("POST", "/api/metadata/confirm-exact"),
 };
-
 
 // ---- Quality check -------------------------------------------------------------
 
@@ -202,6 +204,17 @@ async function importJSON<T>(path: string, body: unknown): Promise<T> {
 }
 
 export const importApi = {
+  /** A file's details to review, from its tags or name. */
+  suggestion: (path: string) =>
+    getJSON<StagingDetails>(
+      `/api/import/suggestion?path=${encodeURIComponent(path)}`,
+    ),
+  /** Copy one reviewed file into `folder`, tagging the copy (never the original). */
+  approve: (path: string, form: StagingForm, folder: string) =>
+    importJSON<{ to: string; name: string }>("/api/import/approve", {
+      ...approveBody(path, form),
+      folder,
+    }),
   preview: (source: string) =>
     importJSON<{ source: string; items: ImportItem[]; folders: string[] }>(
       "/api/import/preview",
