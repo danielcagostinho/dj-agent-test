@@ -18,9 +18,11 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from api import shared
 from dj_agent import soulseek
 from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
 from dj_agent.downloads import DownloadLog
+from dj_agent.metadata import lookup
 from dj_agent.slskd_runtime import SlskdRuntime
 from dj_agent.soulseek_watch import (
     FoundStore,
@@ -259,6 +261,35 @@ def soulseek_watch(req: WatchIn) -> dict:
     """Mark a wish to be checked on Soulseek every day (or stop)."""
     _soulseek_on()
     return soulseek_found.watch(req.uri, req.on)
+
+
+class WatchTrackIn(BaseModel):
+    artist: str
+    title: str
+    version: str = ""
+    # Where it was found (e.g. the saved set), kept on a new wish.
+    source: dict | None = None
+
+
+@router.post("/api/soulseek/watch-track")
+def soulseek_watch_track(req: WatchTrackIn) -> dict:
+    """Watch a track that may not be on the wishlist yet: its wish (the same
+    cut already wished for, else added: the Deezer track if it's the exact cut,
+    else as written), marked to be checked on Soulseek every day."""
+    _soulseek_on()
+    if not req.artist.strip() or not req.title.strip():
+        raise HTTPException(status_code=400, detail="a track needs an artist and a title")
+    want = {"artist": req.artist, "title": req.title, "version": req.version}
+    wish = shared.wishlist.find(want)
+    if wish is None:
+        entry: dict = {}
+        with contextlib.suppress(Exception):  # Deezer unreachable: as written
+            entry = lookup(want, shared.catalogue.search_tracks)
+        if entry.get("match") == "exact" and entry.get("spotify"):
+            wish, _ = shared.wishlist.add(entry["spotify"], source=req.source)
+        else:
+            wish = shared.wishlist.add_manual(want, source=req.source)
+    return {"uri": wish["uri"], "found": soulseek_found.watch(wish["uri"], True)}
 
 
 @router.delete("/api/soulseek/settings")

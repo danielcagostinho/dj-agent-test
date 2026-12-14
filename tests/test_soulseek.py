@@ -664,3 +664,78 @@ def test_progress_only_shows_once_data_is_coming_in():
     got = download_state({"state": "InProgress", "bytesTransferred": 0, "size": 100})
     assert got == {"state": "queued", "percent": 0}
     assert download_state({"state": "Completed, Succeeded"})["percent"] == 100
+
+
+def _watch_client(monkeypatch, tmp_path, search):
+    from fastapi.testclient import TestClient
+
+    from api import server, shared
+    from dj_agent.config import Config
+    from dj_agent.soulseek_watch import FoundStore
+    from dj_agent.wishlist import WishlistStore
+
+    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    monkeypatch.setattr(shared, "wishlist", WishlistStore(tmp_path / "wishlist.json"))
+    monkeypatch.setattr(sk, "soulseek_found", FoundStore(tmp_path / "found.json"))
+
+    class Catalogue:
+        def search_tracks(self, q):
+            return search(q)
+
+    monkeypatch.setattr(shared, "catalogue", Catalogue())
+    monkeypatch.setattr(sk, "lookup", lambda row, s: sk_lookup(row, s))
+    return TestClient(server.api, base_url="http://127.0.0.1"), shared
+
+
+def sk_lookup(row, search):
+    from dj_agent.metadata import lookup
+
+    return lookup(row, search, sleep=lambda s: None)
+
+
+GLUE_DEEZER = {
+    "uri": "deezer:track:1",
+    "artist": "Bicep",
+    "artists": ["Bicep"],
+    "title": "Glue",
+    "version": "",
+    "album": "Glue",
+}
+
+
+def test_watching_a_track_not_on_the_wishlist_adds_it(monkeypatch, tmp_path):
+    client, shared = _watch_client(monkeypatch, tmp_path, lambda q: [GLUE_DEEZER])
+
+    res = client.post("/api/soulseek/watch-track", json={"artist": "Bicep", "title": "Glue"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["uri"] == "deezer:track:1"  # found on Deezer: a proper wish
+    (wish,) = shared.wishlist.all()
+    assert wish["uri"] == "deezer:track:1"
+    assert sk.soulseek_found.get("deezer:track:1")["watched"] is True
+
+
+def test_a_track_deezer_doesnt_have_is_wished_for_as_written(monkeypatch, tmp_path):
+    client, shared = _watch_client(monkeypatch, tmp_path, lambda q: [])
+
+    uri = client.post(
+        "/api/soulseek/watch-track",
+        json={"artist": "Ray Volpe", "title": "Torch Dub", "version": "VIP"},
+    ).json()["uri"]
+
+    assert uri.startswith("manual:")
+    (wish,) = shared.wishlist.all()
+    assert (wish["artist"], wish["title"], wish["version"]) == ("Ray Volpe", "Torch Dub", "VIP")
+    assert sk.soulseek_found.get(uri)["watched"] is True
+
+
+def test_watching_a_track_already_wished_for_reuses_its_wish(monkeypatch, tmp_path):
+    client, shared = _watch_client(monkeypatch, tmp_path, lambda q: [GLUE_DEEZER])
+    shared.wishlist.add({**GLUE_DEEZER, "uri": "spotify:track:glue"})
+
+    uri = client.post(
+        "/api/soulseek/watch-track", json={"artist": "Bicep", "title": "Glue"}
+    ).json()["uri"]
+
+    assert uri == "spotify:track:glue"
+    assert len(shared.wishlist.all()) == 1

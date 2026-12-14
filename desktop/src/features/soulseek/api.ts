@@ -130,6 +130,19 @@ export const soulseekApi = {
       folder,
       keep_folders,
     }),
+  /** Watch a track that may not be on the wishlist: it's added (from Deezer
+   *  if it's there, else as written). Returns its wish's uri. */
+  watchTrack: (want: DownloadWant, source?: Record<string, unknown>) =>
+    slskdJSON<{ uri: string; found: SoulseekFind }>(
+      "POST",
+      "/api/soulseek/watch-track",
+      {
+        artist: want.artist,
+        title: want.title,
+        version: want.version,
+        source: source ?? null,
+      },
+    ),
   watch: (uri: string, on: boolean) =>
     slskdJSON<SoulseekFind>("PUT", "/api/soulseek/watch", { uri, on }),
   searchState: (id: string) =>

@@ -151,6 +151,27 @@ class WishlistStore:
             self._save()
             return item, True
 
+    def find(self, track: dict) -> dict | None:
+        """The wish for this track (same ID, or the same cut), if any."""
+        with self._lock:
+            return next(
+                (
+                    dict(i)
+                    for i in self._items
+                    if i["uri"] == track.get("uri") or (not _is_id(i) and _same_song(i, track))
+                ),
+                None,
+            )
+
+    def add_manual(self, line: dict, *, source: dict | None = None) -> dict:
+        """Wish for one track as written (`add_unmatched`), returning its wish
+        (the existing one if that cut is already wished for)."""
+        self.add_unmatched([line], source=source)
+        found = self.find(line)
+        if found is None:  # e.g. no artist or title to go on
+            raise ValueError("a wish needs an artist and a title")
+        return found
+
     def wished(self, track: dict) -> bool:
         """Is this track (same ID or same cut) already on the wishlist?"""
         with self._lock:

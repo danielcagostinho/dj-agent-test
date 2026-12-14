@@ -44,12 +44,21 @@ export function SoulseekSearch({
 }) {
   const transfers = useTransferList();
   const [watched, setWatched] = useState(initiallyWatched);
+  // The wish it is: known, or made when Watch adds it to the wishlist.
+  const [wishUri, setWishUri] = useState(want.uri);
+  const [addedToWishlist, setAddedToWishlist] = useState(false);
   async function toggleWatch() {
-    if (!want.uri) return;
     const next = !watched;
     setWatched(next);
     try {
-      await soulseekApi.watch(want.uri, next);
+      if (!wishUri) {
+        // Not on the wishlist yet: Watch adds it there, then watches it.
+        const r = await soulseekApi.watchTrack(want);
+        setWishUri(r.uri);
+        setAddedToWishlist(true);
+      } else {
+        await soulseekApi.watch(wishUri, next);
+      }
       onWatchChange?.();
     } catch {
       setWatched(!next);
@@ -181,7 +190,8 @@ export function SoulseekSearch({
     const key = `${r.username}|${r.filename}`;
     setQueued((q) => ({ ...q, [key]: "busy" }));
     try {
-      await soulseekApi.download(r, want);
+      // For its wish (including one Watch just added).
+      await soulseekApi.download(r, { ...want, uri: wishUri });
       setQueued((q) => ({ ...q, [key]: "queued" }));
       void transfers.reload();
     } catch {
@@ -431,24 +441,29 @@ export function SoulseekSearch({
           Downloads.
         </p>
         <div className="flex shrink-0 gap-2">
-          {want.uri && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void toggleWatch()}
-              aria-pressed={watched}
-              className={cn(
-                watched && "border-sky-500/40 text-sky-300 hover:text-sky-200",
-              )}
-              title={
-                watched
-                  ? "Watching: Soulseek is checked for this song once a day. Click to stop."
-                  : "Check Soulseek for this song once a day, and tell me when it's there"
-              }
-            >
-              <Eye className="h-3.5 w-3.5" /> {watched ? "Watching" : "Watch"}
-            </Button>
+          {addedToWishlist && (
+            <span className="self-center text-xs text-sky-300">
+              Added to your wishlist
+            </span>
           )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void toggleWatch()}
+            aria-pressed={watched}
+            className={cn(
+              watched && "border-sky-500/40 text-sky-300 hover:text-sky-200",
+            )}
+            title={
+              watched
+                ? "Watching: Soulseek is checked for this song once a day. Click to stop."
+                : wishUri
+                  ? "Check Soulseek for this song once a day, and tell me when it's there"
+                  : "Add it to your wishlist and check Soulseek for it once a day; you're told when it's there"
+            }
+          >
+            <Eye className="h-3.5 w-3.5" /> {watched ? "Watching" : "Watch"}
+          </Button>
           <Button
             size="sm"
             variant="ghost"
