@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from dj_agent.rekordbox import RekordboxCollection, location_to_path, read_collection
+from dj_agent.rekordbox import (
+    RekordboxCollection,
+    location_to_path,
+    path_to_location,
+    read_collection,
+)
 
 
 def _xml(tmp_path: Path, locations: list[str]) -> Path:
@@ -150,7 +155,9 @@ def test_library_rows_say_whether_rekordbox_has_them(monkeypatch, tmp_path):
 def test_without_an_export_rows_say_nothing(monkeypatch, tmp_path):
     client, _ = _client(monkeypatch, tmp_path, None, [{"path": "/x.mp3", "bpm": 1, "key": "1A"}])
     assert "rekordbox" not in client.get("/api/library").json()["rows"][0]
-    assert client.get("/api/rekordbox").json() == {"path": None}
+    status = client.get("/api/rekordbox").json()
+    assert status["path"] is None
+    assert status["import"]["sets"] == [] and "written_at" in status["import"]
 
 
 def test_an_export_that_cant_be_read_says_so(monkeypatch, tmp_path):
@@ -181,3 +188,118 @@ def test_a_new_export_reloads_the_library(monkeypatch, tmp_path):
     before = client.get("/api/folders/changes").json()["library"]
     os.utime(xml, (1, 1))
     assert client.get("/api/folders/changes").json()["library"] != before
+
+
+# ---- Playlists for Rekordbox to import (the app's own file) -----------------
+
+
+def test_a_path_is_a_location_rekordbox_reads_back():
+    for p in ["/Users/me/Music/Bicep - Glue (Original Mix).flac", "/Users/me/Café & Co's #1.mp3"]:
+        loc = path_to_location(p)
+        assert loc.startswith("file://localhost/") and " " not in loc
+        assert location_to_path(loc) == p
+    assert path_to_location("C:\\Music\\A - B.mp3") == "file://localhost/C:/Music/A%20-%20B.mp3"
+
+
+def test_import_xml_has_the_tracks_once_and_each_playlist(tmp_path):
+    from dj_agent.rekordbox import build_import_xml
+
+    a = {
+        "path": "/m/A - One (Extended Mix).mp3",
+        "artist": "A",
+        "title": "One",
+        "version": "Extended Mix",
+        "album": "LP",
+        "year": "2024",
+        "bpm": 126.0,
+        "key": "8A",
+    }
+    b = {"path": "/m/B - Two.flac", "artist": "B", "title": "Two", "version": ""}
+    xml = build_import_xml([("Not in Rekordbox", [a, b]), ("Boiler Room", [b, a, b])])
+    p = tmp_path / "import.xml"
+    p.write_text(xml, encoding="utf-8")
+
+    # It reads as a collection (the same reader as the user's export).
+    assert read_collection(p).tracks == 2
+
+    import xml.etree.ElementTree as ET
+
+    root = ET.parse(p).getroot()
+    tracks = root.find("COLLECTION").findall("TRACK")
+    assert root.find("COLLECTION").get("Entries") == "2"
+    one = tracks[0]
+    assert one.get("Name") == "One (Extended Mix)" and one.get("Artist") == "A"
+    assert one.get("AverageBpm") == "126.00" and one.get("Tonality") is None
+    assert one.get("Album") == "LP" and one.get("Year") == "2024"
+    assert tracks[1].get("Name") == "Two" and tracks[1].get("AverageBpm") is None
+    ids = {t.get("Location"): t.get("TrackID") for t in tracks}
+
+    rootnode = root.find("PLAYLISTS").find("NODE")
+    assert rootnode.get("Type") == "0" and rootnode.get("Name") == "ROOT"
+    assert rootnode.get("Count") == "2"
+    lists = rootnode.findall("NODE")
+    assert [(n.get("Name"), n.get("Type"), n.get("Entries")) for n in lists] == [
+        ("Not in Rekordbox", "1", "2"),
+        ("Boiler Room", "1", "2"),  # a track twice in a set: once
+    ]
+    keys = [t.get("Key") for t in lists[1].findall("TRACK")]
+    assert keys == [ids[path_to_location(b["path"])], ids[path_to_location(a["path"])]]
+
+
+def test_playlists_for_rekordbox_are_written_to_the_apps_own_file(monkeypatch, tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.sets import SetsStore, parse_set_url
+
+    a = tmp_path / "A - One.mp3"
+    b = tmp_path / "B - Two (Extended Mix).mp3"
+    for f in (a, b):
+        f.write_bytes(b"x")
+    xml = _xml(tmp_path, ["file://localhost" + str(a)])
+    rows = [
+        {"path": str(a), "artist": "A", "title": "One", "version": ""},
+        {"path": str(b), "artist": "B", "title": "Two", "version": "Extended Mix"},
+    ]
+    client, _ = _client(monkeypatch, tmp_path, xml, rows)
+    store = SetsStore(tmp_path / "sets.json")
+    s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "Boiler Room"})
+    store.set_tracklist(
+        s["id"],
+        text="0:00 B - Two (Extended Mix)\n1:00 ID - ID\n2:00 A - One\n3:00 C - Gone",
+        url=None,
+    )
+    monkeypatch.setattr(server.shared, "sets", store)
+    target = tmp_path / "app" / "rekordbox-import.xml"
+    monkeypatch.setattr(server, "REKORDBOX_IMPORT_PATH", target)
+    chosen: list[str] = []
+
+    def set_set(set_id, on):
+        chosen[:] = [x for x in chosen if x != set_id] + ([set_id] if on else [])
+
+    monkeypatch.setattr(server, "set_rekordbox_set", set_set)
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(
+            library_path=str(tmp_path), rekordbox_xml=str(xml), rekordbox_sets=list(chosen)
+        ),
+    )
+
+    res = client.post("/api/rekordbox/import").json()
+    assert res["playlists"] == [{"name": "Not in Rekordbox", "tracks": 1}]
+    assert res["path"] == str(target) and res["written_at"]
+
+    res = client.put(f"/api/rekordbox/sets/{s['id']}", json={"on": True}).json()
+    assert res["playlists"] == [
+        {"name": "Not in Rekordbox", "tracks": 1},
+        {"name": "Boiler Room", "tracks": 2},
+    ]
+    assert res["sets"] == [s["id"]]
+    lists = ET.parse(target).getroot().find("PLAYLISTS").find("NODE").findall("NODE")
+    assert [n.get("Name") for n in lists] == ["Not in Rekordbox", "Boiler Room"]
+
+    assert client.put("/api/rekordbox/sets/nope", json={"on": True}).status_code == 404
+    res = client.put(f"/api/rekordbox/sets/{s['id']}", json={"on": False}).json()
+    assert [p["name"] for p in res["playlists"]] == ["Not in Rekordbox"]

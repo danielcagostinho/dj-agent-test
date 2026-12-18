@@ -40,6 +40,7 @@ from dj_agent.config import (
     set_feature,
     set_history,
     set_playlist_hidden,
+    set_rekordbox_set,
     set_rekordbox_xml,
 )
 from dj_agent.covers import CoverCache
@@ -51,10 +52,11 @@ from dj_agent.library import (
     count_audio_files,
     folder_fingerprint,
 )
+from dj_agent.match import LibraryIndex
 from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.quality import QualityCache, QualityScanner
-from dj_agent.rekordbox import RekordboxCollection, read_collection
+from dj_agent.rekordbox import RekordboxCollection, build_import_xml, read_collection
 from dj_agent.spotify import (
     NotConnected,
     RateLimited,
@@ -279,18 +281,85 @@ def _rekordbox() -> tuple[RekordboxCollection | None, str | None]:
 @api.get("/api/rekordbox")
 def rekordbox_status() -> dict:
     """The chosen export: when it was made, how many tracks, which of them
-    point at files that are gone."""
-    path = load_config().rekordbox_xml
-    if not path:
-        return {"path": None}
+    point at files that are gone. And the app's playlists for Rekordbox."""
+    cfg = load_config()
+    out: dict = {"path": cfg.rekordbox_xml, "import": _rekordbox_import_state(cfg)}
+    if not cfg.rekordbox_xml:
+        return out
     rb, error = _rekordbox()
     return {
-        "path": path,
-        "exported_at": _rekordbox_mtime(path),
+        **out,
+        "exported_at": _rekordbox_mtime(cfg.rekordbox_xml),
         "tracks": rb.tracks if rb else 0,
         "missing": rb.missing()[:500] if rb else [],
         "error": error,
     }
+
+
+# Playlists for Rekordbox to import: "Not in Rekordbox" (from the export) and
+# each set sent to it (its owned tracks), in one file of the app's own, which
+# Rekordbox shows under "rekordbox xml" once chosen in its preferences. Written
+# when the user asks (and when a set is sent); never Rekordbox's own files.
+REKORDBOX_IMPORT_PATH = Path(DEFAULT_CONFIG_PATH).parent / "rekordbox-import.xml"
+NOT_IN_REKORDBOX = "Not in Rekordbox"
+
+
+def _rekordbox_import_state(cfg) -> dict:
+    path = Path(REKORDBOX_IMPORT_PATH)
+    return {
+        "path": str(path),
+        "written_at": _rekordbox_mtime(str(path)) or None,
+        "sets": list(cfg.rekordbox_sets),
+    }
+
+
+def _write_rekordbox_import() -> dict:
+    cfg = load_config()
+    if not cfg.library_path or not Path(cfg.library_path).is_dir():
+        raise HTTPException(status_code=400, detail="choose a library folder first")
+    rows = dj.library_view()
+    playlists: list[tuple[str, list[dict]]] = []
+    rb, _ = _rekordbox()
+    if rb is not None:
+        playlists.append(
+            (NOT_IN_REKORDBOX, [r for r in rows if r.get("path") and rb.status(r["path"]) == "out"])
+        )
+    index = LibraryIndex(rows)
+    by_id = {s["id"]: s for s in shared.sets.all()}
+    for set_id in cfg.rekordbox_sets:
+        s = by_id.get(set_id)
+        if s:
+            playlists.append((s["title"], sets_routes.owned_rows(s.get("tracklist") or [], index)))
+    path = Path(REKORDBOX_IMPORT_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(build_import_xml(playlists), encoding="utf-8")
+    tmp.replace(path)
+    return {
+        **_rekordbox_import_state(cfg),
+        "playlists": [
+            {"name": name, "tracks": len({t["path"] for t in tracks})} for name, tracks in playlists
+        ],
+    }
+
+
+@api.post("/api/rekordbox/import")
+def rekordbox_import() -> dict:
+    """Write (again) the playlists file for Rekordbox to import."""
+    return _write_rekordbox_import()
+
+
+class RekordboxSetIn(BaseModel):
+    on: bool
+
+
+@api.put("/api/rekordbox/sets/{set_id}")
+def rekordbox_set(set_id: str, req: RekordboxSetIn) -> dict:
+    """Send a saved set to Rekordbox as a playlist (or stop), and write the file."""
+    if req.on and not any(s["id"] == set_id for s in shared.sets.all()):
+        raise HTTPException(status_code=404, detail="no such set")
+    set_rekordbox_set(set_id, req.on)
+    return _write_rekordbox_import()
 
 
 # Buy on iTunes (a click in a track's Buy menu): the iTunes Store page Apple's

@@ -1,9 +1,13 @@
 // Settings → Rekordbox: choose Rekordbox's exported collection, so the
 // Library can show which tracks it doesn't have yet.
-import { ChevronDown, FileCode2, Loader2 } from "lucide-react";
+import { Check, ChevronDown, Copy, FileCode2, ListMusic, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { type RekordboxStatus, rekordboxApi } from "@/features/rekordbox/api";
+import {
+  type RekordboxImport,
+  type RekordboxStatus,
+  rekordboxApi,
+} from "@/features/rekordbox/api";
 import { baseName } from "@/lib/files";
 import { ago } from "@/lib/time";
 
@@ -142,6 +146,132 @@ export function RekordboxSettings() {
         )}
         {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
       </div>
+      {status && (
+        <RekordboxPlaylists
+          state={status.import}
+          hasExport={!!status.path && !status.error}
+          onWritten={() => void load()}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The app's playlists file for Rekordbox: what's in it, where it is, how to
+ *  point Rekordbox at it once, and writing it again. */
+function RekordboxPlaylists({
+  state,
+  hasExport,
+  onWritten,
+}: {
+  state: RekordboxImport;
+  hasExport: boolean;
+  onWritten: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [written, setWritten] = useState<RekordboxImport["playlists"]>();
+  const [copied, setCopied] = useState(false);
+
+  async function write() {
+    setBusy(true);
+    setError(null);
+    try {
+      setWritten((await rekordboxApi.writeImport()).playlists);
+      onWritten();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function copy() {
+    void navigator.clipboard.writeText(state.path).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  }
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 text-sm">
+      <div className="flex items-start gap-3">
+        <ListMusic className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">Playlists for Rekordbox</div>
+          <p className="mt-1 text-muted-foreground">
+            The app writes playlists for Rekordbox to import:{" "}
+            {hasExport ? (
+              <span className="text-foreground">Not in Rekordbox</span>
+            ) : (
+              "Not in Rekordbox (once you choose an export above)"
+            )}
+            , and each set you send from its tracklist’s ⋯ menu (
+            {state.sets.length === 0
+              ? "none yet"
+              : `${state.sets.length} so far`}
+            ). It writes its own file; Rekordbox’s library is never changed.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => void write()}
+        >
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+          {state.written_at ? "Update" : "Write playlists"}
+        </Button>
+      </div>
+      {written && (
+        <ul className="ml-7 mt-2 space-y-0.5 text-xs text-muted-foreground">
+          {written.length === 0 ? (
+            <li>Nothing to write yet.</li>
+          ) : (
+            written.map((p) => (
+              <li key={p.name}>
+                <span className="text-foreground">{p.name}</span> ·{" "}
+                {p.tracks} {p.tracks === 1 ? "track" : "tracks"}
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+      {state.written_at && (
+        <div className="ml-7 mt-3 space-y-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <code
+              className="min-w-0 flex-1 truncate rounded bg-background/60 px-2 py-1"
+              title={state.path}
+            >
+              {state.path}
+            </code>
+            <button
+              onClick={copy}
+              title="Copy the file's path"
+              className="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 hover:bg-accent hover:text-foreground"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <p>
+            Written {ago(state.written_at)}. Once, in Rekordbox: Preferences →
+            Advanced → Database → rekordbox xml, set{" "}
+            <span className="text-foreground">Imported Library</span> to this
+            file, and turn on{" "}
+            <span className="text-foreground">rekordbox xml</span> in
+            Preferences → View → Layout. The playlists then show under
+            rekordbox xml in the sidebar (refresh it after an update): drag one
+            onto Playlists to import it.
+          </p>
+        </div>
+      )}
+      {error && <p className="ml-7 mt-2 text-xs text-red-300">{error}</p>}
     </div>
   );
 }

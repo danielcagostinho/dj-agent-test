@@ -291,6 +291,22 @@ def tracklist_status(req: TracksIn) -> dict:
     return {"tracks": _tracks_status(req.tracks[:500])}
 
 
+def owned_rows(lines: list[dict], library: LibraryIndex) -> list[dict]:
+    """The library rows a tracklist's known tracks are, in its order."""
+    out = []
+    for t in lines:
+        if t.get("id"):
+            continue
+        artist = t.get("artist") or ""
+        track = {
+            "artists": split_artists(artist) or [artist],
+            "title": t.get("title") or "",
+            "version": t.get("version") or "",
+        }
+        out.extend(library.find(track)[:1])
+    return out
+
+
 def _tracks_status(lines: list[dict]) -> list[dict]:
     library = shared.library_index()
     wished = LibraryIndex(

@@ -1,10 +1,22 @@
 // Rekordbox: the user's exported collection XML, which the sidecar compares
 // with the library (read-only; Rekordbox's own database is never opened).
-import { API_BASE, AUTH, getJSON } from "@/lib/http";
+import { API_BASE, AUTH, getJSON, sendJSON } from "@/lib/http";
+
+/** The app's playlists file for Rekordbox to import (its own file). */
+export interface RekordboxImport {
+  path: string;
+  /** When it was last written (seconds), or null if never. */
+  written_at: number | null;
+  /** Saved sets sent to Rekordbox, each a playlist. */
+  sets: string[];
+  /** What was written (only right after writing). */
+  playlists?: { name: string; tracks: number }[];
+}
 
 export interface RekordboxStatus {
   /** The chosen export, or null if none. */
   path: string | null;
+  import: RekordboxImport;
   /** When the export was made (the file's time, seconds). */
   exported_at?: number;
   tracks?: number;
@@ -28,6 +40,15 @@ export const rekordboxApi = {
       throw new Error(body.detail ?? `failed (${res.status})`);
     }
   },
+  /** Write (again) the playlists file: Not in Rekordbox, and sets sent. */
+  writeImport: () => sendJSON<RekordboxImport>("POST", "/api/rekordbox/import"),
+  /** Send a saved set to Rekordbox as a playlist (or stop); writes the file. */
+  sendSet: (setId: string, on: boolean) =>
+    sendJSON<RekordboxImport>(
+      "PUT",
+      `/api/rekordbox/sets/${encodeURIComponent(setId)}`,
+      { on },
+    ),
   pick: () =>
     window.djAgent?.pickRekordboxXml?.() ?? Promise.resolve(null),
 };

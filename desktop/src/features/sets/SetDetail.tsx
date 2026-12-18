@@ -23,6 +23,7 @@ import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
 import { BuyMenu } from "@/features/stores/BuyMenu";
 import { openInLibrary } from "@/features/library/openInLibrary";
+import { rekordboxApi } from "@/features/rekordbox/api";
 import { TracklistImport } from "@/features/wishlist/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
@@ -86,6 +87,34 @@ export function SetDetail({
   const sp = useSpotify();
   const { features } = useFeatures();
   const [added, setAdded] = useState<number | null>(null);
+  // Sent to Rekordbox: a playlist of its owned tracks in the app's file for
+  // Rekordbox to import (Settings → Rekordbox).
+  const [inRekordbox, setInRekordbox] = useState(false);
+  const [rbNote, setRbNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (preview) return;
+    rekordboxApi
+      .status()
+      .then((s) => setInRekordbox(s.import.sets.includes(set.id)))
+      .catch(() => {});
+  }, [preview, set.id]);
+  async function sendToRekordbox(on: boolean) {
+    setRbNote(null);
+    try {
+      const r = await rekordboxApi.sendSet(set.id, on);
+      setInRekordbox(on);
+      const n = r.playlists?.find((p) => p.name === set.title)?.tracks ?? 0;
+      setRbNote(
+        on
+          ? `Sent: a playlist of the ${n} ${n === 1 ? "track" : "tracks"} you own. In Rekordbox, refresh rekordbox xml to see it (set it up once in Settings → Rekordbox).`
+          : "No longer sent to Rekordbox (a playlist already imported there stays).",
+      );
+    } catch (e) {
+      setRbNote(
+        `Couldn’t write the playlist: ${e instanceof Error ? e.message : e}`,
+      );
+    }
+  }
   // A track being looked for on Soulseek (the search and download dialog).
   const [slsk, setSlsk] = useState<{
     artist: string;
@@ -335,6 +364,16 @@ export function SetDetail({
                       : "Connect Spotify (Settings) to make playlists",
                     onSelect: () => setMakingPlaylist(true),
                   },
+                  !preview && {
+                    label: inRekordbox
+                      ? "Stop sending to Rekordbox"
+                      : "Send to Rekordbox",
+                    icon: <ListMusic />,
+                    title: inRekordbox
+                      ? "Leave this set out of the app's playlists for Rekordbox"
+                      : "Add a playlist of this set's tracks you own to the app's playlists for Rekordbox",
+                    onSelect: () => void sendToRekordbox(!inRekordbox),
+                  },
                   wishCount > 0 && {
                     label: `Take ${wishCount} off wishlist`,
                     icon: <X />,
@@ -349,6 +388,18 @@ export function SetDetail({
             </div>
           )}
         </div>
+        {rbNote && (
+          <div className="mb-2 flex items-start justify-end gap-2 text-xs text-muted-foreground">
+            <span className="max-w-xl text-right">{rbNote}</span>
+            <button
+              onClick={() => setRbNote(null)}
+              title="Dismiss"
+              className="shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         {clearing === "ask" && (
           <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
             Take {wishCount} {wishCount === 1 ? "track" : "tracks"} from this

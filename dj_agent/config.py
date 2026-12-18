@@ -41,6 +41,9 @@ class Config:
     # Rekordbox's exported collection XML (File → Export Collection in xml
     # format), to show which library tracks it doesn't have. Read-only.
     rekordbox_xml: str | None = None
+    # Saved sets sent to Rekordbox: each a playlist (its owned tracks) in the
+    # app's import file, with "Not in Rekordbox".
+    rekordbox_sets: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -53,6 +56,7 @@ class Config:
             "preferred_format": self.preferred_format,
             "prefer_extended": self.prefer_extended,
             "rekordbox_xml": self.rekordbox_xml,
+            "rekordbox_sets": list(self.rekordbox_sets),
         }
 
     @classmethod
@@ -76,6 +80,7 @@ class Config:
             ),
             prefer_extended=bool(d.get("prefer_extended", False)),
             rekordbox_xml=d.get("rekordbox_xml") or None,
+            rekordbox_sets=[str(s) for s in d.get("rekordbox_sets") or []],
         )
 
 
@@ -158,6 +163,17 @@ def set_rekordbox_xml(path: str | None, *, config_path: str | Path = DEFAULT_CON
     """Where Rekordbox's exported collection is (None: forget it)."""
     config = load_config(config_path)
     config.rekordbox_xml = path or None
+    save_config(config, config_path)
+    return config
+
+
+def set_rekordbox_set(
+    set_id: str, on: bool, *, config_path: str | Path = DEFAULT_CONFIG_PATH
+) -> Config:
+    """Send a saved set to Rekordbox as a playlist, or stop."""
+    config = load_config(config_path)
+    sets = [s for s in config.rekordbox_sets if s != set_id]
+    config.rekordbox_sets = [*sets, set_id] if on else sets
     save_config(config, config_path)
     return config
 

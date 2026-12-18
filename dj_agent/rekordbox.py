@@ -1,5 +1,7 @@
 """Rekordbox's collection, from the XML it exports (File → Export Collection
-in xml format), to tell which library tracks it doesn't have yet.
+in xml format), to tell which library tracks it doesn't have yet; and playlists
+for Rekordbox to import, in the same format, in the app's own file (Rekordbox
+shows it under "rekordbox xml" once chosen in its preferences).
 
 Read-only, and only that export: Rekordbox's own database (master.db) is never
 opened. Each collection track's `Location` is a file URL; a library file at
@@ -19,6 +21,14 @@ from pathlib import Path, PurePath
 
 from dj_agent.library import _parse_filename
 from dj_agent.match import _version, normalize
+
+
+def path_to_location(path: str) -> str:
+    """A path as a collection track's `Location` (the reverse of the below)."""
+    path = path.replace("\\", "/")
+    if re.match(r"^[A-Za-z]:/", path):  # Windows: "C:/Music/…" → "/C:/Music/…"
+        return "file://localhost/" + path[:2] + urllib.parse.quote(path[2:], safe="/")
+    return "file://localhost" + urllib.parse.quote(path, safe="/")
 
 
 def location_to_path(location: str) -> str:
@@ -84,3 +94,47 @@ def read_collection(xml_path: str | Path) -> RekordboxCollection:
     if not root_seen:
         raise ValueError("not a Rekordbox collection export")
     return RekordboxCollection(paths)
+
+
+def _name(t: dict) -> str:
+    version = (t.get("version") or "").strip()
+    return f"{t.get('title') or ''} ({version})" if version else t.get("title") or ""
+
+
+def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
+    """Playlists of library tracks (path, artist, title, version; album, year,
+    bpm if known) as a Rekordbox XML: each track once in the collection,
+    each playlist in order without repeats."""
+    ids: dict[str, int] = {}
+    root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
+    ET.SubElement(root, "PRODUCT", Name="dj-agent-test", Version="1", Company="")
+    collection = ET.SubElement(root, "COLLECTION")
+    lists = ET.SubElement(ET.SubElement(root, "PLAYLISTS"), "NODE", Type="0", Name="ROOT")
+    lists.set("Count", str(len(playlists)))
+    for name, tracks in playlists:
+        node = ET.SubElement(lists, "NODE", Name=name, Type="1", KeyType="0")
+        seen: set[str] = set()
+        for t in tracks:
+            path = t.get("path")
+            if not path or path in seen:
+                continue
+            seen.add(path)
+            if path not in ids:
+                ids[path] = len(ids) + 1
+                attrs = {
+                    "TrackID": str(ids[path]),
+                    "Name": _name(t),
+                    "Artist": t.get("artist") or "",
+                    "Album": t.get("album") or "",
+                    "Year": str(t.get("year") or ""),
+                    "AverageBpm": f"{t['bpm']:.2f}" if t.get("bpm") else "",
+                    # No key: the library's are Camelot ("8A"), Rekordbox's
+                    # musical ("Am"); it works keys out itself on import.
+                    "Location": path_to_location(path),
+                }
+                ET.SubElement(collection, "TRACK", {k: v for k, v in attrs.items() if v})
+            ET.SubElement(node, "TRACK", Key=str(ids[path]))
+        node.set("Entries", str(len(seen)))
+    collection.set("Entries", str(len(ids)))
+    ET.indent(root)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"

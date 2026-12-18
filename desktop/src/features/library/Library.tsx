@@ -36,6 +36,7 @@ import { Select } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { libraryApi } from "@/features/library/api";
+import { rekordboxApi } from "@/features/rekordbox/api";
 import { type LibraryResponse, type LibraryRow, api } from "@/lib/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { CamelotKey, camelotOrder } from "@/features/library/CamelotKey";
@@ -145,6 +146,25 @@ export function LibraryView({
   const [fmt, setFmt] = useState<string>("all");
   // Rekordbox: every track, or only those it doesn't have (or has elsewhere).
   const [rb, setRb] = useState<"all" | "out" | "moved">("all");
+  // "Send to Rekordbox": the Not in Rekordbox playlist, written for Rekordbox
+  // to import (Settings → Rekordbox), and what came of it.
+  const [rbSent, setRbSent] = useState<
+    "busy" | { tracks: number; setUp: boolean } | { error: string } | null
+  >(null);
+  async function sendToRekordbox() {
+    setRbSent("busy");
+    try {
+      const before = await rekordboxApi.status().catch(() => null);
+      const r = await rekordboxApi.writeImport();
+      setRbSent({
+        tracks:
+          r.playlists?.find((p) => p.name === "Not in Rekordbox")?.tracks ?? 0,
+        setUp: !!before?.import.written_at,
+      });
+    } catch (e) {
+      setRbSent({ error: e instanceof Error ? e.message : String(e) });
+    }
+  }
   const [sort, setSort] = useState<Sort | null>(null);
   const { current, isPlaying, play, toggle } = usePlayer();
   const md = useMetadata();
@@ -454,6 +474,29 @@ export function LibraryView({
                   </option>
                 )}
               </Select>
+            )}
+            {rekordbox && rb === "out" && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={rbSent === "busy"}
+                onClick={() => void sendToRekordbox()}
+                title="Write a Not in Rekordbox playlist (all of them, whatever the search) for Rekordbox to import"
+              >
+                {rbSent === "busy" && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                Send to Rekordbox
+              </Button>
+            )}
+            {rbSent && rbSent !== "busy" && (
+              <span className="text-xs text-muted-foreground">
+                {"error" in rbSent
+                  ? `Couldn’t write it: ${rbSent.error}`
+                  : rbSent.setUp
+                    ? `Updated (${rbSent.tracks}): in Rekordbox, refresh rekordbox xml.`
+                    : `Written (${rbSent.tracks}). Point Rekordbox at it once: Settings → Rekordbox.`}
+              </span>
             )}
             <span className="ml-auto text-sm text-muted-foreground">
               {rows.length.toLocaleString()} of{" "}

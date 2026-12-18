@@ -167,3 +167,15 @@ def test_buy_buttons_are_behind_a_flag_off_by_default(tmp_path):
     assert set_feature("stores", True, config_path=path).features["stores"] is True
     with pytest.raises(ValueError):
         set_feature("nope", True, config_path=path)
+
+
+def test_sets_sent_to_rekordbox_are_kept_in_order(tmp_path):
+    from dj_agent.config import load_config, set_rekordbox_set
+
+    path = tmp_path / "config.json"
+    set_rekordbox_set("a", True, config_path=path)
+    set_rekordbox_set("b", True, config_path=path)
+    set_rekordbox_set("a", True, config_path=path)
+    assert load_config(path).rekordbox_sets == ["b", "a"]
+    set_rekordbox_set("b", False, config_path=path)
+    assert load_config(path).rekordbox_sets == ["a"]

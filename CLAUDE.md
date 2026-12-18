@@ -197,6 +197,17 @@ shows it missing) or "out". The Library counts and filters "Not in Rekordbox".
 are gone. The export is re-read when its file changes, and its time is part of
 the library's change fingerprint, so a new export reloads the Library.
 
+Going the other way, the app writes playlists for Rekordbox to import, in its
+own file (`~/.dj-agent-test-app/rekordbox-import.xml`, `build_import_xml`, the
+same XML format): "Not in Rekordbox" (needs the export) and each saved set the
+user sent (`Config.rekordbox_sets`; a set's tracklist ⋯ menu → Send to
+Rekordbox), its owned tracks in order. Written only on request
+(`POST /api/rekordbox/import`: Settings → Rekordbox, or Library → Send to
+Rekordbox; `PUT /api/rekordbox/sets/{id}`). The user points Rekordbox at it once
+(Preferences → Advanced → Database → rekordbox xml → Imported Library) and drags
+playlists in from the "rekordbox xml" tree. No keys in it: the library's are
+Camelot, Rekordbox's musical; it analyses them on import.
+
 ## 1001Tracklists panel
 
 `main.cjs` shows 1001tracklists.com in a `WebContentsView` laid over the
