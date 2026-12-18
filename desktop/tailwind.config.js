@@ -43,6 +43,11 @@ export default {
         },
       },
       keyframes: {
+        // A stripe crossing the bar: waiting, with no amount to show yet.
+        sweep: {
+          from: { transform: "translateX(-100%)" },
+          to: { transform: "translateX(500%)" },
+        },
         "fade-in": {
           from: { opacity: "0", transform: "translateY(8px)" },
           to: { opacity: "1", transform: "translateY(0)" },
@@ -58,6 +63,7 @@ export default {
         },
       },
       animation: {
+        sweep: "sweep 1.4s ease-in-out infinite",
         "fade-in": "fade-in 250ms ease-out both",
         "fade-out": "fade-out 150ms ease-in both",
         appear: "appear 300ms ease-out both",

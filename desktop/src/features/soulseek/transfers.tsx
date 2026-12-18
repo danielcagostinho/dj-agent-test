@@ -80,7 +80,7 @@ export function ProgressBar({
         className={cn(
           "h-full rounded-full transition-[width] duration-700",
           t.state === "queued"
-            ? "w-1/5 animate-pulse bg-muted-foreground/50"
+            ? "w-1/5 animate-sweep bg-muted-foreground/40"
             : finished
               ? "bg-emerald-400"
               : "bg-sky-400",
