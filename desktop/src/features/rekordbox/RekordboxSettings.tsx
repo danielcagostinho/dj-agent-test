@@ -1,6 +1,13 @@
 // Settings → Rekordbox: choose Rekordbox's exported collection, so the
 // Library can show which tracks it doesn't have yet.
-import { Check, ChevronDown, Copy, FileCode2, ListMusic, Loader2 } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  FileCode2,
+  ListMusic,
+  Loader2,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,6 +15,7 @@ import {
   type RekordboxStatus,
   rekordboxApi,
 } from "@/features/rekordbox/api";
+import { RekordboxGuide } from "@/features/rekordbox/RekordboxGuide";
 import { baseName } from "@/lib/files";
 import { ago } from "@/lib/time";
 
@@ -16,6 +24,7 @@ export function RekordboxSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMissing, setShowMissing] = useState(false);
+  const [guide, setGuide] = useState(false);
 
   const load = useCallback(
     () =>
@@ -49,7 +58,21 @@ export function RekordboxSettings() {
   const missing = status?.missing ?? [];
   return (
     <div className="mt-8 space-y-2">
-      <label className="block text-xs text-muted-foreground">Rekordbox</label>
+      <div className="flex items-baseline justify-between">
+        <label className="block text-xs text-muted-foreground">Rekordbox</label>
+        <button
+          onClick={() => setGuide(true)}
+          className="text-xs text-primary hover:underline"
+        >
+          How syncing works
+        </button>
+      </div>
+      {guide && (
+        <RekordboxGuide
+          onClose={() => setGuide(false)}
+          onChange={() => void load()}
+        />
+      )}
       <div className="rounded-lg border border-border bg-card p-4 text-sm">
         {!status?.path ? (
           <>
@@ -59,8 +82,8 @@ export function RekordboxSettings() {
               <span className="text-foreground">
                 File → Export Collection in xml format
               </span>
-              , save it anywhere, then choose that file here. The app only
-              reads it; Rekordbox itself is never changed.
+              , save it anywhere, then choose that file here. The app only reads
+              it; Rekordbox itself is never changed.
             </p>
             <Button
               className="mt-3"
@@ -230,8 +253,8 @@ function RekordboxPlaylists({
           ) : (
             written.map((p) => (
               <li key={p.name}>
-                <span className="text-foreground">{p.name}</span> ·{" "}
-                {p.tracks} {p.tracks === 1 ? "track" : "tracks"}
+                <span className="text-foreground">{p.name}</span> · {p.tracks}{" "}
+                {p.tracks === 1 ? "track" : "tracks"}
               </li>
             ))
           )}
@@ -265,9 +288,9 @@ function RekordboxPlaylists({
             <span className="text-foreground">Imported Library</span> to this
             file, and turn on{" "}
             <span className="text-foreground">rekordbox xml</span> in
-            Preferences → View → Layout. The playlists then show under
-            rekordbox xml in the sidebar (refresh it after an update): drag one
-            onto Playlists to import it.
+            Preferences → View → Layout. The playlists then show under rekordbox
+            xml in the sidebar (refresh it after an update): drag one onto
+            Playlists to import it.
           </p>
         </div>
       )}

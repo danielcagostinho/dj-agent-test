@@ -37,6 +37,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { libraryApi } from "@/features/library/api";
 import { rekordboxApi } from "@/features/rekordbox/api";
+import { RekordboxGuide } from "@/features/rekordbox/RekordboxGuide";
 import { type LibraryResponse, type LibraryRow, api } from "@/lib/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { CamelotKey, camelotOrder } from "@/features/library/CamelotKey";
@@ -151,6 +152,7 @@ export function LibraryView({
   const [rbSent, setRbSent] = useState<
     "busy" | { tracks: number; setUp: boolean } | { error: string } | null
   >(null);
+  const [rbGuide, setRbGuide] = useState(false);
   async function sendToRekordbox() {
     setRbSent("busy");
     try {
@@ -336,9 +338,7 @@ export function LibraryView({
           <p className="text-sm text-muted-foreground">Everything you own.</p>
         </div>
         <div className="flex gap-2">
-          {data?.configured && (
-            <MetadataScanButtons md={md} />
-          )}
+          {data?.configured && <MetadataScanButtons md={md} />}
           {data?.configured && window.djAgent?.pickFolder && (
             <Button
               variant="outline"
@@ -495,9 +495,27 @@ export function LibraryView({
                   ? `Couldn’t write it: ${rbSent.error}`
                   : rbSent.setUp
                     ? `Updated (${rbSent.tracks}): in Rekordbox, refresh rekordbox xml.`
-                    : `Written (${rbSent.tracks}). Point Rekordbox at it once: Settings → Rekordbox.`}
+                    : `Written (${rbSent.tracks}).`}{" "}
+                {!("error" in rbSent) && (
+                  <button
+                    onClick={() => setRbGuide(true)}
+                    className="text-primary hover:underline"
+                  >
+                    What next?
+                  </button>
+                )}
               </span>
             )}
+            {rekordbox && rb !== "out" && (
+              <button
+                onClick={() => setRbGuide(true)}
+                title="Keeping Rekordbox in sync, step by step"
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                How syncing works
+              </button>
+            )}
+            {rbGuide && <RekordboxGuide onClose={() => setRbGuide(false)} />}
             <span className="ml-auto text-sm text-muted-foreground">
               {rows.length.toLocaleString()} of{" "}
               {(data?.total ?? 0).toLocaleString()}
