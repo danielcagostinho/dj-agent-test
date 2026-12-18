@@ -141,3 +141,112 @@ def test_the_downloads_panel_shows_progress_then_the_file_in_staging(monkeypatch
 
     assert client.delete(f"/api/soulseek/transfers/{d['id']}").status_code == 204
     assert client.get("/api/soulseek/transfers").json()["downloads"] == []
+
+
+# --- Stuck downloads: found, cancelled, replaced by another file -----------
+
+
+def test_a_download_is_stuck_when_nothing_has_come_in_for_a_while():
+    from dj_agent.downloads import ProgressWatch
+
+    w = ProgressWatch()
+    # Waiting (no bytes): counted from when it was started.
+    assert w.stalled("a", 0, started_at=100, now=150) == 50
+    # Bytes arriving: counted from the last time they changed.
+    assert w.stalled("a", 10, started_at=100, now=200) == 0
+    assert w.stalled("a", 10, started_at=100, now=260) == 60
+    assert w.stalled("a", 20, started_at=100, now=270) == 0
+
+
+def _file(**kw):
+    return {
+        "id": "slskd-1",
+        "filename": "Music\\Bicep - Glue.flac",
+        "state": "Queued, Remotely",
+        "bytesTransferred": 0,
+        "size": 1000,
+        **kw,
+    }
+
+
+def _one_transfer(**kw):
+    return [{"username": "peer", "directories": [{"files": [_file(**kw)]}]}]
+
+
+def _start(client, filename="Music\\Bicep - Glue.flac", username="peer", **extra):
+    res = client.post(
+        "/api/soulseek/download",
+        json={"username": username, "filename": filename, "size": 1000, **WANT, **extra},
+    )
+    assert res.status_code == 202
+    return res
+
+
+def test_a_download_waiting_too_long_or_stalled_is_marked_stuck(monkeypatch, tmp_path):
+    transfers = _one_transfer(placeInQueue=12)
+    client, _ = _api(monkeypatch, tmp_path, transfers)
+    now = [1000.0]
+    monkeypatch.setattr(sk, "_now", lambda: now[0])
+    monkeypatch.setattr(sk, "progress_watch", sk.ProgressWatch())
+    _start(client)
+
+    (d,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert (d["state"], d["stuck"], d["queue_place"]) == ("queued", False, 12)
+
+    now[0] += sk.STUCK_WAITING + 1
+    (d,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert d["stuck"] is True
+
+    # Coming in again: not stuck; then no new bytes for a while: stuck.
+    transfers[0]["directories"][0]["files"][0].update(state="InProgress", bytesTransferred=300)
+    (d,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert (d["state"], d["stuck"]) == ("downloading", False)
+    now[0] += sk.STUCK_STALLED + 1
+    (d,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert d["stuck"] is True
+
+
+def test_cancelling_a_download_stops_it_in_soulseek_and_takes_it_off(monkeypatch, tmp_path):
+    client, _ = _api(monkeypatch, tmp_path, _one_transfer())
+    cancelled = []
+    monkeypatch.setattr(
+        sk, "_cancel_in_slskd", lambda username, filename: cancelled.append((username, filename))
+    )
+    _start(client)
+    (d,) = client.get("/api/soulseek/transfers").json()["downloads"]
+
+    assert client.post(f"/api/soulseek/transfers/{d['id']}/cancel").status_code == 204
+    assert cancelled == [("peer", "Music\\Bicep - Glue.flac")]
+    assert client.get("/api/soulseek/transfers").json()["downloads"] == []
+    assert client.post("/api/soulseek/transfers/nope/cancel").status_code == 404
+
+
+def test_another_file_replaces_a_stuck_download(monkeypatch, tmp_path):
+    client, _ = _api(monkeypatch, tmp_path, _one_transfer())
+    cancelled = []
+    monkeypatch.setattr(
+        sk, "_cancel_in_slskd", lambda username, filename: cancelled.append((username, filename))
+    )
+    _start(client)
+    (old,) = client.get("/api/soulseek/transfers").json()["downloads"]
+
+    _start(client, filename="Other\\Bicep - Glue.wav", username="fast", replaces=old["id"])
+
+    assert cancelled == [("peer", "Music\\Bicep - Glue.flac")]
+    (new,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert new["username"] == "fast"
+
+
+def test_slskd_cancels_a_download_by_its_own_id():
+    calls = []
+
+    def http(method, url, headers, body):
+        calls.append((method, url))
+        if method == "GET":
+            return _one_transfer()
+        return {}
+
+    client = sk.soulseek.SlskdClient("http://x", "k", http=http)
+    assert client.cancel_download("peer", "Music\\Bicep - Glue.flac") is True
+    assert calls[-1] == ("DELETE", "http://x/api/v0/transfers/downloads/peer/slskd-1")
+    assert client.cancel_download("peer", "missing.flac") is False

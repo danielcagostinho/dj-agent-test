@@ -186,12 +186,21 @@ export function SoulseekSearch({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, attempt]);
 
+  // A stuck download this search replaces: the first file downloaded here
+  // takes its place (and cancels it).
+  const [replacing, setReplacing] = useState(want.replacing);
+  const isStuckFile = (r: SoulseekResult) =>
+    !!want.replacing &&
+    r.username === want.replacing.username &&
+    r.filename === want.replacing.filename;
+
   async function download(r: SoulseekResult) {
     const key = `${r.username}|${r.filename}`;
     setQueued((q) => ({ ...q, [key]: "busy" }));
     try {
       // For its wish (including one Watch just added).
-      await soulseekApi.download(r, { ...want, uri: wishUri });
+      await soulseekApi.download(r, { ...want, uri: wishUri, replacing });
+      setReplacing(undefined);
       setQueued((q) => ({ ...q, [key]: "queued" }));
       void transfers.reload();
     } catch {
@@ -209,6 +218,8 @@ export function SoulseekSearch({
     })
     .filter((t): t is NonNullable<typeof t> => !!t);
   const matches = results?.filter((r) => r.match) ?? [];
+  // Not the stuck file again.
+  const best = matches.find((r) => !isStuckFile(r));
   const others = results?.filter((r) => !r.match) ?? [];
 
   const row = (r: SoulseekResult) => {
@@ -231,6 +242,14 @@ export function SoulseekSearch({
             className="truncate text-xs text-muted-foreground"
             title={r.filename}
           >
+            {isStuckFile(r) && (
+              <span
+                className={tagClass("amber", "mr-1.5")}
+                title="The download you're replacing"
+              >
+                Replacing
+              </span>
+            )}
             {r.earlier && (
               <span
                 className={tagClass("amber", "mr-1.5")}
@@ -325,6 +344,12 @@ export function SoulseekSearch({
         </button>
       </div>
       <ShareBanner />
+      {replacing && (
+        <p className="mx-6 mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Replacing the download from {replacing.username}: the file you
+          download here takes its place, and that one is cancelled.
+        </p>
+      )}
       <div className="min-h-0 flex-1 overflow-auto px-4 pb-2">
         {error && <p className="px-2 py-6 text-sm text-red-300">{error}</p>}
         {!results && !error && (
@@ -360,11 +385,11 @@ export function SoulseekSearch({
                 </button>
               </div>
             )}
-            {matches[0] && (
+            {best && (
               <Recommended
-                r={matches[0]}
-                state={queued[`${matches[0].username}|${matches[0].filename}`]}
-                onDownload={() => void download(matches[0])}
+                r={best}
+                state={queued[`${best.username}|${best.filename}`]}
+                onDownload={() => void download(best)}
               />
             )}
             <div className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">

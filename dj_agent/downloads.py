@@ -23,6 +23,25 @@ def file_name(filename: str) -> str:
     return filename.replace("\\", "/").rsplit("/", 1)[-1]
 
 
+class ProgressWatch:
+    """When each download last got new bytes (in memory: a restart starts the
+    count again), to tell a stuck one from a slow one."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._seen: dict[str, tuple[int, float]] = {}
+
+    def stalled(self, key: str, got: int, *, started_at: float, now: float) -> float:
+        """Seconds since `key` last got new bytes (since it was started, if
+        none have come in yet)."""
+        with self._lock:
+            last = self._seen.get(key)
+            if last is None or last[0] != got:
+                last = (got, started_at if got == 0 else now)
+                self._seen[key] = last
+            return max(0.0, now - last[1])
+
+
 class DownloadLog:
     def __init__(self, path: str | Path):
         self.path = Path(path)

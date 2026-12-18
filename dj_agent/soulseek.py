@@ -89,6 +89,20 @@ class SlskdClient:
         """slskd's downloads, by peer: [{username, directories: [{files}]}]."""
         return self._call("GET", "/transfers/downloads") or []
 
+    def cancel_download(self, username: str, filename: str) -> bool:
+        """Cancel a peer's file being downloaded (slskd knows it by its own
+        id). False if slskd has no such download."""
+        for u in self.downloads():
+            if u.get("username") != username:
+                continue
+            for d in u.get("directories") or []:
+                for f in d.get("files") or []:
+                    if f.get("filename") == filename and f.get("id"):
+                        user = urllib.parse.quote(username, safe="")
+                        self._call("DELETE", f"/transfers/downloads/{user}/{f['id']}")
+                        return True
+        return False
+
     def stop_search(self, search_id: str) -> None:
         """End a search now; what's come in so far becomes its results."""
         self._call("PUT", f"/searches/{search_id}")

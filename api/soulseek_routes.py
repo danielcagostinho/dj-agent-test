@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from api import shared
 from dj_agent import soulseek
 from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
-from dj_agent.downloads import DownloadLog
+from dj_agent.downloads import DownloadLog, ProgressWatch
 from dj_agent.metadata import lookup
 from dj_agent.slskd_runtime import SlskdRuntime
 from dj_agent.soulseek_watch import (
@@ -85,6 +85,16 @@ def _ranking() -> dict:
 
 
 download_log = DownloadLog(Path(DEFAULT_CONFIG_PATH).parent / "downloads.json")
+# Stuck: still waiting in the peer's queue after STUCK_WAITING seconds, or no
+# new bytes for STUCK_STALLED once it's coming in. The window then offers to
+# find another file (which cancels this one) or to cancel it.
+progress_watch = ProgressWatch()
+STUCK_WAITING = 180
+STUCK_STALLED = 90
+
+
+def _now() -> float:
+    return time.time()
 
 
 def _collect_once(inbox: Path, target: str, *, now: float | None = None) -> None:
@@ -385,6 +395,9 @@ class SlskdDownloadIn(BaseModel):
     uri: str | None = None
     # Not recognised as the track, but chosen: learn its name for the wish.
     picked_other: bool = False
+    # A stuck download (its id in the Downloads panel) this one replaces: it's
+    # cancelled in slskd and taken off the panel once this one is queued.
+    replaces: str | None = None
     # The track it's meant to be, and the saved set it was found from, for
     # the Downloads panel.
     artist: str = ""
@@ -413,8 +426,13 @@ def soulseek_download(req: SlskdDownloadIn) -> dict:
         {"artist": req.artist, "title": req.title, "version": req.version},
         uri=req.uri,
         set_id=req.set_id,
-        now=time.time(),
+        now=_now(),
     )
+    if req.replaces:
+        old = next((d for d in download_log.items() if d["id"] == req.replaces), None)
+        if old and not old.get("path"):
+            _cancel_in_slskd(old["username"], old["filename"])
+        download_log.dismiss(req.replaces)
     return {"queued": True}
 
 
@@ -434,6 +452,13 @@ def soulseek_transfers() -> dict:
             d["state"] = "arrived" if Path(d["path"]).exists() else "gone"
         else:
             d.update(states.get((d["username"], d["filename"]), {"state": "unknown"}))
+            got = d.pop("bytes", 0)
+            if d["state"] in ("queued", "downloading"):
+                stalled = progress_watch.stalled(
+                    d["id"], got, started_at=d.get("started_at") or _now(), now=_now()
+                )
+                limit = STUCK_WAITING if d["state"] == "queued" else STUCK_STALLED
+                d["stuck"] = stalled > limit
         out.append(d)
     return {"downloads": out}
 
@@ -445,6 +470,28 @@ def soulseek_transfer_dismiss(download_id: str) -> Response:
     if not download_log.dismiss(download_id):
         raise HTTPException(status_code=404, detail="no such download")
     return Response(status_code=204)
+
+
+@router.post("/api/soulseek/transfers/{download_id}/cancel", status_code=204)
+def soulseek_transfer_cancel(download_id: str) -> Response:
+    """Stop a download in slskd and take it off the Downloads panel."""
+    _soulseek_on()
+    d = next((x for x in download_log.items() if x["id"] == download_id), None)
+    if d is None:
+        raise HTTPException(status_code=404, detail="no such download")
+    if not d.get("path"):
+        _cancel_in_slskd(d["username"], d["filename"])
+    download_log.dismiss(download_id)
+    return Response(status_code=204)
+
+
+def _cancel_in_slskd(username: str, filename: str) -> None:
+    """Cancel a download in slskd, if it's running and still has it."""
+    client = _running_client()
+    if client is None:
+        return
+    with contextlib.suppress(Exception):
+        client.cancel_download(username, filename)
 
 
 def _running_client() -> soulseek.SlskdClient | None:
@@ -464,7 +511,13 @@ def download_states() -> dict[tuple[str, str], dict]:
     except Exception:
         return {}
     return {
-        (u.get("username", ""), f.get("filename", "")): soulseek.download_state(f)
+        (u.get("username", ""), f.get("filename", "")): {
+            **soulseek.download_state(f),
+            # For telling a stuck download (ProgressWatch), and where it is
+            # in the peer's queue.
+            "bytes": f.get("bytesTransferred") or 0,
+            **({"queue_place": f["placeInQueue"]} if f.get("placeInQueue") else {}),
+        }
         for u in users
         for d in u.get("directories") or []
         for f in d.get("files") or []

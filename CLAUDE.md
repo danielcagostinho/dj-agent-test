@@ -225,6 +225,10 @@ slskd's progress, then the Staging file the collector moved it to (matched by
 file name, oldest download first), then the library file once Staging's
 Approve moves it. The window's Downloads panel (sidebar) shows each: progress,
 then listen, quality, the name and tags it'll get, Add to library or Remove.
+A download still waiting after 3 minutes, or with no new bytes for 90s, is
+`stuck` (`ProgressWatch`, in memory): the panel offers Cancel
+(`POST /api/soulseek/transfers/{id}/cancel`, cancelled in slskd) or Find another,
+whose first download is sent with `replaces` and cancels the stuck one.
 Files the collector moves in are logged (`ArrivalLog`, `soulseek_arrivals.json`;
 earlier ones backfilled from slskd's finished transfers at start), and Staging
 rows show "Soulseek · 2h ago"; the log is part of Staging's change fingerprint.

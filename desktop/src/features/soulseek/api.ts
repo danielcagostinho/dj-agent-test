@@ -58,6 +58,9 @@ export interface DownloadWant {
   uri?: string;
   /** The saved set it was found from. */
   setId?: string;
+  /** A stuck download this one takes the place of: the first file downloaded
+   *  cancels it. */
+  replacing?: { id: string; username: string; filename: string };
 }
 
 /** A download started in the app, followed into Staging and the library. */
@@ -87,6 +90,10 @@ export interface Transfer {
     | "approved"
     | "gone";
   percent?: number;
+  /** Waiting or stalled for a while: offer another file, or Cancel. */
+  stuck?: boolean;
+  /** Where it is in the peer's queue, while waiting. */
+  queue_place?: number;
   reason?: string;
   path?: string;
   landed_at?: number;
@@ -174,6 +181,7 @@ export const soulseekApi = {
       title: want.title,
       version: want.version,
       set_id: want.setId ?? null,
+      replaces: want.replacing?.id ?? null,
     }),
   /** The last hour's search for this track, if any (shown instead of a new one). */
   cached: (want: DownloadWant) =>
@@ -192,6 +200,12 @@ export const soulseekApi = {
       (r) => r.downloads,
     ),
   /** Take one off the Downloads panel (the file stays where it is). */
+  /** Stop a download in Soulseek and take it off the list. */
+  cancelTransfer: (id: string) =>
+    slskdJSON<unknown>(
+      "POST",
+      `/api/soulseek/transfers/${encodeURIComponent(id)}/cancel`,
+    ),
   dismissTransfer: (id: string) =>
     slskdJSON<unknown>(
       "DELETE",

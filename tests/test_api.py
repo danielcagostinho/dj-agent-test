@@ -158,6 +158,8 @@ def test_there_is_no_way_to_write_to_the_users_files():
         ("POST", "/api/soulseek/download"),  # slskd downloads into the app's inbox
         # Takes a download off the Downloads panel (the app's downloads.json only).
         ("DELETE", "/api/soulseek/transfers/{download_id}"),
+        # Cancels a download in the app's slskd (nothing reaches the user's files).
+        ("POST", "/api/soulseek/transfers/{download_id}/cancel"),
     }
 
 

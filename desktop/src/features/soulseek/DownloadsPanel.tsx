@@ -152,6 +152,13 @@ export function DownloadsPanel({
                     version: t.version,
                     uri: t.uri ?? undefined,
                     setId: t.set_id ?? undefined,
+                    // Still in Soulseek (stuck, or failed): the file found
+                    // instead takes its place.
+                    replacing: {
+                      id: t.id,
+                      username: t.username,
+                      filename: t.filename,
+                    },
                   })
                 }
               />
@@ -220,7 +227,9 @@ function TransferRow({
             <Progress t={t} />
           </div>
         )}
-        {t.state === "queued" || t.state === "downloading" ? null : t.state ===
+        {t.state === "queued" || t.state === "downloading" ? (
+          t.stuck && <Stuck t={t} onSearch={onSearch} onChanged={onChanged} />
+        ) : t.state ===
           "done" ? (
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Loader2 className="h-3 w-3 animate-spin" /> Moving it into Staging…
@@ -254,6 +263,59 @@ function TransferRow({
   );
 }
 
+const ordinal = (n: number) =>
+  `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+
+/** Waiting or stalled for a while: find another file (which takes this one's
+ *  place), or just cancel it. */
+function Stuck({
+  t,
+  onSearch,
+  onChanged,
+}: {
+  t: Transfer;
+  onSearch: () => void;
+  onChanged: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  async function cancel() {
+    setBusy(true);
+    try {
+      await soulseekApi.cancelTransfer(t.id);
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  }
+  return (
+    <div className="flex items-center gap-2">
+      <p className="min-w-0 flex-1 text-xs text-amber-300">
+        {t.state === "queued"
+          ? `Still waiting on ${t.username}.`
+          : "Nothing's come in for a while."}{" "}
+        Find another copy?
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={onSearch}
+        title="Search Soulseek again: the file you download instead takes this one's place, and this one is cancelled"
+      >
+        <Search className="h-3.5 w-3.5" /> Find another
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={busy}
+        onClick={() => void cancel()}
+        title="Stop this download and take it off the list"
+      >
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
 function Progress({ t }: { t: Transfer }) {
   const finished = ["done", "arrived", "approved"].includes(t.state);
   return (
@@ -266,7 +328,9 @@ function Progress({ t }: { t: Transfer }) {
         )}
       >
         {t.state === "queued"
-          ? "Waiting in queue"
+          ? t.queue_place
+            ? `${ordinal(t.queue_place)} in their queue`
+            : "Waiting in queue"
           : finished
             ? "Downloaded"
             : `${t.percent ?? 0}%`}
