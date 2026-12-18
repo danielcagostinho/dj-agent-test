@@ -66,13 +66,22 @@ class SlskdClient:
     def results(self, search_id: str, timeout: float = 30.0) -> list[dict]:
         """Wait for a search to finish (up to `timeout`), then its responses."""
         waited = 0.0
+        state: dict = {}
         while waited < timeout:
             state = self._call("GET", f"/searches/{search_id}")
             if state.get("isComplete") or "Completed" in str(state.get("state", "")):
                 break
             self._sleep(2.0)
             waited += 2.0
-        return self._call("GET", f"/searches/{search_id}/responses") or []
+        responses = self._call("GET", f"/searches/{search_id}/responses") or []
+        # Stopped early, slskd says it's done (with how many answered) a moment
+        # before it hands the files over: ask again for up to ~3s.
+        for _ in range(10):
+            if responses or not state.get("responseCount"):
+                break
+            self._sleep(0.3)
+            responses = self._call("GET", f"/searches/{search_id}/responses") or []
+        return responses
 
     def search_state(self, search_id: str) -> dict:
         return self._call("GET", f"/searches/{search_id}")

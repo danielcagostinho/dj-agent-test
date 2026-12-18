@@ -739,3 +739,31 @@ def test_watching_a_track_already_wished_for_reuses_its_wish(monkeypatch, tmp_pa
 
     assert uri == "spotify:track:glue"
     assert len(shared.wishlist.all()) == 1
+
+
+def test_a_stopped_search_is_asked_again_until_its_answers_are_handed_over():
+    # Stopped early, slskd says it's done (and how many answered) a moment
+    # before it hands over the files: an empty list then isn't the answer.
+    answers = iter([[], [], [{"username": "peer", "files": [{"filename": "a.flac"}]}]])
+
+    def http(method, url, headers, body):
+        if url.endswith("/responses"):
+            return next(answers)
+        return {"isComplete": True, "responseCount": 23}
+
+    client = SlskdClient("http://127.0.0.1:5030", "key", http=http, sleep=lambda s: None)
+    assert client.results("s1") == [{"username": "peer", "files": [{"filename": "a.flac"}]}]
+
+
+def test_a_search_nobody_answered_is_empty_straight_away():
+    asked = []
+
+    def http(method, url, headers, body):
+        if url.endswith("/responses"):
+            asked.append(1)
+            return []
+        return {"isComplete": True, "responseCount": 0}
+
+    client = SlskdClient("http://127.0.0.1:5030", "key", http=http, sleep=lambda s: None)
+    assert client.results("s1") == []
+    assert len(asked) == 1
