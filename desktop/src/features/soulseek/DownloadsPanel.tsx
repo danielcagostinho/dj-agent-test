@@ -194,6 +194,17 @@ function TransferRow({
   onSearch: () => void;
 }) {
   const ended = ["approved", "gone", "failed", "unknown"].includes(t.state);
+  // A download under way can always be stopped (and taken off the list).
+  const [cancelling, setCancelling] = useState(false);
+  async function cancel() {
+    setCancelling(true);
+    try {
+      await soulseekApi.cancelTransfer(t.id);
+    } finally {
+      setCancelling(false);
+      onChanged();
+    }
+  }
   // Added to the library: say so for a few seconds, fade, then clear it.
   const [leaving, setLeaving] = useState(false);
   const dismissRef = useRef(onDismiss);
@@ -232,6 +243,19 @@ function TransferRow({
             {t.name} · from {t.username}
           </div>
         </div>
+        {(t.state === "queued" || t.state === "downloading") && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-xs"
+            disabled={cancelling}
+            onClick={() => void cancel()}
+            title="Stop this download and take it off the list"
+          >
+            {cancelling && <Loader2 className="h-3 w-3 animate-spin" />}
+            Cancel
+          </Button>
+        )}
         {ended && (
           <button
             onClick={onDismiss}
@@ -250,9 +274,8 @@ function TransferRow({
           </div>
         )}
         {t.state === "queued" || t.state === "downloading" ? (
-          t.stuck && <Stuck t={t} onSearch={onSearch} onChanged={onChanged} />
-        ) : t.state ===
-          "done" ? (
+          t.stuck && <Stuck t={t} onSearch={onSearch} />
+        ) : t.state === "done" ? (
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Loader2 className="h-3 w-3 animate-spin" /> Moving it into Staging…
           </p>
@@ -289,26 +312,8 @@ const ordinal = (n: number) =>
   `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 
 /** Waiting or stalled for a while: find another file (which takes this one's
- *  place), or just cancel it. */
-function Stuck({
-  t,
-  onSearch,
-  onChanged,
-}: {
-  t: Transfer;
-  onSearch: () => void;
-  onChanged: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  async function cancel() {
-    setBusy(true);
-    try {
-      await soulseekApi.cancelTransfer(t.id);
-    } finally {
-      setBusy(false);
-      onChanged();
-    }
-  }
+ *  place). Cancel is on every download under way. */
+function Stuck({ t, onSearch }: { t: Transfer; onSearch: () => void }) {
   return (
     <div className="flex items-center gap-2">
       <p className="min-w-0 flex-1 text-xs text-amber-300">
@@ -324,15 +329,6 @@ function Stuck({
         title="Search Soulseek again: the file you download instead takes this one's place, and this one is cancelled"
       >
         <Search className="h-3.5 w-3.5" /> Find another
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={busy}
-        onClick={() => void cancel()}
-        title="Stop this download and take it off the list"
-      >
-        Cancel
       </Button>
     </div>
   );
@@ -371,16 +367,14 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
 
   useEffect(() => {
     // What it'll be saved as: from its tags or name (and the wish it was for).
-    void stagingApi
-      .suggestion(path)
-      .then(setForm, () =>
-        setForm({
-          artist: t.artist,
-          title: t.title,
-          version: t.version,
-          genre: "",
-        }),
-      );
+    void stagingApi.suggestion(path).then(setForm, () =>
+      setForm({
+        artist: t.artist,
+        title: t.title,
+        version: t.version,
+        genre: "",
+      }),
+    );
   }, [path, t.artist, t.title, t.version]);
 
   async function approve() {
