@@ -27,8 +27,11 @@ export function TracklistSources({
   onFind1001,
   onWriteOwn,
   onLookAgain,
+  writing = false,
 }: {
   set: SavedSet;
+  /** The user is writing (or editing) a tracklist: that's "Your own". */
+  writing?: boolean;
   /** The page is being looked at for its tracklists. */
   looking: boolean;
   onPick: (source: TracklistSource) => void;
@@ -39,7 +42,7 @@ export function TracklistSources({
   const yt = set.platform === "youtube";
   const site = yt ? "YouTube" : "SoundCloud";
   const found = set.tracklist_sources ?? {};
-  const current = set.tracklist_source ?? null;
+  const current = writing ? "custom" : (set.tracklist_source ?? null);
 
   const where: Record<TracklistSource, string> = {
     "1001": "1001Tracklists",

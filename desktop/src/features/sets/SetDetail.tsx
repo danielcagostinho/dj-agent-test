@@ -370,6 +370,8 @@ export function SetDetail({
               onPick={(src) => void pickSource(src)}
               onFind1001={find1001}
               onWriteOwn={() => setEditing("new")}
+              // Writing or editing one: "Your own" is the one shown.
+              writing={!!editing}
               onLookAgain={() => void lookAgain()}
             />
           </div>
