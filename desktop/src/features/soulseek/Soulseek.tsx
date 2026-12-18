@@ -90,6 +90,24 @@ export function ExperimentalSettings() {
           </span>
         </span>
       </label>
+      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4">
+        <input
+          type="checkbox"
+          checked={!!features.stores}
+          onChange={(e) => void set("stores", e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--primary))]"
+        />
+        <span>
+          <span className="block text-sm font-medium text-foreground">
+            Buy on Beatport and iTunes
+          </span>
+          <span className="mt-1 block text-sm text-muted-foreground">
+            A Buy button on wishlist and set tracks. Beatport opens its search
+            in your browser; iTunes looks the track up with Apple and opens it
+            in the Music app.
+          </span>
+        </span>
+      </label>
       <div className="rounded-lg border border-border bg-card p-4">
         <label className="flex cursor-pointer items-start gap-3">
           <input

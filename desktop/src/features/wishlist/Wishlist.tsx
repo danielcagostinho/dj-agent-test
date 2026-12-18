@@ -296,13 +296,14 @@ export function WishlistView({
         ) : (
           features.soulseek && <span className="w-8" />
         )}
-        {!done && i.kind !== "id" ? (
-          <BuyMenu
-            track={{ artist: i.artist, title: i.title, version: i.version }}
-          />
-        ) : (
-          <span className="w-8" />
-        )}
+        {features.stores &&
+          (!done && i.kind !== "id" ? (
+            <BuyMenu
+              track={{ artist: i.artist, title: i.title, version: i.version }}
+            />
+          ) : (
+            <span className="w-8" />
+          ))}
         <Menu
           label="More"
           items={[

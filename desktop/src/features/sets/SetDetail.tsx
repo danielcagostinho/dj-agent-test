@@ -569,22 +569,24 @@ export function SetDetail({
                       </button>
                     )}
                   </span>
-                  <span
-                    className="flex w-7 shrink-0 justify-center"
-                    // Not the row's "play from here".
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {!t.id && !st?.owned && (
-                      <BuyMenu
-                        track={{
-                          artist: t.artist,
-                          title: t.title,
-                          version: t.version,
-                        }}
-                        triggerClassName="h-6 min-w-6 opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 aria-expanded:opacity-100 [&_svg]:h-3.5 [&_svg]:w-3.5"
-                      />
-                    )}
-                  </span>
+                  {features.stores && (
+                    <span
+                      className="flex w-7 shrink-0 justify-center"
+                      // Not the row's "play from here".
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {!t.id && !st?.owned && (
+                        <BuyMenu
+                          track={{
+                            artist: t.artist,
+                            title: t.title,
+                            version: t.version,
+                          }}
+                          triggerClassName="h-6 min-w-6 opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 aria-expanded:opacity-100 [&_svg]:h-3.5 [&_svg]:w-3.5"
+                        />
+                      )}
+                    </span>
+                  )}
                 </li>
               );
             })}

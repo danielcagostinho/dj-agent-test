@@ -339,7 +339,8 @@ a Developer ID. Try it in dev with `DJ_UPDATE_CHECK=1`.
 
 ## Buying tracks
 
-Wishlist rows and a set's tracks (ones you don't own) have a Buy menu
+Behind the `stores` flag (Settings → Experimental, off by default), wishlist
+rows and a set's tracks (ones you don't own) have a Buy menu
 (`desktop/src/features/stores/`): Beatport is a plain search link built in
 the window; iTunes asks the sidecar (`GET /api/stores/itunes`,
 `dj_agent/stores.py`), which looks the track up with Apple's public search
