@@ -2,7 +2,7 @@
 // Staging: progress while it comes in, then a listen, the quality, the tags
 // and file name it'll get, and Add to library.
 import { Check, Loader2, Search, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   type DownloadWant,
@@ -179,6 +179,9 @@ export function DownloadsPanel({
   );
 }
 
+/** How long "In your library as …" shows before the row clears itself. */
+const APPROVED_SHOWN_MS = 4000;
+
 function TransferRow({
   t,
   onDismiss,
@@ -191,11 +194,30 @@ function TransferRow({
   onSearch: () => void;
 }) {
   const ended = ["approved", "gone", "failed", "unknown"].includes(t.state);
+  // Added to the library: say so for a few seconds, fade, then clear it.
+  const [leaving, setLeaving] = useState(false);
+  const dismissRef = useRef(onDismiss);
+  useEffect(() => {
+    dismissRef.current = onDismiss;
+  });
+  useEffect(() => {
+    if (t.state !== "approved") return;
+    const fade = window.setTimeout(() => setLeaving(true), APPROVED_SHOWN_MS);
+    const clear = window.setTimeout(
+      () => dismissRef.current(),
+      APPROVED_SHOWN_MS + 150,
+    );
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(clear);
+    };
+  }, [t.state]);
   return (
     <div
       className={cn(
         "rounded-lg border border-border/60 bg-background/40 p-3",
         t.state === "arrived" && "border-sky-500/30",
+        leaving && "animate-fade-out",
       )}
     >
       <div className="flex items-start gap-2">
