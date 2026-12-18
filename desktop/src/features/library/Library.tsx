@@ -39,7 +39,6 @@ import { libraryApi } from "@/features/library/api";
 import { type LibraryResponse, type LibraryRow, api } from "@/lib/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { CamelotKey, camelotOrder } from "@/features/library/CamelotKey";
-import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 import { usePolling } from "@/lib/usePolling";
 import { tagClass } from "@/components/ui/tag";
@@ -60,7 +59,7 @@ const COLUMNS: { label: string; key: SortKey | null }[] = [
   { label: "Fmt", key: "format" },
   { label: "MB", key: "size_mb" },
   { label: "Quality", key: null }, // spectral-cutoff check
-  { label: "Spotify", key: null }, // metadata status
+  { label: "Metadata", key: null }, // catalogue match status (Deezer)
 ];
 
 /** The sortable value for a cell — null means "empty", which always sorts last. */
@@ -150,11 +149,10 @@ export function LibraryView({
   const { current, isPlaying, play, toggle } = usePlayer();
   const md = useMetadata();
   const arrived = useArrived("library");
-  const sp = useSpotify();
   const [mode, setMode] = useState<"tracks" | "review" | "duplicates">(
     "tracks",
   );
-  // Spotify's data for a row, once the user has confirmed the match: fills in
+  // The catalogue match (Deezer), once the user has confirmed it: fills in
   // album / year where the file's own tags are empty.
   const synced = (r: LibraryRow) => {
     const e = md.entries?.[libraryKey(r)];
@@ -319,7 +317,7 @@ export function LibraryView({
         </div>
         <div className="flex gap-2">
           {data?.configured && (
-            <MetadataScanButtons md={md} connected={sp.connected} />
+            <MetadataScanButtons md={md} />
           )}
           {data?.configured && window.djAgent?.pickFolder && (
             <Button

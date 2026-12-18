@@ -77,7 +77,7 @@ function TrackCard({ t, original }: { t: Track; original?: boolean }) {
   );
 }
 
-/** Search Spotify by hand and pick a track for this file. */
+/** Search the catalogue (Deezer) by hand and pick a track for this file. */
 function ManualSearch({
   initial,
   onPick,
@@ -275,13 +275,7 @@ function Row({
 const PAGE = 50;
 
 /** Find metadata / Rescan all / Stop, for the Library header. */
-export function MetadataScanButtons({
-  md,
-  connected,
-}: {
-  md: Metadata;
-  connected: boolean;
-}) {
+export function MetadataScanButtons({ md }: { md: Metadata }) {
   if (md.scan?.running) {
     return (
       <Button variant="outline" size="sm" onClick={() => void md.stop()}>
@@ -295,12 +289,7 @@ export function MetadataScanButtons({
         size="sm"
         variant="outline"
         onClick={() => void md.start("missing")}
-        disabled={!connected}
-        title={
-          connected
-            ? "Look up tracks not checked yet"
-            : "Connect Spotify in Settings first"
-        }
+        title="Look up tracks not checked yet, on Deezer"
       >
         <Search className="h-4 w-4" /> Find metadata
       </Button>
@@ -308,7 +297,6 @@ export function MetadataScanButtons({
         size="sm"
         variant="ghost"
         onClick={() => void md.start("all")}
-        disabled={!connected}
         title="Look up everything again, except tracks you've confirmed"
       >
         Rescan all
@@ -396,9 +384,14 @@ export function MetadataMark({
   const [label, look, hint] =
     entry.status === "confirmed"
       ? [
-          "Synced",
+          "Matched",
           "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25",
-          [t?.album, t?.release_date?.slice(0, 4), t?.label]
+          [
+            t?.uri && `From ${SERVICE_NAME[serviceOf(t.uri)]}`,
+            t?.album,
+            t?.release_date?.slice(0, 4),
+            t?.label,
+          ]
             .filter(Boolean)
             .join(" · "),
         ]
@@ -406,7 +399,7 @@ export function MetadataMark({
         ? [
             "Review",
             "bg-amber-500/15 text-amber-300 hover:bg-amber-500/25",
-            "A Spotify match is waiting for your review",
+            "A match is waiting for your review",
           ]
         : entry.status === "rejected"
           ? [
@@ -448,7 +441,7 @@ const FIELDS: {
   { key: "genre", label: "Genre", placeholder: "e.g. Breaks, Deep House" },
 ];
 
-/** Edit one track's metadata: its Spotify match, and the details by hand. */
+/** Edit one track's metadata: its catalogue match, and the details by hand. */
 export function MetadataDialog({
   path,
   entry,
@@ -482,7 +475,7 @@ export function MetadataDialog({
     e.preventDefault();
     setSaving(true);
     setErr(null);
-    // Store only what differs from Spotify; blanks clear an edit.
+    // Store only what differs from the match; blanks clear an edit.
     const fields: MetadataEdits = {};
     for (const f of FIELDS) {
       const v = (values[f.key] ?? "").trim();
@@ -523,7 +516,7 @@ export function MetadataDialog({
       </div>
 
       <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Spotify match
+        Match
       </h3>
       <ul>
         <Row path={path} entry={entry} onChange={md.update} />
