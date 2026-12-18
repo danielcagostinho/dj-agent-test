@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
   Download,
+  Library as LibraryIcon,
   PenLine,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import { SetPlayerSlot, useSetPlayer } from "@/features/sets/SetPlayer";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
 import { BuyMenu } from "@/features/stores/BuyMenu";
+import { openInLibrary } from "@/features/library/openInLibrary";
 import { TracklistImport } from "@/features/wishlist/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
@@ -533,6 +535,19 @@ export function SetDetail({
                     )}
                   </span>
                   <span className="flex w-7 shrink-0 justify-center">
+                    {st?.owned && st.path && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation(); // not the row's "play from here"
+                          openInLibrary(st.path!);
+                        }}
+                        title="Show this track in your library"
+                        aria-label="Show in Library"
+                        className="shrink-0 rounded p-1 text-emerald-300/80 opacity-0 hover:bg-accent hover:text-emerald-200 focus-visible:opacity-100 group-hover/row:opacity-100"
+                      >
+                        <LibraryIcon className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     {features.soulseek && !t.id && !st?.owned && (
                       <button
                         onClick={(e) => {

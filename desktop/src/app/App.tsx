@@ -12,6 +12,7 @@ import { OPEN_SOULSEEK } from "@/features/soulseek/api";
 import { OPEN_1001, type TracklistsTarget } from "@/features/tracklists/api";
 import { api } from "@/lib/api";
 import { OPEN_SET } from "@/features/sets/openSet";
+import { OPEN_IN_LIBRARY } from "@/features/library/openInLibrary";
 import { useWishlistArrivals } from "@/features/wishlist/useWishlistArrivals";
 import { LibraryView } from "@/features/library/Library";
 import {
@@ -88,6 +89,13 @@ export default function App() {
     const go = () => pushView("sets");
     window.addEventListener(OPEN_SET, go);
     return () => window.removeEventListener(OPEN_SET, go);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Showing a track in the Library from elsewhere (a set's track you own).
+  useEffect(() => {
+    const go = () => pushView("library");
+    window.addEventListener(OPEN_IN_LIBRARY, go);
+    return () => window.removeEventListener(OPEN_IN_LIBRARY, go);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // A tracklist imported for the wishlist: its paste panel opens with it.

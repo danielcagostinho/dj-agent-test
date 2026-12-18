@@ -605,12 +605,14 @@ def test_a_sets_tracks_say_which_are_owned_or_wished_for(monkeypatch, tmp_path):
     res = client.get(f"/api/sets/{s['id']}/status").json()
 
     none = {"wish": None, "watched": False}
+    mine = str(lib / "Dabin, Said the Sky - In the End (Roy Knox Extended Remix).mp3")
     assert res["tracks"] == [
-        {"owned": True, "wished": False, **none},
+        # The library file it is, so the set can show it in the Library.
+        {"owned": True, "path": mine, "wished": False, **none},
         # The wish it matches, so a Soulseek download from the set counts for it.
-        {"owned": False, "wished": True, "wish": wish, "watched": True},
-        {"owned": False, "wished": False, **none},
-        {"owned": False, "wished": False, **none},
+        {"owned": False, "path": None, "wished": True, "wish": wish, "watched": True},
+        {"owned": False, "path": None, "wished": False, **none},
+        {"owned": False, "path": None, "wished": False, **none},
     ]
     assert client.get("/api/sets/nope/status").status_code == 404
     unsaved = client.post(
@@ -619,7 +621,9 @@ def test_a_sets_tracks_say_which_are_owned_or_wished_for(monkeypatch, tmp_path):
             "tracks": [{"artist": "Knock2", "title": "crank the bass", "version": "", "id": False}]
         },
     ).json()
-    assert unsaved["tracks"] == [{"owned": False, "wished": True, "wish": wish, "watched": True}]
+    assert unsaved["tracks"] == [
+        {"owned": False, "path": None, "wished": True, "wish": wish, "watched": True}
+    ]
 
 
 def test_a_track_lists_the_saved_sets_it_was_played_in(monkeypatch, tmp_path):

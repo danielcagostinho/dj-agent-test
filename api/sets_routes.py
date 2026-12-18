@@ -316,9 +316,12 @@ def _tracks_status(lines: list[dict]) -> list[dict]:
         known = not t.get("id")
         # The wish it is, so a Soulseek download from the set counts for it.
         wish = (wished.find(track) or [{}])[0].get("uri") if known else None
+        mine = (library.find(track) if known and library else None) or [{}]
         out.append(
             {
-                "owned": known and bool(library and library.owns(track)),
+                "owned": bool(mine[0]),
+                # The library file it is (the Library can show it).
+                "path": mine[0].get("path"),
                 "wished": bool(wish),
                 "wish": wish,
                 "watched": bool(wish) and sk.soulseek_found.watched(wish),

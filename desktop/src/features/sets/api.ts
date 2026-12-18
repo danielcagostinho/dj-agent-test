@@ -6,6 +6,8 @@ import { API_BASE, AUTH, getJSON, sendJSON } from "@/lib/http";
  *  whether it's watched on Soulseek). */
 export interface TrackStatus {
   owned: boolean;
+  /** The library file it is, when owned (to show it in the Library). */
+  path?: string | null;
   wished: boolean;
   wish?: string | null;
   watched?: boolean;

@@ -25,6 +25,10 @@ import { usePlayer } from "@/features/player/PlayerProvider";
 import { Duplicates } from "@/features/library/Duplicates";
 import { ImportDialog } from "@/features/library/ImportDialog";
 import { TrackDetails } from "@/features/library/TrackDetails";
+import {
+  OPEN_IN_LIBRARY,
+  takePendingTrack,
+} from "@/features/library/openInLibrary";
 import { QualityBadge, QualityDialog } from "@/features/library/Quality";
 import { useQuality } from "@/features/library/useQuality";
 import { Button } from "@/components/ui/button";
@@ -183,6 +187,35 @@ export function LibraryView({
       .catch(() => {});
   }, [data]);
   const [details, setDetails] = useState<LibraryRow | null>(null);
+  // A track to show, asked for from elsewhere (openInLibrary): scrolled to,
+  // marked for a moment, its details open.
+  const [reveal, setReveal] = useState<string | null>(takePendingTrack);
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    const take = () => setReveal(takePendingTrack());
+    window.addEventListener(OPEN_IN_LIBRARY, take);
+    return () => window.removeEventListener(OPEN_IN_LIBRARY, take);
+  }, []);
+  useEffect(() => {
+    if (!reveal || !data) return;
+    setReveal(null);
+    const row = data.rows.find((r) => r.path === reveal);
+    if (!row) return;
+    setMode("tracks");
+    onQueryChange("");
+    setFmt("all");
+    setRb("all");
+    setDetails(row);
+    setShown(row.path);
+    requestAnimationFrame(() =>
+      document
+        .querySelector(`[data-path="${CSS.escape(row.path)}"]`)
+        ?.scrollIntoView({ block: "center" }),
+    );
+    const t = setTimeout(() => setShown(null), 2500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal, data]);
   const [importFrom, setImportFrom] = useState<string | null>(null);
   const [checking, setChecking] = useState<LibraryRow | null>(null);
 
@@ -497,14 +530,16 @@ export function LibraryView({
                 return (
                   <tr
                     key={r.path}
+                    data-path={r.path}
                     // A click on the row (not one of its buttons): its details.
                     onClick={(e) => {
                       if (!(e.target as HTMLElement).closest("button"))
                         setDetails(r);
                     }}
                     className={cn(
-                      "group cursor-pointer hover:bg-accent/40",
+                      "group cursor-pointer transition-colors duration-700 hover:bg-accent/40",
                       active && "bg-primary/5",
+                      shown === r.path && "bg-emerald-500/15",
                     )}
                   >
                     <td className="w-[3.25rem] border-b border-border/60 px-2 py-1.5">

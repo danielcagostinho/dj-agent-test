@@ -30,7 +30,12 @@ def library_index() -> LibraryIndex | None:
     if not cfg.library_path or not Path(cfg.library_path).is_dir():
         return None
     rows = [
-        {"artist": t.track.artist, "title": t.track.title, "version": t.track.version or ""}
+        {
+            "artist": t.track.artist,
+            "title": t.track.title,
+            "version": t.track.version or "",
+            "path": t.path,
+        }
         for t in FilesystemLibrary(cfg.library_path).owned()
     ]
     return LibraryIndex(rows)
