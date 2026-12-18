@@ -56,7 +56,10 @@ export default {
           from: { opacity: "1" },
           to: { opacity: "0" },
         },
-        // Opacity only: a transform on an ancestor would re-anchor position:fixed children.
+        // Opacity only: a transform on an ancestor would re-anchor position:fixed
+        // children. And it must not keep its value once done ("backwards", not
+        // "both"): a held animation makes the app's frame a stacking context, so
+        // the set player's video (outside it) would cover the Downloads panel.
         appear: {
           from: { opacity: "0" },
           to: { opacity: "1" },
@@ -66,7 +69,7 @@ export default {
         sweep: "sweep 1.4s ease-in-out infinite",
         "fade-in": "fade-in 250ms ease-out both",
         "fade-out": "fade-out 150ms ease-in both",
-        appear: "appear 300ms ease-out both",
+        appear: "appear 300ms ease-out backwards",
       },
       borderRadius: {
         lg: "var(--radius)",
