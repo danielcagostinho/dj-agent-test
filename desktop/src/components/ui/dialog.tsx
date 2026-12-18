@@ -22,12 +22,17 @@ function useExitGhost(ref: React.RefObject<HTMLDivElement | null>) {
       const ghost = node.cloneNode(true) as HTMLElement;
       ghost.setAttribute("aria-hidden", "true");
       ghost.style.pointerEvents = "none";
-      ghost.classList.remove("animate-backdrop-in");
-      ghost.classList.add("animate-fade-out");
-      const box = ghost.querySelector('[role="dialog"]');
-      box?.classList.remove("animate-dialog-in");
-      box?.classList.add("animate-dialog-out");
+      const box = ghost.querySelector<HTMLElement>('[role="dialog"]');
       box?.removeAttribute("role");
+      // Swap the way in for the way out: drop every animation class first
+      // (they're "motion-safe:animate-…", and would otherwise replay).
+      for (const el of [ghost, box]) {
+        if (!el) continue;
+        for (const c of [...el.classList])
+          if (c.includes("animate-")) el.classList.remove(c);
+      }
+      ghost.classList.add("animate-fade-out");
+      box?.classList.add("animate-dialog-out");
       document.body.appendChild(ghost);
       window.setTimeout(() => ghost.remove(), OUT_MS + 50);
     };
