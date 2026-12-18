@@ -562,7 +562,15 @@ export function SetDetail({
                             In library
                           </span>
                         )}
-                        {!st?.owned && st?.wished && (
+                        {!st?.owned && st?.staged && (
+                          <span
+                            title="Downloaded: in Staging, waiting for you to add it to your library"
+                            className={tagClass("amber")}
+                          >
+                            In Staging
+                          </span>
+                        )}
+                        {!st?.owned && !st?.staged && st?.wished && (
                           <span className={tagClass("sky")}>On wishlist</span>
                         )}
                         {t.id && (
@@ -599,26 +607,29 @@ export function SetDetail({
                         <LibraryIcon className="h-3.5 w-3.5" />
                       </button>
                     )}
-                    {features.soulseek && !t.id && !st?.owned && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation(); // not the row's "play from here"
-                          setSlsk({
-                            artist: t.artist,
-                            title: t.title,
-                            version: t.version ?? "",
-                            uri: st?.wish ?? undefined,
-                            watched: !!st?.watched,
-                            setId: preview ? undefined : set.id,
-                          });
-                        }}
-                        title="Find and download this track on Soulseek"
-                        aria-label="Find on Soulseek"
-                        className="shrink-0 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    {features.soulseek &&
+                      !t.id &&
+                      !st?.owned &&
+                      !st?.staged && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation(); // not the row's "play from here"
+                            setSlsk({
+                              artist: t.artist,
+                              title: t.title,
+                              version: t.version ?? "",
+                              uri: st?.wish ?? undefined,
+                              watched: !!st?.watched,
+                              setId: preview ? undefined : set.id,
+                            });
+                          }}
+                          title="Find and download this track on Soulseek"
+                          aria-label="Find on Soulseek"
+                          className="shrink-0 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                   </span>
                   {features.stores && (
                     <span
@@ -626,7 +637,7 @@ export function SetDetail({
                       // Not the row's "play from here".
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {!t.id && !st?.owned && (
+                      {!t.id && !st?.owned && !st?.staged && (
                         <BuyMenu
                           track={{
                             artist: t.artist,

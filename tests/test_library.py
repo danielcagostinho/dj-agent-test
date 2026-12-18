@@ -204,3 +204,16 @@ def test_a_bare_featured_credit_at_the_end_of_a_title_is_dropped():
     assert (t.title, t.version) == ("Glue", "Extended Mix")
     assert parse_title("Heartbeat featuring X") == ("Heartbeat", "")
     assert _parse_filename("Daft Punk - Left Right").title == "Left Right"  # not a credit
+
+
+def test_a_key_and_bpm_after_the_title_are_not_part_of_it():
+    # Soulseek uploads named "Artist - Title - Key (BPM (Version))".
+    t = _parse_filename("Mishell, NEVOS - All The Ladies - 8A (126 (Extended))")
+    assert (t.artist, t.title, t.version) == ("Mishell, NEVOS", "All The Ladies", "Extended")
+    t = _parse_filename("A - Title - 11B (124)")
+    assert (t.title, t.version) == ("Title", None)
+    t = _parse_filename("A - Title - Fm")
+    assert (t.title, t.version) == ("Title", None)
+    # A dash ending that isn't a key stays what it was.
+    t = _parse_filename("Bicep - Glue - Four Tet Remix")
+    assert (t.title, t.version) == ("Glue", "Four Tet Remix")

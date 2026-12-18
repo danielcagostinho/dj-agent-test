@@ -24,10 +24,12 @@ sets = SetsStore()
 catalogue_cache = SpotifyCache()
 
 
-def library_index() -> LibraryIndex | None:
-    """The library's tracks by name, for "do I have it?" (None: no library)."""
+def library_index(folder: str = "library") -> LibraryIndex | None:
+    """The library's tracks by name, for "do I have it?" (None: no library).
+    `folder="staging"`: the files waiting in Staging instead."""
     cfg = load_config()
-    if not cfg.library_path or not Path(cfg.library_path).is_dir():
+    base = cfg.staging_path if folder == "staging" else cfg.library_path
+    if not base or not Path(base).is_dir():
         return None
     rows = [
         {
@@ -36,7 +38,7 @@ def library_index() -> LibraryIndex | None:
             "version": t.track.version or "",
             "path": t.path,
         }
-        for t in FilesystemLibrary(cfg.library_path).owned()
+        for t in FilesystemLibrary(base).owned()
     ]
     return LibraryIndex(rows)
 

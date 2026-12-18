@@ -8,6 +8,8 @@ export interface TrackStatus {
   owned: boolean;
   /** The library file it is, when owned (to show it in the Library). */
   path?: string | null;
+  /** Downloaded, waiting in Staging to be added to the library. */
+  staged?: boolean;
   wished: boolean;
   wish?: string | null;
   watched?: boolean;

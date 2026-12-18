@@ -309,6 +309,7 @@ def owned_rows(lines: list[dict], library: LibraryIndex) -> list[dict]:
 
 def _tracks_status(lines: list[dict]) -> list[dict]:
     library = shared.library_index()
+    staging = shared.library_index("staging")
     wished = LibraryIndex(
         [
             {
@@ -336,6 +337,8 @@ def _tracks_status(lines: list[dict]) -> list[dict]:
         out.append(
             {
                 "owned": bool(mine[0]),
+                # Downloaded, waiting in Staging to be added.
+                "staged": known and not mine[0] and bool(staging and staging.owns(track)),
                 # The library file it is (the Library can show it).
                 "path": mine[0].get("path"),
                 "wished": bool(wish),
