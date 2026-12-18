@@ -246,11 +246,13 @@ export function SetPlayerProvider({
           setStatus((s) => {
             const time = (value.currentPosition ?? 0) / 1000;
             // A last progress report can arrive just after a pause: only
-            // moving forward means it's playing.
+            // moving forward means it's playing. A jump (the resume seek on
+            // load) isn't playing either.
+            const step = time - s.time;
             return {
               ...s,
               time,
-              playing: time > s.time + 0.05 ? true : s.playing,
+              playing: step > 0.05 && step < 2 ? true : s.playing,
             };
           });
       }
@@ -685,11 +687,14 @@ export function SetPlayerSlot({ set }: { set: SavedSet }) {
   const ref = useRef<HTMLDivElement>(null);
   const { load, setSlot, current } = player;
   const mine = current?.id === set.id;
+  const audio = usePlayer();
 
-  // Nothing playing: this set takes the player (loaded, not started).
+  // Nothing playing: this set takes the player (loaded, not started). Not
+  // while a library track is up: it just closed the set, and reloading it
+  // would take over again.
   useEffect(() => {
-    if (!current && set.embed) load(set);
-  }, [current, set, load]);
+    if (!current && !audio.current && set.embed) load(set);
+  }, [current, audio.current, set, load]);
   useEffect(() => {
     if (ref.current) setSlot({ el: ref.current, setId: set.id });
     return () => setSlot(null);
