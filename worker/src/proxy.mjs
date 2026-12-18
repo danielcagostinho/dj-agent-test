@@ -227,7 +227,8 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     const params = new URLSearchParams({
       part: "snippet",
       type: "video",
-      maxResults: "10",
+      // A search costs YouTube's allowance the same for 10 videos or 50.
+      maxResults: "50",
       q,
     });
     params.sort();

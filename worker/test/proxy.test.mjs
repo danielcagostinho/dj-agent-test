@@ -332,6 +332,8 @@ test("YouTube search returns videos, cached for a day under the normalised query
   assert.equal(ytCalls.length, 1); // the second search was the same, from the cache
   assert.match(ytCalls[0], /search\?/);
   assert.match(ytCalls[0], /type=video/);
+  // A search costs the same allowance for 10 videos or 50: ask for 50.
+  assert.match(ytCalls[0], /maxResults=50/);
 });
 
 test("YouTube searches have their own per-person limit", async () => {

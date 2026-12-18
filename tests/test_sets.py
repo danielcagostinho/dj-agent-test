@@ -431,6 +431,21 @@ def test_the_api_searches_youtube_and_remembers_the_answer(monkeypatch, tmp_path
     assert client.get("/api/sets/search", params={"q": " "}).status_code == 400
 
 
+def test_searches_kept_from_when_youtube_gave_ten_results_are_asked_again(monkeypatch, tmp_path):
+    from dj_agent.spotify_cache import SpotifyCache
+
+    cache = SpotifyCache(tmp_path / "c.sqlite")
+    cache.put("/yt/search?q=bicep", {"items": [{"id": "old", "title": "Old"}]}, 86_400)
+    monkeypatch.setattr(shared, "catalogue_cache", cache)
+    monkeypatch.setattr(
+        sets_routes, "search_youtube", lambda q: [{"id": "new", "title": "New", "image": None}]
+    )
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    (item,) = client.get("/api/sets/search", params={"q": "bicep"}).json()["items"]
+    assert item["id"] == "new"
+
+
 def test_a_busy_youtube_search_says_so(monkeypatch, tmp_path):
     from dj_agent.sets import SearchBusy
     from dj_agent.spotify_cache import SpotifyCache

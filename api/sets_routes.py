@@ -151,7 +151,8 @@ def sets_search(q: str) -> JSONResponse:
     query = " ".join(q.split()).lower()[:200]
     if not query:
         raise HTTPException(status_code=400, detail="search for something")
-    key = f"/yt/search?q={query}"
+    # "n=50": answers kept from when the proxy asked YouTube for 10 aren't reused.
+    key = f"/yt/search?q={query}&n=50"
     items = (shared.catalogue_cache.get(key) or {}).get("items")
     if items is None:
         try:
