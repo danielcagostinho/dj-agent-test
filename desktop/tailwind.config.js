@@ -56,6 +56,13 @@ export default {
           from: { opacity: "1" },
           to: { opacity: "0" },
         },
+        // Dialogs: the box rises in, and sinks out as it closes (ui/dialog.tsx).
+        "dialog-in": {
+          from: { opacity: "0", transform: "translateY(6px) scale(0.97)" },
+        },
+        "dialog-out": {
+          to: { opacity: "0", transform: "translateY(6px) scale(0.97)" },
+        },
         // Opacity only: a transform on an ancestor would re-anchor position:fixed
         // children. And it must not keep its value once done ("backwards", not
         // "both"): a held animation makes the app's frame a stacking context, so
@@ -70,6 +77,11 @@ export default {
         "fade-in": "fade-in 250ms ease-out both",
         "fade-out": "fade-out 150ms ease-in both",
         appear: "appear 300ms ease-out backwards",
+        // "backwards", not "both": a transform left on the box would re-anchor
+        // anything position:fixed inside it.
+        "dialog-in": "dialog-in 180ms cubic-bezier(0.22,1,0.36,1) backwards",
+        "backdrop-in": "appear 180ms ease-out backwards",
+        "dialog-out": "dialog-out 150ms ease-in forwards",
       },
       borderRadius: {
         lg: "var(--radius)",

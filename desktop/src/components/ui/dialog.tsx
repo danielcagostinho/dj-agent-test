@@ -1,11 +1,38 @@
 // A dialog over everything: a dimmed backdrop (a click on it closes, unless
 // `dismissable` is false), Esc closes the top one (lib/useEscape), and it
 // renders into <body> on the `dialog` layer, so nothing on the page or the
-// floating player can end up above it.
+// floating player can end up above it. It rises in when it opens and sinks out
+// when it closes.
 import type { ReactNode } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
+
+const OUT_MS = 150;
+
+/** Callers drop a dialog by not rendering it, so it can't wait to animate
+ *  out: when it goes, a still copy of its last frame fades out in its place. */
+function useExitGhost(ref: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const node = ref.current;
+    return () => {
+      if (!node || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        return;
+      const ghost = node.cloneNode(true) as HTMLElement;
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.style.pointerEvents = "none";
+      ghost.classList.remove("animate-backdrop-in");
+      ghost.classList.add("animate-fade-out");
+      const box = ghost.querySelector('[role="dialog"]');
+      box?.classList.remove("animate-dialog-in");
+      box?.classList.add("animate-dialog-out");
+      box?.removeAttribute("role");
+      document.body.appendChild(ghost);
+      window.setTimeout(() => ghost.remove(), OUT_MS + 50);
+    };
+  }, [ref]);
+}
 
 export function Dialog({
   onClose,
@@ -24,9 +51,12 @@ export function Dialog({
   children: ReactNode;
 }) {
   useEscape(onClose);
+  const backdrop = useRef<HTMLDivElement>(null);
+  useExitGhost(backdrop);
   return createPortal(
     <div
-      className="fixed inset-0 z-dialog flex items-center justify-center bg-black/60 p-6 motion-safe:animate-appear"
+      ref={backdrop}
+      className="fixed inset-0 z-dialog flex items-center justify-center bg-black/60 p-6 motion-safe:animate-backdrop-in"
       onMouseDown={(e) =>
         dismissable && e.target === e.currentTarget && onClose()
       }
@@ -36,7 +66,7 @@ export function Dialog({
         aria-modal="true"
         aria-label={label}
         className={cn(
-          "max-h-full w-full rounded-xl border border-border bg-background shadow-2xl",
+          "max-h-full w-full rounded-xl border border-border bg-background shadow-2xl motion-safe:animate-dialog-in",
           className,
         )}
       >
