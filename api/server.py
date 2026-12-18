@@ -60,6 +60,7 @@ from dj_agent.spotify import (
     RateLimited,
     SpotifyError,
 )
+from dj_agent.stores import ItunesStore
 from dj_agent.updates import UpdateChecker, is_newer
 
 # No interactive docs (/docs, /redoc, /openapi.json): they'd map the API for
@@ -290,6 +291,16 @@ def rekordbox_status() -> dict:
         "missing": rb.missing()[:500] if rb else [],
         "error": error,
     }
+
+
+# Buy on iTunes (a click in a track's Buy menu): the iTunes Store page Apple's
+# public search finds, else Apple's search. (Beatport is a plain search link.)
+itunes = ItunesStore()
+
+
+@api.get("/api/stores/itunes")
+def itunes_link(artist: str, title: str, version: str = "", country: str = "") -> dict:
+    return itunes.find(artist, title, version, country=country)
 
 
 # BPM and key: tags first; else estimated from the audio (dj_agent/analysis.py),

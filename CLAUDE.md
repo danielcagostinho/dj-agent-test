@@ -336,3 +336,13 @@ installer with `--updated /S --force-run`, then quits. The installer is named
 `dj-agent-test-Setup-<version>.exe` (no spaces, so GitHub keeps the name the
 checksums use). macOS only links: replacing an unsigned app in place would need
 a Developer ID. Try it in dev with `DJ_UPDATE_CHECK=1`.
+
+## Buying tracks
+
+Wishlist rows and a set's tracks (ones you don't own) have a Buy menu
+(`desktop/src/features/stores/`): Beatport is a plain search link built in
+the window; iTunes asks the sidecar (`GET /api/stores/itunes`,
+`dj_agent/stores.py`), which looks the track up with Apple's public search
+(store country from the system locale) and opens its page in the Music app's
+iTunes Store (`&app=itunes`), else Apple's search. Only on a click; only the
+artist, title and version leave the app. Nothing is bought in the app.

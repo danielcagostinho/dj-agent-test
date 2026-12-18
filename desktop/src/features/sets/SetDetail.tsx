@@ -20,6 +20,7 @@ import { clock } from "@/lib/clock";
 import { SetPlayerSlot, useSetPlayer } from "@/features/sets/SetPlayer";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
+import { BuyMenu } from "@/features/stores/BuyMenu";
 import { TracklistImport } from "@/features/wishlist/TracklistImport";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
@@ -551,6 +552,22 @@ export function SetDetail({
                       >
                         <Download className="h-3.5 w-3.5" />
                       </button>
+                    )}
+                  </span>
+                  <span
+                    className="flex w-7 shrink-0 justify-center"
+                    // Not the row's "play from here".
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {!t.id && !st?.owned && (
+                      <BuyMenu
+                        track={{
+                          artist: t.artist,
+                          title: t.title,
+                          version: t.version,
+                        }}
+                        triggerClassName="h-6 min-w-6 opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 aria-expanded:opacity-100 [&_svg]:h-3.5 [&_svg]:w-3.5"
+                      />
                     )}
                   </span>
                 </li>

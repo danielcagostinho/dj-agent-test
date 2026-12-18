@@ -3,6 +3,7 @@ import { clock } from "@/lib/clock";
 import { openSet } from "@/features/sets/openSet";
 import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
+import { BuyMenu } from "@/features/stores/BuyMenu";
 import { WishlistLookup } from "@/features/wishlist/WishlistLookup";
 import { useFeatures } from "@/lib/useFeatures";
 import { Download, Eye, ChevronLeft, ChevronRight, ExternalLink, Heart, HelpCircle, ListPlus, Radio, Play, X } from "lucide-react";
@@ -294,6 +295,13 @@ export function WishlistView({
           </Button>
         ) : (
           features.soulseek && <span className="w-8" />
+        )}
+        {!done && i.kind !== "id" ? (
+          <BuyMenu
+            track={{ artist: i.artist, title: i.title, version: i.version }}
+          />
+        ) : (
+          <span className="w-8" />
         )}
         <Menu
           label="More"

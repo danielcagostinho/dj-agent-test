@@ -288,3 +288,17 @@ def test_library_rows_without_bpm_or_key_tags_get_estimates(tmp_path, monkeypatc
     assert (glue["bpm"], glue["key"], glue["estimated"]) == (129.0, "4A", ["key"])
     assert atlas.get("estimated") is None
     assert started == [[str(tmp_path / "Atlas.mp3")]]  # only what isn't analysed yet
+
+
+def test_itunes_link(monkeypatch):
+    monkeypatch.setattr(
+        server.itunes,
+        "find",
+        lambda a, t, v, country: {"found": False, "url": f"{a}/{t}/{v}/{country}"},
+    )
+    r = _client().get(
+        "/api/stores/itunes",
+        params={"artist": "Mau P", "title": "Neck", "version": "Extended Mix", "country": "CA"},
+    )
+    assert r.status_code == 200
+    assert r.json() == {"found": False, "url": "Mau P/Neck/Extended Mix/CA"}
