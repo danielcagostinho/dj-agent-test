@@ -3,6 +3,7 @@ import { ExperimentalSettings } from "@/features/soulseek/Soulseek";
 import { ArrowRight, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ReportProblem } from "@/features/feedback/ReportProblem";
+import { RekordboxSettings } from "@/features/rekordbox/RekordboxSettings";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -178,6 +179,7 @@ export function SettingsView({ onDone }: { onDone?: () => void }) {
             </span>
           </label>
         </div>
+        <RekordboxSettings />
         {features.spotify && <SpotifySettings />}
         <ExperimentalSettings />
         {err && <p className="mt-4 text-sm text-red-300">{err}</p>}

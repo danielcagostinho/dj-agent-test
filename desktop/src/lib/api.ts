@@ -15,6 +15,8 @@ export interface SettingsStatus {
   /** What Find on Soulseek recommends first: a format, and Extended Mixes. */
   preferred_format?: DownloadFormat;
   prefer_extended?: boolean;
+  /** Rekordbox's exported collection (Settings → Rekordbox). */
+  rekordbox_xml?: string | null;
 }
 
 /** A format downloads can be preferred in: any lossless, one of them, or MP3 320. */
@@ -38,6 +40,9 @@ export interface LibraryRow {
   key?: string | null;
   /** Which of bpm/key are estimates (the file's tags don't say). */
   estimated?: ("bpm" | "key")[];
+  /** In the user's Rekordbox export: at this path ("in"), the same track at
+   *  another path ("moved"), or not at all ("out"). Absent without an export. */
+  rekordbox?: "in" | "moved" | "out";
 }
 
 export interface LibraryResponse {

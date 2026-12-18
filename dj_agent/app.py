@@ -28,6 +28,7 @@ def settings_status(*, config_path: str | Path = DEFAULT_CONFIG_PATH) -> dict:
         "features": cfg.features,
         "preferred_format": cfg.preferred_format,
         "prefer_extended": cfg.prefer_extended,
+        "rekordbox_xml": cfg.rekordbox_xml,
     }
 
 

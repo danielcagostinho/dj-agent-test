@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("djAgent", {
   // Per-launch secret the sidecar requires on every request.
   apiToken: ipcRenderer.sendSync("api-token"),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
+  // Rekordbox's exported collection XML (Settings → Rekordbox).
+  pickRekordboxXml: () => ipcRenderer.invoke("pick-rekordbox-xml"),
   // Opens a Spotify link in the Spotify app if installed, else the web player.
   openSpotify: (uri, url) => ipcRenderer.invoke("open-spotify", uri, url),
   // 1001Tracklists inside the window (signed in once, kept): search results

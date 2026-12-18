@@ -40,6 +40,7 @@ from dj_agent.config import (
     set_feature,
     set_history,
     set_playlist_hidden,
+    set_rekordbox_xml,
 )
 from dj_agent.covers import CoverCache
 from dj_agent.covers import prefetch as prefetch_covers
@@ -53,6 +54,7 @@ from dj_agent.library import (
 from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.quality import QualityCache, QualityScanner
+from dj_agent.rekordbox import RekordboxCollection, read_collection
 from dj_agent.spotify import (
     NotConnected,
     RateLimited,
@@ -158,6 +160,25 @@ def settings_downloads(req: DownloadPrefsIn) -> dict:
     return dj.settings_status()
 
 
+class RekordboxIn(BaseModel):
+    path: str | None = None
+
+
+@api.put("/api/settings/rekordbox")
+def settings_rekordbox(req: RekordboxIn) -> dict:
+    """Where Rekordbox's exported collection XML is (checked first), or None."""
+    if req.path:
+        try:
+            read_collection(req.path)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="That isn't a Rekordbox collection export (File → Export Collection in xml format).",
+            ) from exc
+    set_rekordbox_xml(req.path)
+    return dj.settings_status()
+
+
 class OnboardingIn(BaseModel):
     completed: list[str]
 
@@ -217,7 +238,58 @@ def library() -> dict:
     except RuntimeError:
         return {"configured": False, "total": 0, "rows": []}
     _with_estimates(rows)
+    rb, _ = _rekordbox()
+    if rb is not None:
+        for row in rows:
+            if row.get("path"):
+                row["rekordbox"] = rb.status(row["path"])
     return {"configured": True, "total": len(rows), "rows": rows}
+
+
+# The user's Rekordbox export, read again only when the file changes.
+_rekordbox_read: tuple[str, float, RekordboxCollection | None, str | None] | None = None
+
+
+def _rekordbox_mtime(path: str) -> float:
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
+
+
+def _rekordbox() -> tuple[RekordboxCollection | None, str | None]:
+    """The exported collection (None if not chosen or unreadable), and why it
+    couldn't be read."""
+    global _rekordbox_read
+    path = load_config().rekordbox_xml
+    if not path:
+        return None, None
+    mtime = _rekordbox_mtime(path)
+    if _rekordbox_read and _rekordbox_read[:2] == (path, mtime):
+        return _rekordbox_read[2], _rekordbox_read[3]
+    try:
+        rb, error = read_collection(path), None
+    except ValueError as exc:
+        rb, error = None, str(exc)
+    _rekordbox_read = (path, mtime, rb, error)
+    return rb, error
+
+
+@api.get("/api/rekordbox")
+def rekordbox_status() -> dict:
+    """The chosen export: when it was made, how many tracks, which of them
+    point at files that are gone."""
+    path = load_config().rekordbox_xml
+    if not path:
+        return {"path": None}
+    rb, error = _rekordbox()
+    return {
+        "path": path,
+        "exported_at": _rekordbox_mtime(path),
+        "tracks": rb.tracks if rb else 0,
+        "missing": rb.missing()[:500] if rb else [],
+        "error": error,
+    }
 
 
 # BPM and key: tags first; else estimated from the audio (dj_agent/analysis.py),
@@ -258,8 +330,10 @@ def folder_changes() -> dict:
     """A fingerprint of each configured folder. The window polls this and reloads
     the Library or Staging view only when its folder's fingerprint changes."""
     cfg = load_config()
+    # A new Rekordbox export changes which tracks it's missing: reload too.
+    rb = f":{_rekordbox_mtime(cfg.rekordbox_xml)}" if cfg.rekordbox_xml else ""
     return {
-        "library": folder_fingerprint(cfg.library_path) if cfg.library_path else None,
+        "library": f"{folder_fingerprint(cfg.library_path)}{rb}" if cfg.library_path else None,
         # Also changes when a file is marked as from Soulseek (its tag in Staging).
         "staging": (
             f"{folder_fingerprint(cfg.staging_path)}:{sk.soulseek_arrivals.version}"

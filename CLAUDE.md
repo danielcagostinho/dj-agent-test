@@ -183,6 +183,20 @@ by the players' postMessage APIs. The CSP allows only those two players
 (`frame-src`); YouTube's embed needs a Referer, which `main.cjs` adds on
 youtube-nocookie.com requests only.
 
+## Rekordbox
+
+`dj_agent/rekordbox.py`: the user's exported collection XML (Rekordbox: File →
+Export Collection in xml format), chosen in Settings → Rekordbox
+(`Config.rekordbox_xml`, `PUT /api/settings/rekordbox`, checked first). Read
+only, and only that export: never open Rekordbox's `master.db` (encrypted; the
+key isn't Pioneer's to share, and it's the user's live gig database). Each
+library row gets `rekordbox`: "in" (same path; any case, either Unicode form),
+"moved" (same artist/title/version from the file name, another path: Rekordbox
+shows it missing) or "out". The Library counts and filters "Not in Rekordbox".
+`GET /api/rekordbox` adds the export's date, track count and tracks whose files
+are gone. The export is re-read when its file changes, and its time is part of
+the library's change fingerprint, so a new export reloads the Library.
+
 ## 1001Tracklists panel
 
 `main.cjs` shows 1001tracklists.com in a `WebContentsView` laid over the

@@ -140,6 +140,8 @@ export function LibraryView({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [fmt, setFmt] = useState<string>("all");
+  // Rekordbox: every track, or only those it doesn't have (or has elsewhere).
+  const [rb, setRb] = useState<"all" | "out" | "moved">("all");
   const [sort, setSort] = useState<Sort | null>(null);
   const { current, isPlaying, play, toggle } = usePlayer();
   const md = useMetadata();
@@ -232,6 +234,15 @@ export function LibraryView({
   }, [data]);
 
   const total = data?.total ?? data?.rows.length ?? 0;
+  // With a Rekordbox export chosen (Settings): how many it doesn't have.
+  const rekordbox = useMemo(() => {
+    const all = data?.rows ?? [];
+    if (!all.some((r) => r.rekordbox)) return null;
+    return {
+      out: all.filter((r) => r.rekordbox === "out").length,
+      moved: all.filter((r) => r.rekordbox === "moved").length,
+    };
+  }, [data]);
 
   const rows = useMemo(() => {
     // Word-based search: every typed word must appear somewhere in the track's
@@ -240,6 +251,7 @@ export function LibraryView({
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const filtered = (data?.rows ?? []).filter((r) => {
       if (fmt !== "all" && r.format !== fmt) return false;
+      if (rb !== "all" && r.rekordbox !== rb) return false;
       if (words.length) {
         const hay =
           `${r.artist} ${r.title} ${r.version} ${r.album ?? ""} ${r.year ?? ""}`.toLowerCase();
@@ -253,7 +265,7 @@ export function LibraryView({
     return fresh.length
       ? [...fresh, ...filtered.filter((r) => !isNew(r))]
       : filtered;
-  }, [data, query, fmt, sort, md.entries, arrived.version]);
+  }, [data, query, fmt, rb, sort, md.entries, arrived.version]);
 
   function toggleSort(key: SortKey) {
     setSort((s) =>
@@ -327,6 +339,24 @@ export function LibraryView({
 
       <div className="flex flex-wrap gap-3 px-8 pt-5">
         <Metric label="Tracks" value={total.toLocaleString()} />
+        {rekordbox && (
+          <button
+            onClick={() => {
+              setMode("tracks");
+              setRb((v) => (v === "out" ? "all" : "out"));
+            }}
+            title="Tracks in your library that your Rekordbox export doesn't have: click to list them"
+            className={cn(
+              "rounded-lg text-left ring-sky-400/60 hover:opacity-90",
+              rb === "out" && "ring-2",
+            )}
+          >
+            <Metric
+              label="Not in Rekordbox"
+              value={rekordbox.out.toLocaleString()}
+            />
+          </button>
+        )}
         {analysing && (
           <span
             className="self-end pb-1 text-xs text-muted-foreground"
@@ -379,6 +409,21 @@ export function LibraryView({
                 </option>
               ))}
             </Select>
+            {rekordbox && (
+              <Select
+                value={rb}
+                onChange={(e) => setRb(e.target.value as typeof rb)}
+                title="Compared with your Rekordbox export (Settings → Rekordbox)"
+              >
+                <option value="all">Rekordbox: all</option>
+                <option value="out">Not in Rekordbox ({rekordbox.out})</option>
+                {rekordbox.moved > 0 && (
+                  <option value="moved">
+                    Moved since Rekordbox ({rekordbox.moved})
+                  </option>
+                )}
+              </Select>
+            )}
             <span className="ml-auto text-sm text-muted-foreground">
               {rows.length.toLocaleString()} of{" "}
               {(data?.total ?? 0).toLocaleString()}
@@ -497,6 +542,22 @@ export function LibraryView({
                         </span>
                       )}
                       {isNew(r) && <NewTag />}
+                      {r.rekordbox === "out" && (
+                        <span
+                          className={tagClass("sky", "ml-2")}
+                          title="Not in your Rekordbox export: add it in Rekordbox"
+                        >
+                          Not in Rekordbox
+                        </span>
+                      )}
+                      {r.rekordbox === "moved" && (
+                        <span
+                          className={tagClass("amber", "ml-2")}
+                          title="Rekordbox has this track at another path, so it shows it as missing: relocate it in Rekordbox"
+                        >
+                          Moved
+                        </span>
+                      )}
                       {dupPaths.has(r.path) && (
                         <button
                           onClick={() => setMode("duplicates")}

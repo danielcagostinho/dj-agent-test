@@ -9,6 +9,7 @@ declare global {
       apiBase: string;
       apiToken: string;
       pickFolder?: () => Promise<string | null>;
+      pickRekordboxXml?: () => Promise<string | null>;
       openSpotify?: (
         uri: string | null,
         url: string | null,

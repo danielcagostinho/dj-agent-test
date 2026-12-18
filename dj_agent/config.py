@@ -38,6 +38,9 @@ class Config:
     # (`DOWNLOAD_FORMATS`), and Extended Mixes of a track before other cuts.
     preferred_format: str = "lossless"
     prefer_extended: bool = False
+    # Rekordbox's exported collection XML (File → Export Collection in xml
+    # format), to show which library tracks it doesn't have. Read-only.
+    rekordbox_xml: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -49,6 +52,7 @@ class Config:
             "features": dict(self.features),
             "preferred_format": self.preferred_format,
             "prefer_extended": self.prefer_extended,
+            "rekordbox_xml": self.rekordbox_xml,
         }
 
     @classmethod
@@ -71,6 +75,7 @@ class Config:
                 else "lossless"
             ),
             prefer_extended=bool(d.get("prefer_extended", False)),
+            rekordbox_xml=d.get("rekordbox_xml") or None,
         )
 
 
@@ -147,6 +152,14 @@ def set_playlist_hidden(
 
 
 FEATURES = {"soulseek", "spotify"}  # the flags that exist (all off by default)
+
+
+def set_rekordbox_xml(path: str | None, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:
+    """Where Rekordbox's exported collection is (None: forget it)."""
+    config = load_config(config_path)
+    config.rekordbox_xml = path or None
+    save_config(config, config_path)
+    return config
 
 
 def set_download_prefs(

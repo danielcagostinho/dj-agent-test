@@ -609,6 +609,21 @@ ipcMain.handle("pick-folder", async (event) => {
   );
 });
 
+// Native chooser for Rekordbox's exported collection (an .xml file).
+ipcMain.handle("pick-rekordbox-xml", async (event) => {
+  if (!fromApp(event)) return null;
+  const opts = {
+    properties: ["openFile"],
+    filters: [{ name: "Rekordbox collection (XML)", extensions: ["xml"] }],
+  };
+  const win = BrowserWindow.getFocusedWindow();
+  return firstPath(
+    win
+      ? await dialog.showOpenDialog(win, opts)
+      : await dialog.showOpenDialog(opts),
+  );
+});
+
 // YouTube's embedded player refuses pages that don't say where they're
 // embedded (its "Error 153"), and the app's page is a file:// URL with no
 // referrer. Identify the app on just the player's requests.

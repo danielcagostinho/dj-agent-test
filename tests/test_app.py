@@ -31,6 +31,7 @@ def test_settings_status_reports_both_folders(tmp_path):
         "features": {},
         "preferred_format": "lossless",
         "prefer_extended": False,
+        "rekordbox_xml": None,
     }
 
 
