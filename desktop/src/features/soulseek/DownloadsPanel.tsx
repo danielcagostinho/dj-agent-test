@@ -2,7 +2,7 @@
 // Staging: progress while it comes in, then a listen, the quality, the tags
 // and file name it'll get, and Add to library.
 import { Check, Loader2, Search, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   type DownloadWant,
@@ -20,6 +20,7 @@ import { useEscape } from "@/lib/useEscape";
 import { cn } from "@/lib/utils";
 import { baseName } from "@/lib/files";
 import { COVERS_NATIVE } from "@/lib/nativeView";
+import { KEEPS_DOWNLOADS } from "@/features/soulseek/keepsDownloads";
 
 const wanted = (t: Transfer) =>
   t.title
@@ -30,9 +31,10 @@ const SLIDE_MS = 250;
 
 /** The Downloads panel, sliding in from the right over the page (nothing
  *  under it resizes: the YouTube player keeps its size). It fills the app's
- *  main row, so it ends above the player bars, which stay usable; clicking
- *  the page doesn't close it (✕, Esc or Downloads in the sidebar do). It stays
- *  mounted until it has slid out. */
+ *  main row, so it ends above the player bars, which stay usable. A click
+ *  anywhere else in the app closes it, except on a player (the set's video,
+ *  the bars) or a dialog opened from it; so do ✕, Esc and Downloads in the
+ *  sidebar. It stays mounted until it has slid out. */
 export function DownloadsDrawer({
   open,
   transfers,
@@ -44,6 +46,7 @@ export function DownloadsDrawer({
 }) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open) {
       setMounted(true);
@@ -63,9 +66,11 @@ export function DownloadsDrawer({
     );
     return () => window.clearTimeout(t);
   }, [open]);
+  useClickOutside(open, panel, onClose);
   if (!mounted) return null;
   return (
     <div
+      ref={panel}
       className={cn(
         "absolute inset-y-0 right-0 z-overlay flex w-[26rem] max-w-full transition-transform ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         shown ? "translate-x-0" : "translate-x-full",
@@ -79,6 +84,32 @@ export function DownloadsDrawer({
       <DownloadsPanel transfers={transfers} onClose={onClose} />
     </div>
   );
+}
+
+/** Close on a press in the app around the panel. Only presses inside the
+ *  panel's own row count: dialogs and menus are portalled to <body>, so using
+ *  them never closes it. Players and the sidebar's Downloads toggle opt out
+ *  with KEEPS_DOWNLOADS (the toggle closes it itself). */
+function useClickOutside(
+  open: boolean,
+  panel: RefObject<HTMLElement | null>,
+  onClose: () => void,
+) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    function onDown(e: PointerEvent) {
+      const el = panel.current;
+      const target = e.target;
+      if (!el || !(target instanceof Element)) return;
+      if (el.contains(target) || !el.parentElement?.contains(target)) return;
+      if (target.closest(`[${KEEPS_DOWNLOADS}]`)) return;
+      close.current();
+    }
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [open, panel]);
 }
 
 export function DownloadsPanel({
@@ -99,8 +130,7 @@ export function DownloadsPanel({
     await reload();
   }
 
-  // Docked beside the page (not over it): the page and the player bar stay
-  // usable while it's open. Closed with ✕, Esc, or Downloads in the sidebar.
+  // Over the page's right edge; the player bars stay usable while it's open.
   return (
     <>
       <aside

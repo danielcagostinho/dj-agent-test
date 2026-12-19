@@ -17,6 +17,7 @@ import {
 } from "react";
 import type { LibraryRow } from "@/lib/api";
 import type { ReturnTo } from "@/features/player/PlayerProvider";
+import { keepsDownloads } from "@/features/soulseek/keepsDownloads";
 import { api } from "@/lib/api";
 import { clock } from "@/lib/clock";
 import { withVersion } from "@/lib/utils";
@@ -190,7 +191,10 @@ export const AudioPlayer = forwardRef<PlayerHandle, Props>(
     const pct = dur ? (time / dur) * 100 : 0;
 
     return (
-      <div className="flex items-center gap-3 border-t border-border bg-card/60 px-5 py-3">
+      <div
+        {...keepsDownloads}
+        className="flex items-center gap-3 border-t border-border bg-card/60 px-5 py-3"
+      >
         <audio
           ref={audio}
           src={api.audioUrl(track.path)}

@@ -20,6 +20,7 @@ import {
 } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { usePlayer } from "@/features/player/PlayerProvider";
+import { keepsDownloads } from "@/features/soulseek/keepsDownloads";
 import { type SavedSet, setsApi } from "@/features/sets/api";
 import { clock } from "@/lib/clock";
 import { cn } from "@/lib/utils";
@@ -642,6 +643,7 @@ export function SetPlayerProvider({
                 ? "hidden"
                 : undefined,
           }}
+          {...keepsDownloads}
           className={cn(
             "fixed z-player overflow-hidden bg-black",
             // (relative children: the click-to-open cover in the bar)
