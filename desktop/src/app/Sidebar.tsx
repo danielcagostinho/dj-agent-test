@@ -87,14 +87,19 @@ export function Sidebar({
   const aside = useRef<HTMLElement>(null);
   // Soulseek (a feature flag) goes in Discover when it's on.
   const { features } = useFeatures();
-  // Spotify (a feature flag, off for now): without it the page is Search.
+  // Spotify (a feature flag, off for now): without it the page is Search,
+  // itself behind the "search" flag; with neither, there's no page.
   const withSpotify = GROUPS.map((g) => ({
     ...g,
-    items: g.items.map((it) =>
-      it.id === "spotify" && !features.spotify
-        ? { ...it, label: "Search", icon: Search }
-        : it,
-    ),
+    items: g.items
+      .filter(
+        (it) => it.id !== "spotify" || features.spotify || features.search,
+      )
+      .map((it) =>
+        it.id === "spotify" && !features.spotify
+          ? { ...it, label: "Search", icon: Search }
+          : it,
+      ),
   }));
   const groups = withSpotify.map((g) =>
     g.label === "Discover" && features.soulseek

@@ -11,6 +11,7 @@ import { setsApi } from "@/features/sets/api";
 import { OPEN_SOULSEEK } from "@/features/soulseek/api";
 import { OPEN_1001, type TracklistsTarget } from "@/features/tracklists/api";
 import { api } from "@/lib/api";
+import { useFeatures } from "@/lib/useFeatures";
 import { OPEN_SET } from "@/features/sets/openSet";
 import { OPEN_IN_LIBRARY } from "@/features/library/openInLibrary";
 import { useWishlistArrivals } from "@/features/wishlist/useWishlistArrivals";
@@ -42,6 +43,15 @@ const VIEWS: ViewId[] = [
 
 export default function App() {
   const [view, setView] = useState<ViewId | null>(null);
+  // The Search/Spotify page only exists with one of its flags: on it when the
+  // flags turn off (or restored from before), go to the Library.
+  const { features, loaded: featuresLoaded } = useFeatures();
+  const searchPage = !!(features.spotify || features.search);
+  useEffect(() => {
+    if (featuresLoaded && view === "spotify" && !searchPage)
+      pushView("library");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [featuresLoaded, view, searchPage]);
   const [libraryQuery, setLibraryQuery] = useState("");
   // Onboarding steps still to show: all of them on a first run, only new ones after
   // an upgrade (settings survive reinstalls; see onboarding_completed). Empty = none.

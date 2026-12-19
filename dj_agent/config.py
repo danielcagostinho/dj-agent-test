@@ -156,7 +156,7 @@ def set_playlist_hidden(
     return config
 
 
-FEATURES = {"soulseek", "spotify", "stores"}  # the flags that exist (all off by default)
+FEATURES = {"search", "soulseek", "spotify", "stores"}  # the flags that exist (all off by default)
 
 
 def set_rekordbox_xml(path: str | None, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:

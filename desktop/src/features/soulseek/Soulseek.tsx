@@ -75,6 +75,23 @@ export function ExperimentalSettings() {
       <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4">
         <input
           type="checkbox"
+          checked={!!features.search}
+          onChange={(e) => void set("search", e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--primary))]"
+        />
+        <span>
+          <span className="block text-sm font-medium text-foreground">
+            Search
+          </span>
+          <span className="mt-1 block text-sm text-muted-foreground">
+            A Search page in the sidebar for finding tracks (from Deezer) and
+            adding them to your wishlist. Spotify playlists include it.
+          </span>
+        </span>
+      </label>
+      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4">
+        <input
+          type="checkbox"
           checked={!!features.spotify}
           onChange={(e) => void set("spotify", e.target.checked)}
           className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--primary))]"
@@ -86,7 +103,6 @@ export function ExperimentalSettings() {
           <span className="mt-1 block text-sm text-muted-foreground">
             Sign in to Spotify to see and edit your playlists, and make one from
             a set. Off for now: Spotify only lets this app serve a few users.
-            Searching works without it (from Deezer).
           </span>
         </span>
       </label>

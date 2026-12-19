@@ -305,7 +305,8 @@ well-formed Spotify and Deezer links. Wishes match a track by title, version and
 any shared credited artist.
 
 Spotify itself is behind the `spotify` feature flag (off for now, Settings →
-Experimental): without it the Discover page is "Search" (Deezer), and the
+Experimental): without it the Discover page is "Search" (Deezer), itself
+behind the `search` flag (off: no page in the nav), and the
 playlists, Spotify sign-in (Settings, onboarding step) and "Make playlist" on
 sets are hidden. Deezer covers: main.cjs redirects the window's dzcdn.net image
 requests to the sidecar (`/api/cover`, `dj_agent/covers.py`: two at a time,

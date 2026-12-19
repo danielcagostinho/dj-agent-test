@@ -5,10 +5,11 @@ import { api } from "@/lib/api";
 // on in Settings shows its buttons elsewhere straight away.
 const CHANGED = "dj-features-changed";
 let known: Record<string, boolean> | null = null;
+const EMPTY: Record<string, boolean> = {};
 
 export function useFeatures() {
   const [features, setFeatures] = useState<Record<string, boolean>>(
-    known ?? {},
+    known ?? EMPTY,
   );
   useEffect(() => {
     const load = () =>
@@ -20,7 +21,7 @@ export function useFeatures() {
         })
         .catch(() => {});
     if (!known) void load();
-    const onChange = () => setFeatures(known ?? {});
+    const onChange = () => setFeatures(known ?? EMPTY);
     window.addEventListener(CHANGED, onChange);
     return () => window.removeEventListener(CHANGED, onChange);
   }, []);
@@ -30,5 +31,7 @@ export function useFeatures() {
     known = s.features ?? {};
     window.dispatchEvent(new Event(CHANGED));
   }
-  return { features, set };
+  /** False until the flags have been read (until then every flag reads off). */
+  const loaded = features !== EMPTY;
+  return { features, loaded, set };
 }
