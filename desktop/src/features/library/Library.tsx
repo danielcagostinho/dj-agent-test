@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Search,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrivedNote, NewTag, useArrived } from "@/components/ArrivedNote";
@@ -36,6 +37,7 @@ import {
 import { QualityBadge, QualityDialog } from "@/features/library/Quality";
 import { useQuality } from "@/features/library/useQuality";
 import { Button } from "@/components/ui/button";
+import { Menu } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -65,11 +67,8 @@ const COLUMNS: { label: string; key: SortKey | null }[] = [
   { label: "Fmt", key: "format" },
   { label: "MB", key: "size_mb" },
   { label: "Quality", key: null }, // spectral-cutoff check
-  { label: "", key: null }, // Find remixes / Find Extended Mix (on hover)
+  { label: "", key: null }, // Find remixes / Extended Mix menu (on hover)
 ];
-
-const ROW_ACTION =
-  "rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground";
 
 /** The sortable value for a cell — null means "empty", which always sorts last. */
 function cellValue(r: LibraryRow, key: SortKey): string | number | null {
@@ -738,23 +737,26 @@ export function LibraryView({
                       )}
                     </td>
                     <td className="border-b border-border/60 px-3 py-2">
-                      <div className="flex gap-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
-                        <button
-                          onClick={() => setRemixesOf(r)}
-                          title="Find other versions of this track (remixes, edits, dubs)"
-                          className={ROW_ACTION}
-                        >
-                          Find remixes
-                        </button>
-                        {features.soulseek && !isExtended(r.version) && (
-                          <button
-                            onClick={() => setExtendedOf(r)}
-                            title={`Search Soulseek for the ${extendedVersion(r.version)}`}
-                            className={ROW_ACTION}
-                          >
-                            Find Extended Mix
-                          </button>
-                        )}
+                      <div className="opacity-0 focus-within:opacity-100 group-hover:opacity-100 [&:has([aria-expanded=true])]:opacity-100">
+                        <Menu
+                          label="Find other versions"
+                          trigger={<Search className="h-4 w-4" />}
+                          triggerClassName="h-7 min-w-7"
+                          items={[
+                            {
+                              label: "Find remixes",
+                              title:
+                                "Other versions of this track (remixes, edits, dubs), from Deezer",
+                              onSelect: () => setRemixesOf(r),
+                            },
+                            features.soulseek &&
+                              !isExtended(r.version) && {
+                                label: "Find Extended Mix",
+                                title: `Search Soulseek for the ${extendedVersion(r.version)}`,
+                                onSelect: () => setExtendedOf(r),
+                              },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>

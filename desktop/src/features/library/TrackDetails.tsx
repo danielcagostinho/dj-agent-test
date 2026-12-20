@@ -1,4 +1,13 @@
-import { Disc3, ListMusic, Pause, Play, X } from "lucide-react";
+import {
+  ChevronDown,
+  Disc3,
+  ListMusic,
+  Pause,
+  Play,
+  Search,
+  X,
+} from "lucide-react";
+import { Menu } from "@/components/ui/menu";
 import { type ReactNode, useEffect, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { QualityBadge } from "@/features/library/Quality";
@@ -109,20 +118,30 @@ export function TrackDetails({
                 Check quality
               </button>
             )}
-            <button
-              onClick={onFindRemixes}
-              className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              Find remixes
-            </button>
-            {onFindExtended && (
-              <button
-                onClick={onFindExtended}
-                className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-              >
-                Find Extended Mix
-              </button>
-            )}
+            <Menu
+              label="Find other versions"
+              trigger={
+                <>
+                  <Search className="h-3.5 w-3.5" />
+                  <span className="text-[11px]">Find</span>
+                  <ChevronDown className="h-3 w-3" />
+                </>
+              }
+              triggerClassName="h-6 gap-1"
+              items={[
+                {
+                  label: "Find remixes",
+                  title:
+                    "Other versions of this track (remixes, edits, dubs), from Deezer",
+                  onSelect: onFindRemixes,
+                },
+                onFindExtended && {
+                  label: "Find Extended Mix",
+                  title: "Search Soulseek for the extended cut",
+                  onSelect: onFindExtended,
+                },
+              ]}
+            />
             {metadata}
           </div>
         </div>
