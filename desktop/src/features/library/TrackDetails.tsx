@@ -1,5 +1,5 @@
 import { Disc3, ListMusic, Pause, Play, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { QualityBadge } from "@/features/library/Quality";
 import { clock } from "@/lib/clock";
@@ -23,6 +23,9 @@ export function TrackDetails({
   playing,
   onPlay,
   onCheckQuality,
+  onFindRemixes,
+  onFindExtended,
+  metadata,
   onClose,
 }: {
   row: LibraryRow;
@@ -32,6 +35,11 @@ export function TrackDetails({
   playing: boolean;
   onPlay: () => void;
   onCheckQuality: () => void;
+  onFindRemixes: () => void;
+  /** Search Soulseek for the extended cut (when this isn't it). */
+  onFindExtended?: () => void;
+  /** The catalogue match's status pill (opens the match). */
+  metadata?: ReactNode;
   onClose: () => void;
 }) {
   const [sets, setSets] = useState<TrackSet[] | null>(null);
@@ -101,6 +109,21 @@ export function TrackDetails({
                 Check quality
               </button>
             )}
+            <button
+              onClick={onFindRemixes}
+              className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              Find remixes
+            </button>
+            {onFindExtended && (
+              <button
+                onClick={onFindExtended}
+                className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                Find Extended Mix
+              </button>
+            )}
+            {metadata}
           </div>
         </div>
         <button

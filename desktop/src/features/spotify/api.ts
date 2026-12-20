@@ -137,7 +137,6 @@ export async function spotifyJSON<T>(
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
-
 export const spotify = {
   status: () => getJSON<SpotifyStatus>("/api/spotify/status"),
   /** Returns the URL to open in the browser to sign in. */
@@ -212,6 +211,13 @@ export const spotify = {
       "GET",
       `/api/catalogue/search?q=${enc(q)}${offset ? `&offset=${offset}` : ""}`,
     ).then((r) => r.tracks),
+  /** Other versions of a track (remixes, edits, dubs), without the original
+   *  cut and the version given. */
+  remixes: (artist: string, title: string, version: string) =>
+    spotifyJSON<{ tracks: SpotifyTrack[] }>(
+      "GET",
+      `/api/catalogue/remixes?artist=${enc(artist)}&title=${enc(title)}&version=${enc(version)}`,
+    ).then((r) => r.tracks),
   /** Search Spotify itself: for tracks going into a Spotify playlist. */
   searchSpotify: (q: string) =>
     spotifyJSON<{ tracks: SpotifyTrack[] }>(
@@ -219,7 +225,6 @@ export const spotify = {
       `/api/catalogue/search?q=${enc(q)}&service=spotify`,
     ).then((r) => r.tracks),
 };
-
 
 /** Open a Spotify item in the Spotify app if it's installed, else the web player. */
 export function openInSpotify(

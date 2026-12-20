@@ -25,6 +25,10 @@ import { usePlayer } from "@/features/player/PlayerProvider";
 import { Duplicates } from "@/features/library/Duplicates";
 import { ImportDialog } from "@/features/library/ImportDialog";
 import { TrackDetails } from "@/features/library/TrackDetails";
+import { RemixesDialog } from "@/features/library/Remixes";
+import { extendedVersion, isExtended } from "@/features/library/extended";
+import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
+import { useFeatures } from "@/lib/useFeatures";
 import {
   OPEN_IN_LIBRARY,
   takePendingTrack,
@@ -61,8 +65,11 @@ const COLUMNS: { label: string; key: SortKey | null }[] = [
   { label: "Fmt", key: "format" },
   { label: "MB", key: "size_mb" },
   { label: "Quality", key: null }, // spectral-cutoff check
-  { label: "Metadata", key: null }, // catalogue match status (Deezer)
+  { label: "", key: null }, // Find remixes / Find Extended Mix (on hover)
 ];
+
+const ROW_ACTION =
+  "rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground";
 
 /** The sortable value for a cell — null means "empty", which always sorts last. */
 function cellValue(r: LibraryRow, key: SortKey): string | number | null {
@@ -207,6 +214,9 @@ export function LibraryView({
       .catch(() => {});
   }, [data]);
   const [details, setDetails] = useState<LibraryRow | null>(null);
+  const [remixesOf, setRemixesOf] = useState<LibraryRow | null>(null);
+  const [extendedOf, setExtendedOf] = useState<LibraryRow | null>(null);
+  const { features } = useFeatures();
   // A track to show, asked for from elsewhere (openInLibrary): scrolled to,
   // marked for a moment, its details open.
   const [reveal, setReveal] = useState<string | null>(takePendingTrack);
@@ -728,10 +738,24 @@ export function LibraryView({
                       )}
                     </td>
                     <td className="border-b border-border/60 px-3 py-2">
-                      <MetadataMark
-                        entry={md.entries?.[libraryKey(r)]}
-                        onOpen={() => setEditing(libraryKey(r))}
-                      />
+                      <div className="flex gap-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+                        <button
+                          onClick={() => setRemixesOf(r)}
+                          title="Find other versions of this track (remixes, edits, dubs)"
+                          className={ROW_ACTION}
+                        >
+                          Find remixes
+                        </button>
+                        {features.soulseek && !isExtended(r.version) && (
+                          <button
+                            onClick={() => setExtendedOf(r)}
+                            title={`Search Soulseek for the ${extendedVersion(r.version)}`}
+                            className={ROW_ACTION}
+                          >
+                            Find Extended Mix
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -780,7 +804,46 @@ export function LibraryView({
             current?.path === details.path ? toggle() : play(details, rows)
           }
           onCheckQuality={() => setChecking(details)}
+          onFindRemixes={() => {
+            setRemixesOf(details);
+            setDetails(null);
+          }}
+          onFindExtended={
+            features.soulseek && !isExtended(details.version)
+              ? () => {
+                  setExtendedOf(details);
+                  setDetails(null);
+                }
+              : undefined
+          }
+          metadata={
+            <MetadataMark
+              entry={md.entries?.[libraryKey(details)]}
+              onOpen={() => {
+                setEditing(libraryKey(details));
+                setDetails(null);
+              }}
+            />
+          }
           onClose={() => setDetails(null)}
+        />
+      )}
+      {extendedOf && (
+        <SoulseekSearch
+          want={{
+            artist: extendedOf.artist,
+            title: extendedOf.title,
+            version: extendedVersion(extendedOf.version),
+          }}
+          onClose={() => setExtendedOf(null)}
+        />
+      )}
+      {remixesOf && (
+        <RemixesDialog
+          artist={remixesOf.artist}
+          title={remixesOf.title}
+          version={remixesOf.version}
+          onClose={() => setRemixesOf(null)}
         />
       )}
       {checking && (

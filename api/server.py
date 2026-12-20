@@ -57,6 +57,7 @@ from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.quality import QualityCache, QualityScanner
 from dj_agent.rekordbox import RekordboxCollection, build_import_xml, read_collection
+from dj_agent.remixes import find_remixes
 from dj_agent.spotify import (
     NotConnected,
     RateLimited,
@@ -1178,6 +1179,14 @@ def catalogue_search(q: str, offset: int = 0, service: str = "deezer") -> dict:
     """Track search: Deezer, or Spotify for tracks going into a Spotify playlist."""
     client = shared.public_client() if service == "spotify" else shared.catalogue
     tracks = client.search_tracks(q, offset) if offset else client.search_tracks(q)
+    return {"tracks": _with_owned(tracks)}
+
+
+@api.get("/api/catalogue/remixes")
+def catalogue_remixes(artist: str, title: str, version: str = "") -> dict:
+    """Other versions of a track (remixes, edits, dubs) on Deezer, without the
+    original cut and the version given (the one the user has)."""
+    tracks = find_remixes(artist, title, version, shared.catalogue.search_tracks)
     return {"tracks": _with_owned(tracks)}
 
 

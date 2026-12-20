@@ -450,3 +450,27 @@ def test_a_search_for_a_spotify_playlist_uses_spotify(monkeypatch):
 
     assert sp.calls == [("search", "pulse", 0)]
     assert deezer.calls == []
+
+
+def test_remixes_of_a_library_track_come_from_the_catalogue(monkeypatch):
+    class Catalogue:
+        def __init__(self):
+            self.queries = []
+
+        def search_tracks(self, q, offset=0):
+            self.queries.append((q, offset))
+            return [
+                {"uri": "deezer:track:1", "title": "Pulse", "version": "", "artist": "Kölsch"},
+                {"uri": "deezer:track:2", "title": "Pulse", "version": "Dub", "artist": "Kölsch"},
+            ]
+
+    deezer = Catalogue()
+    monkeypatch.setattr(shared, "catalogue", deezer)
+    monkeypatch.setattr(shared, "library_index", lambda *a: None)
+
+    res = _client().get("/api/catalogue/remixes", params={"artist": "Kölsch", "title": "Pulse"})
+
+    assert res.status_code == 200
+    assert [t["uri"] for t in res.json()["tracks"]] == ["deezer:track:2"]
+    assert res.json()["tracks"][0]["owned"] is False
+    assert deezer.queries == [("Kölsch Pulse remix", 0), ("Pulse remix", 0)]
