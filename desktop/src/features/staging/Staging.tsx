@@ -28,6 +28,13 @@ import { useFolderChanges } from "@/lib/useFolderChanges";
 import { cn } from "@/lib/utils";
 import { approveStaged } from "@/features/staging/approve";
 import { ago } from "@/lib/time";
+import {
+  type ShorterCut,
+  ShorterCutsNote,
+  replacedNote,
+  trashShorterCuts,
+  useShorterCuts,
+} from "@/features/staging/replace";
 import { tagClass } from "@/components/ui/tag";
 
 // The player speaks LibraryRow; a staging file only has partial info, so fill the
@@ -114,9 +121,13 @@ export function StagingView({
   const [forms, setForms] = useState<Record<string, StagingForm>>({});
   const [approving, setApproving] = useState<string | null>(null);
   // A group of copies: keep one (approve it), the others to the Trash.
-  async function keepOnly(r: StagingRow, group: StagingRow[]) {
-    const added = await approve(r);
-    if (!added) return; // turned down (e.g. quality): nothing is removed
+  async function keepOnly(
+    r: StagingRow,
+    group: StagingRow[],
+    replace: ShorterCut[] = [],
+  ) {
+    const added = await approve(r, replace);
+    if (added === false) return; // turned down (e.g. quality): nothing is removed
     const gone: string[] = [];
     for (const other of group) {
       if (
@@ -127,7 +138,8 @@ export function StagingView({
     }
     setRows((cur) => cur.filter((x) => !gone.includes(x.path)));
     setRemoveNote(
-      `Added ${r.name} to your library; moved ${gone.length} other ${gone.length === 1 ? "copy" : "copies"} to the Trash.`,
+      `Added ${r.name} to your library; moved ${gone.length} other ${gone.length === 1 ? "copy" : "copies"} to the Trash.` +
+        (added ? ` ${added}` : ""),
     );
   }
   const setForm = (path: string, f: StagingForm) =>
@@ -143,15 +155,25 @@ export function StagingView({
     await formFor(r);
     setEditing(r.path);
   }
-  async function approve(r: StagingRow): Promise<boolean> {
+  async function approve(
+    r: StagingRow,
+    replace: ShorterCut[] = [],
+  ): Promise<string | false> {
     setApproving(r.path);
     setRemoveNote(null);
     try {
       const res = await approveStaged(r.path, await formFor(r));
       setRows((cur) => cur.filter((x) => x.path !== r.path));
       setEditing((cur) => (cur === r.path ? null : cur));
-      setRemoveNote(`Added to your library: ${res.name}`);
-      return true;
+      // In the library: the shorter cut it replaces goes to the Trash.
+      const replaced = replace.length
+        ? replacedNote(replace, await trashShorterCuts(replace))
+        : "";
+      setRemoveNote(
+        `Added to your library: ${res.name}` +
+          (replaced ? `. ${replaced}` : ""),
+      );
+      return replaced;
     } catch (e) {
       setRemoveNote(e instanceof Error ? e.message : String(e));
       return false;
@@ -308,40 +330,15 @@ export function StagingView({
               form={forms[r.path]}
               onChange={(f) => setForm(r.path, f)}
             />
-            <div className="mt-3 flex items-center justify-end gap-2">
-              <span className="mr-auto text-xs text-muted-foreground">
-                {group
-                  ? `Adds this copy to your library (tags written, renamed) and moves the other ${
-                      group.length - 1 === 1
-                        ? "copy"
-                        : `${group.length - 1} copies`
-                    } to the Trash.`
-                  : "Writes these details into the file, renames it and moves it into your library, after a quality check."}
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setEditing(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                disabled={
-                  approving === r.path ||
-                  !forms[r.path].artist.trim() ||
-                  !forms[r.path].title.trim()
-                }
-                onClick={() => void (group ? keepOnly(r, group) : approve(r))}
-              >
-                {approving === r.path ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Check className="h-4 w-4" />
-                )}
-                {group ? "Keep this one" : "Approve"}
-              </Button>
-            </div>
+            <ApproveBar
+              form={forms[r.path]}
+              group={group}
+              busy={approving === r.path}
+              onCancel={() => setEditing(null)}
+              onApprove={(replace) =>
+                void (group ? keepOnly(r, group, replace) : approve(r, replace))
+              }
+            />
           </>
         )}
       </div>
@@ -451,3 +448,70 @@ export function StagingView({
 }
 
 /** "just now", "5 min ago", "2h ago", "3d ago". */
+
+/** Under the details: what Approve does, Cancel, and Approve, or, for an
+ *  extended cut of a track the library has shorter, Keep both / Replace. */
+function ApproveBar({
+  form,
+  group,
+  busy,
+  onCancel,
+  onApprove,
+}: {
+  form: StagingForm;
+  group?: StagingRow[];
+  busy: boolean;
+  onCancel: () => void;
+  onApprove: (replace: ShorterCut[]) => void;
+}) {
+  const shorter = useShorterCuts(form);
+  const disabled = busy || !form.artist.trim() || !form.title.trim();
+  const label = group ? "Keep this one" : "Approve";
+  const icon = busy ? (
+    <Loader2 className="h-4 w-4 animate-spin" />
+  ) : (
+    <Check className="h-4 w-4" />
+  );
+  return (
+    <div className="mt-3 space-y-2">
+      <ShorterCutsNote files={shorter} />
+      <div className="flex items-center justify-end gap-2">
+        <span className="mr-auto text-xs text-muted-foreground">
+          {group
+            ? `Adds this copy to your library (tags written, renamed) and moves the other ${
+                group.length - 1 === 1 ? "copy" : `${group.length - 1} copies`
+              } to the Trash.`
+            : "Writes these details into the file, renames it and moves it into your library, after a quality check."}
+        </span>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        {shorter.length > 0 ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => onApprove([])}
+              title="Add it and keep the shorter cut too"
+            >
+              {label}, keep both
+            </Button>
+            <Button
+              size="sm"
+              disabled={disabled}
+              onClick={() => onApprove(shorter)}
+              title="Add it, then move the shorter cut to the Trash (it can be put back)"
+            >
+              {icon} {label}, replace original
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" disabled={disabled} onClick={() => onApprove([])}>
+            {icon} {label}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

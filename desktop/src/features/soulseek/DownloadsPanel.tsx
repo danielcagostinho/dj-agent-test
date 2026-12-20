@@ -14,6 +14,11 @@ import { ProgressBar } from "@/features/soulseek/transfers";
 import type { Transfers } from "@/features/soulseek/useTransfers";
 import { approveStaged } from "@/features/staging/approve";
 import { ReviewCard } from "@/features/staging/ReviewCard";
+import {
+  type ShorterCut,
+  replacedNote,
+  trashShorterCuts,
+} from "@/features/staging/replace";
 import { stagingApi } from "@/features/staging/api";
 import { type StagingForm } from "@/features/staging/StagingEditor";
 import { useEscape } from "@/lib/useEscape";
@@ -407,12 +412,17 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
     );
   }, [path, t.artist, t.title, t.version]);
 
-  async function approve() {
+  async function approve(replace: ShorterCut[]) {
     if (!form) return;
     setBusy(true);
     setError(null);
     try {
       await approveStaged(path, form);
+      // In the library: now the shorter cut it replaces goes to the Trash.
+      if (replace.length) {
+        const gone = await trashShorterCuts(replace);
+        if (gone < replace.length) setError(replacedNote(replace, gone));
+      }
       onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -433,7 +443,8 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
       path={path}
       form={form}
       onFormChange={setForm}
-      onApprove={() => void approve()}
+      onApprove={(replace) => void approve(replace)}
+      offerReplace
       busy={busy}
       error={error}
       approveTitle="Tag it, rename it and move it into your library"

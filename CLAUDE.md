@@ -20,6 +20,11 @@ See README.md for the layout and commands.
   a shared credit counting the file name's artist and the version's remixer,
   best copy first); "Keep this one" approves it and trashes the other copies
   after an inline confirmation (none are trashed if the approve is refused).
+  An extended cut of a track the library has in a shorter cut (the same remix
+  or the original: `remixes.shorter_cuts`, `GET /api/library/shorter-cuts`)
+  offers "Replace original" beside "Keep both", in Staging and Downloads:
+  Replace approves it, then moves those library files to the Trash
+  (`trashLibraryFile`); nothing is trashed if the approve is refused.
   Import
   (`dj_agent/importer.py`, `/api/import/*`) only **copies** files from a folder
   the user picks into a folder inside their library: never overwriting (a taken

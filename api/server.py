@@ -57,7 +57,7 @@ from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.quality import QualityCache, QualityScanner
 from dj_agent.rekordbox import RekordboxCollection, build_import_xml, read_collection
-from dj_agent.remixes import find_remixes
+from dj_agent.remixes import find_remixes, shorter_cuts
 from dj_agent.spotify import (
     NotConnected,
     RateLimited,
@@ -1188,6 +1188,20 @@ def catalogue_remixes(artist: str, title: str, version: str = "") -> dict:
     original cut and the version given (the one the user has)."""
     tracks = find_remixes(artist, title, version, shared.catalogue.search_tracks)
     return {"tracks": _with_owned(tracks)}
+
+
+@api.get("/api/library/shorter-cuts")
+def library_shorter_cuts(artist: str, title: str, version: str = "") -> dict:
+    """The library files an extended cut being added would replace: the same
+    track and remix in a shorter cut. The window offers to move them to the
+    Trash once the new one is in."""
+    rows = shared.library_rows() or []
+    return {
+        "files": [
+            {"path": r["path"], "name": Path(r["path"]).name, "version": r["version"]}
+            for r in shorter_cuts(artist, title, version, rows)
+        ]
+    }
 
 
 # ---- Library metadata -----------------------------------------------------------

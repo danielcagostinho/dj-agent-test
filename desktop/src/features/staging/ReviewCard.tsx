@@ -12,6 +12,11 @@ import {
   StagingEditor,
 } from "@/features/staging/StagingEditor";
 import { baseName, extOf, trackFileName } from "@/lib/files";
+import {
+  type ShorterCut,
+  ShorterCutsNote,
+  useShorterCuts,
+} from "@/features/staging/replace";
 import { cn } from "@/lib/utils";
 
 export function ReviewCard({
@@ -23,19 +28,25 @@ export function ReviewCard({
   error,
   secondary,
   approveTitle = "Tag it, rename it and add it to your library",
+  offerReplace = false,
 }: {
   path: string;
   /** The details it'll be saved with (null while they're being read). */
   form: StagingForm | null;
   onFormChange: (f: StagingForm) => void;
-  onApprove: () => void;
+  /** `replace`: library files to move to the Trash once it's in (the user
+   *  chose Replace over Keep both); empty for a plain add. */
+  onApprove: (replace: ShorterCut[]) => void;
   /** Being added (here, or by Approve all). */
   busy?: boolean;
   error?: string | null;
   /** Beside Check details: Remove, Skip… */
   secondary?: ReactNode;
   approveTitle?: string;
+  /** An extended cut of a track the library has shorter: offer Replace. */
+  offerReplace?: boolean;
 }) {
+  const shorter = useShorterCuts(offerReplace ? form : null);
   const ext = extOf(path);
   const { current, isPlaying, play, toggle } = usePlayer();
   const playing = current?.path === path;
@@ -107,6 +118,7 @@ export function ReviewCard({
         />
       )}
       {error && <p className="text-xs text-red-300">{error}</p>}
+      <ShorterCutsNote files={shorter} />
       <div className="flex items-center gap-1">
         <Button
           size="sm"
@@ -124,16 +136,40 @@ export function ReviewCard({
           {editing ? "Hide details" : "Check details"}
         </Button>
         {secondary}
-        <Button
-          size="sm"
-          className="ml-auto"
-          onClick={onApprove}
-          disabled={!form || busy}
-          title={approveTitle}
-        >
-          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Add to
-          library
-        </Button>
+        {shorter.length > 0 ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto"
+              onClick={() => onApprove([])}
+              disabled={!form || busy}
+              title="Add it and keep the shorter cut too"
+            >
+              Keep both
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => onApprove(shorter)}
+              disabled={!form || busy}
+              title="Add it, then move the shorter cut to the Trash (it can be put back)"
+            >
+              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Replace
+              original
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            className="ml-auto"
+            onClick={() => onApprove([])}
+            disabled={!form || busy}
+            title={approveTitle}
+          >
+            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Add to
+            library
+          </Button>
+        )}
       </div>
       {checking && (
         <QualityDialog

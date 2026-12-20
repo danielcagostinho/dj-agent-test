@@ -58,3 +58,24 @@ def find_remixes(
             if len(batch) < 10:
                 break
     return found
+
+
+def is_extended(version: str | None) -> bool:
+    return "extended" in normalize(version).split()
+
+
+def shorter_cuts(artist: str, title: str, version: str | None, rows: list[dict]) -> list[dict]:
+    """The library rows an extended cut supersedes: the same track, the same
+    remix (or the original), in a shorter cut. Nothing if `version` isn't an
+    extended cut."""
+    if not is_extended(version):
+        return []
+    want, c = normalize(title), cut(version)
+    return [
+        r
+        for r in rows
+        if normalize(r.get("title")) == want
+        and same_artists(r.get("artist"), artist)
+        and cut(r.get("version")) == c
+        and not is_extended(r.get("version"))
+    ]
