@@ -184,7 +184,8 @@ deleting a crate never deletes its sets.
 
 In the window, `SetPlayer` is one app-level `<iframe>` moved with CSS (never
 re-mounted): docked over the Sets page's slot, else in a full-width bar driven
-by the players' postMessage APIs. The CSP allows only those two players
+by the players' postMessage APIs. ← / → move the set 5s from anywhere in the app
+(`features/sets/arrowSeek.ts`), except while typing, on a slider or in a menu. The CSP allows only those two players
 (`frame-src`); YouTube's embed needs a Referer, which `main.cjs` adds on
 youtube-nocookie.com requests only.
 

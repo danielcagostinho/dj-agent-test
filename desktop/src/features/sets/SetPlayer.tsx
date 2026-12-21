@@ -22,6 +22,7 @@ import { PlatformIcon } from "@/components/PlatformIcon";
 import { usePlayer } from "@/features/player/PlayerProvider";
 import { keepsDownloads } from "@/features/soulseek/keepsDownloads";
 import { type SavedSet, setsApi } from "@/features/sets/api";
+import { arrowSeek, keyBelongsTo } from "@/features/sets/arrowSeek";
 import { clock } from "@/lib/clock";
 import { cn } from "@/lib/utils";
 
@@ -276,6 +277,25 @@ export function SetPlayerProvider({
     },
     [current, send],
   );
+
+  // ← / → anywhere in the app move the set 5s (without starting it), unless
+  // the key is for something else: typing, a slider, a menu.
+  useEffect(() => {
+    if (!current) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || keyBelongsTo(e.target)) return;
+      const s = latest.current;
+      if (s.id !== current.id) return;
+      const at = arrowSeek(e, s.time, s.duration);
+      if (at === null) return;
+      e.preventDefault();
+      if (current.platform === "youtube") send("seekTo", [at, true]);
+      else send("seekTo", at * 1000);
+      setStatus((st) => ({ ...st, time: at }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [current, send]);
 
   const toggle = useCallback(() => {
     if (!current) return;
