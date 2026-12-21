@@ -342,3 +342,44 @@ def test_a_refused_download_leaves_nothing_on_the_panel(monkeypatch, tmp_path):
     )
     assert res.status_code == 502
     assert client.get("/api/soulseek/transfers").json()["downloads"] == []
+
+
+def test_asking_again_for_a_file_on_its_way_is_the_same_download(tmp_path):
+    # slskd treats it as one transfer, so only one file lands: a second row
+    # would wait on "Moving it into Staging" for ever.
+    log = DownloadLog(tmp_path / "downloads.json")
+    a = log.add("peer", "x\\Glue.flac", 1, WANT, now=1)
+    b = log.add("peer", "x\\Glue.flac", 1, WANT, now=2)
+    assert a["id"] == b["id"]
+    assert len(log.items()) == 1
+
+    # Once it's landed, downloading it again is a new download.
+    log.landed([("Glue.flac", Path("/s/Glue.flac"))], now=3)
+    c = log.add("peer", "x\\Glue.flac", 1, WANT, now=4)
+    assert c["id"] != a["id"]
+    # Another peer's file of the same name is its own download too.
+    d = log.add("other", "x\\Glue.flac", 1, WANT, now=5)
+    assert d["id"] not in (a["id"], c["id"])
+
+
+def test_rows_already_doubled_land_together(tmp_path):
+    # downloads.json from before: two rows for one transfer.
+    log = DownloadLog(tmp_path / "downloads.json")
+    log.add("peer", "x\\Glue.flac", 1, WANT, now=1)
+    log._items.append({**log._items[0], "id": "dup", "started_at": 2})
+    log.landed([("Glue.flac", Path("/s/Glue.flac"))], now=3)
+    assert [d.get("path") for d in log.items()] == ["/s/Glue.flac", "/s/Glue.flac"]
+
+
+def test_a_refused_repeat_keeps_the_download_already_on_its_way(monkeypatch, tmp_path):
+    client, _ = _api(monkeypatch, tmp_path, _peer())
+    body = {"username": "peer", "filename": "x\\Glue.flac", "size": 9, **WANT}
+    assert client.post("/api/soulseek/download", json=body).status_code == 202
+
+    class Refuses:
+        def download(self, *a):
+            raise RuntimeError("no")
+
+    monkeypatch.setattr(sk, "_client", lambda: Refuses())
+    assert client.post("/api/soulseek/download", json=body).status_code == 502
+    assert len(client.get("/api/soulseek/transfers").json()["downloads"]) == 1

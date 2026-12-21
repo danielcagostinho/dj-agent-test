@@ -442,6 +442,7 @@ def soulseek_download(req: SlskdDownloadIn) -> dict:
     client = _client()
     # Logged before slskd is asked, so the collector, finding it in slskd's
     # list, knows it's the app's own and not one from the Soulseek page.
+    on_its_way = {d["id"] for d in download_log.items()}
     logged = download_log.add(
         req.username,
         req.filename,
@@ -454,7 +455,8 @@ def soulseek_download(req: SlskdDownloadIn) -> dict:
     try:
         client.download(req.username, req.filename, req.size)
     except Exception as exc:
-        download_log.forget(logged["id"])
+        if logged["id"] not in on_its_way:  # (a repeat keeps the one on its way)
+            download_log.forget(logged["id"])
         raise HTTPException(status_code=502, detail="Soulseek refused the download") from exc
     if req.uri:
         soulseek_found.downloading(

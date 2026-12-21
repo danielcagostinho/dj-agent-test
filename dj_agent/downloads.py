@@ -92,6 +92,22 @@ class DownloadLog:
         set_id: str | None = None,
         now: float,
     ) -> dict:
+        with self._lock:
+            # Asked again while it's on its way: slskd makes it one transfer,
+            # so it's the same download (one file will land).
+            pending = next(
+                (
+                    x
+                    for x in self._items
+                    if x["username"] == username
+                    and x["filename"] == filename
+                    and not x.get("path")
+                    and not x.get("dismissed")
+                ),
+                None,
+            )
+            if pending:
+                return dict(pending)
         d = {
             "id": uuid.uuid4().hex[:12],
             "username": username,
@@ -127,13 +143,21 @@ class DownloadLog:
             return
         with self._lock:
             for name, target in moved:
-                d = next(
-                    (x for x in self._items if x["name"] == name and not x.get("path")),
-                    None,
+                waiting = [x for x in self._items if x["name"] == name and not x.get("path")]
+                # The oldest one still on the panel, else the oldest.
+                d = next((x for x in waiting if not x.get("dismissed")), None) or next(
+                    iter(waiting), None
                 )
-                if d:
-                    d["path"] = str(target)
-                    d["landed_at"] = now
+                if not d:
+                    continue
+                # Rows for the same transfer (asked for twice, before that was
+                # one download) all landed with it.
+                for x in waiting:
+                    if x is d or (
+                        x["username"] == d["username"] and x["filename"] == d["filename"]
+                    ):
+                        x["path"] = str(target)
+                        x["landed_at"] = now
             self._save()
 
     def approved(self, staging_path: str, library_path: str, now: float) -> None:
