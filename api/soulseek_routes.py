@@ -21,7 +21,8 @@ from pydantic import BaseModel
 from api import shared
 from dj_agent import soulseek
 from dj_agent.config import DEFAULT_CONFIG_PATH, load_config
-from dj_agent.downloads import DownloadLog, ProgressWatch
+from dj_agent.downloads import DownloadLog, ProgressWatch, TabDownloads, file_name
+from dj_agent.library import _parse_filename
 from dj_agent.metadata import lookup
 from dj_agent.slskd_runtime import SlskdRuntime
 from dj_agent.soulseek_watch import (
@@ -89,6 +90,7 @@ download_log = DownloadLog(Path(DEFAULT_CONFIG_PATH).parent / "downloads.json")
 # new bytes for STUCK_STALLED once it's coming in. The window then offers to
 # find another file (which cancels this one) or to cancel it.
 progress_watch = ProgressWatch()
+tab_downloads = TabDownloads()
 STUCK_WAITING = 180
 STUCK_STALLED = 90
 
@@ -106,11 +108,38 @@ def _collect_once(inbox: Path, target: str, *, now: float | None = None) -> None
     download_log.landed(moved, now)
 
 
+def _adopt_once(*, now: float | None = None) -> None:
+    """Put downloads started on the Soulseek page on the Downloads panel too,
+    the track read from the file's name (for its title and Find another;
+    Staging reads the details from its tags once it's in)."""
+    client = _running_client()
+    if client is None:
+        return
+    try:
+        users = client.downloads()
+    except Exception:
+        return
+    sizes = {
+        (u.get("username", ""), f.get("filename", "")): f.get("size") or 0
+        for u in users
+        for d in u.get("directories") or []
+        for f in d.get("files") or []
+    }
+    for username, filename in tab_downloads.new(list(sizes)):
+        if download_log.knows(username, filename):
+            continue
+        t = _parse_filename(Path(file_name(filename)).stem)
+        want = {"artist": t.artist, "title": t.title, "version": t.version or ""}
+        download_log.add(username, filename, sizes[(username, filename)], want, now=now or _now())
+
+
 def _collect_downloads(stop: threading.Event) -> None:
-    """Every few seconds, move finished downloads in as just the file."""
+    """Every few seconds, follow downloads started on the Soulseek page and
+    move finished downloads in as just the file."""
     while not stop.wait(3.0):
         if not slskd.running():
             continue
+        _adopt_once()
         target = downloads_target()
         if target:
             with contextlib.suppress(OSError):
@@ -411,15 +440,9 @@ def soulseek_download(req: SlskdDownloadIn) -> dict:
     """Download a file from a peer (into the app's inbox, then moved in)."""
     _soulseek_on()
     client = _client()
-    try:
-        client.download(req.username, req.filename, req.size)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Soulseek refused the download") from exc
-    if req.uri:
-        soulseek_found.downloading(
-            req.uri, req.username, req.filename, time.time(), picked_other=req.picked_other
-        )
-    download_log.add(
+    # Logged before slskd is asked, so the collector, finding it in slskd's
+    # list, knows it's the app's own and not one from the Soulseek page.
+    logged = download_log.add(
         req.username,
         req.filename,
         req.size,
@@ -428,6 +451,15 @@ def soulseek_download(req: SlskdDownloadIn) -> dict:
         set_id=req.set_id,
         now=_now(),
     )
+    try:
+        client.download(req.username, req.filename, req.size)
+    except Exception as exc:
+        download_log.forget(logged["id"])
+        raise HTTPException(status_code=502, detail="Soulseek refused the download") from exc
+    if req.uri:
+        soulseek_found.downloading(
+            req.uri, req.username, req.filename, time.time(), picked_other=req.picked_other
+        )
     if req.replaces:
         old = next((d for d in download_log.items() if d["id"] == req.replaces), None)
         if old and not old.get("path"):

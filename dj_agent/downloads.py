@@ -1,4 +1,4 @@
-"""Downloads the user starts in the app, followed from Soulseek into Staging
+"""Downloads the user starts in the app (or on slskd's own Soulseek page), followed from Soulseek into Staging
 and on into the library, for the window's Downloads panel.
 
 Each is kept by its peer and file (slskd's names for the transfer), with the
@@ -40,6 +40,28 @@ class ProgressWatch:
                 last = (got, started_at if got == 0 else now)
                 self._seen[key] = last
             return max(0.0, now - last[1])
+
+
+class TabDownloads:
+    """Downloads started on slskd's own page (the Soulseek tab), which the app
+    didn't ask for. What slskd lists the first time it's asked (its history
+    from before this launch) is left out; anything that appears after is
+    new. In memory: slskd keeps its history, so the next launch starts from
+    it again."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._seen: set[tuple[str, str]] | None = None
+
+    def new(self, keys: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        """Of slskd's (peer, file) downloads, the ones not seen before."""
+        with self._lock:
+            if self._seen is None:
+                self._seen = set(keys)
+                return []
+            fresh = [k for k in dict.fromkeys(keys) if k not in self._seen]
+            self._seen.update(fresh)
+            return fresh
 
 
 class DownloadLog:
@@ -87,6 +109,17 @@ class DownloadLog:
             self._items.append(d)
             self._save()
         return dict(d)
+
+    def knows(self, username: str, filename: str) -> bool:
+        """This download is on the list (or was, before being dismissed)."""
+        with self._lock:
+            return any(x["username"] == username and x["filename"] == filename for x in self._items)
+
+    def forget(self, download_id: str) -> None:
+        """Take back a download slskd refused (it never started)."""
+        with self._lock:
+            self._items = [x for x in self._items if x["id"] != download_id]
+            self._save()
 
     def landed(self, moved: list[tuple[str, Path]], now: float) -> None:
         """Files the collector moved in: (the name it had, where it is now)."""

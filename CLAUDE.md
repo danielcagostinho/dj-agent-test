@@ -251,7 +251,9 @@ Downloads arrive as just the file by default: slskd saves into the app's inbox
 target folder (Staging, or one the user picks), never overwriting (" (2)").
 "Keep the sharer's folders" points slskd straight at the target instead.
 Downloads started in the app (wishlist, a set's tracklist) are followed in
-`downloads.json` (`dj_agent/downloads.py`, `GET /api/soulseek/transfers`):
+`downloads.json`, and so are ones started on the Soulseek page (`TabDownloads`:
+the collector adds any slskd download it didn't start, except what slskd
+already listed at launch, its track read from the file name) (`dj_agent/downloads.py`, `GET /api/soulseek/transfers`):
 slskd's progress, then the Staging file the collector moved it to (matched by
 file name, oldest download first), then the library file once Staging's
 Approve moves it. The window's Downloads panel (sidebar) shows each: progress,

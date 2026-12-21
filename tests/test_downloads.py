@@ -250,3 +250,95 @@ def test_slskd_cancels_a_download_by_its_own_id():
     assert client.cancel_download("peer", "Music\\Bicep - Glue.flac") is True
     assert calls[-1] == ("DELETE", "http://x/api/v0/transfers/downloads/peer/slskd-1")
     assert client.cancel_download("peer", "missing.flac") is False
+
+
+# --- Downloads started in slskd's own page (the Soulseek tab) --------------
+
+
+def _peer(*files):
+    return [
+        {
+            "username": "peer",
+            "directories": [
+                {"files": [{"filename": f, "size": 9, "state": "Queued, Remotely"} for f in files]}
+            ],
+        }
+    ]
+
+
+def test_downloads_started_on_the_soulseek_page_are_followed_too(monkeypatch, tmp_path):
+    transfers = _peer("old\\Before - Launch.flac")
+    client, staging = _api(monkeypatch, tmp_path, transfers)
+    monkeypatch.setattr(sk, "tab_downloads", sk.TabDownloads())
+
+    # What slskd already had when the app started is history, not new.
+    sk._adopt_once(now=1.0)
+    assert client.get("/api/soulseek/transfers").json()["downloads"] == []
+
+    # The user downloads a file on the Soulseek page: it shows up, the track
+    # read from its file name.
+    transfers[0]["directories"][0]["files"].append(
+        {"filename": "Music\\Bicep - Glue (Dub).flac", "size": 9, "state": "Queued, Remotely"}
+    )
+    sk._adopt_once(now=2.0)
+    sk._adopt_once(now=3.0)  # once only
+    (d,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert (d["name"], d["username"], d["state"]) == ("Bicep - Glue (Dub).flac", "peer", "queued")
+    assert (d["artist"], d["title"], d["version"]) == ("Bicep", "Glue", "Dub")
+
+    # Then followed into Staging like any other.
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    (inbox / "Bicep - Glue (Dub).flac").write_bytes(b"x")
+    sk._collect_once(inbox, str(staging), now=4.0)
+    (d,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert d["state"] == "arrived"
+
+    # Taken off the panel, it doesn't come back.
+    client.delete(f"/api/soulseek/transfers/{d['id']}")
+    sk._adopt_once(now=5.0)
+    assert client.get("/api/soulseek/transfers").json()["downloads"] == []
+
+
+def test_a_download_started_in_the_app_is_not_counted_twice(monkeypatch, tmp_path):
+    transfers = _peer()
+    client, _ = _api(monkeypatch, tmp_path, transfers)
+    monkeypatch.setattr(sk, "tab_downloads", sk.TabDownloads())
+    sk._adopt_once(now=1.0)
+
+    # The app's own download: slskd lists it as soon as it's asked, and the
+    # collector may look right then.
+    class Lists:
+        def download(self, username, filename, size):
+            transfers[0]["directories"][0]["files"].append(
+                {"filename": filename, "size": size, "state": "Queued, Remotely"}
+            )
+            sk._adopt_once(now=2.0)
+
+        def downloads(self):
+            return transfers
+
+    monkeypatch.setattr(sk, "_client", lambda: Lists())
+    monkeypatch.setattr(sk, "_running_client", lambda: Lists())
+    client.post(
+        "/api/soulseek/download",
+        json={"username": "peer", "filename": "x\\Glue.flac", "size": 9, **WANT},
+    )
+    (d,) = client.get("/api/soulseek/transfers").json()["downloads"]
+    assert d["artist"] == "Bicep"
+
+
+def test_a_refused_download_leaves_nothing_on_the_panel(monkeypatch, tmp_path):
+    client, _ = _api(monkeypatch, tmp_path, _peer())
+
+    class Refuses:
+        def download(self, *a):
+            raise RuntimeError("no")
+
+    monkeypatch.setattr(sk, "_client", lambda: Refuses())
+    res = client.post(
+        "/api/soulseek/download",
+        json={"username": "peer", "filename": "x\\Glue.flac", "size": 9, **WANT},
+    )
+    assert res.status_code == 502
+    assert client.get("/api/soulseek/transfers").json()["downloads"] == []
