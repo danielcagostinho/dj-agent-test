@@ -359,3 +359,23 @@ def test_a_files_name_counts_as_well_as_its_tags():
         },
     ]
     assert len(staging.duplicate_groups(rows)) == 1
+
+
+def test_suggestions_for_names_peers_give_files(dirs):
+    s, _, _ = dirs
+    for name, want in [
+        (
+            "130 - Stromae - Alors On Danse - Pajane Remix",
+            ("Stromae", "Alors On Danse", "Pajane Remix"),
+        ),
+        (
+            "Veng, Pandem¡C, Vengdemix - Ydkwytb (Original Mix) 131",
+            ("Veng, Pandem¡C, Vengdemix", "Ydkwytb", "Original Mix"),
+        ),
+        (
+            "Mishell, NEVOS - All The Ladies (Extended) - 8A - 126",
+            ("Mishell, NEVOS", "All The Ladies", "Extended"),
+        ),
+    ]:
+        got = staging.suggestion(str(_flac(s / f"{name}.flac")))
+        assert (got["artist"], got["title"], got["version"]) == want, name

@@ -200,3 +200,17 @@ def test_a_copy_with_spotify_details_saves_them_as_its_metadata(monkeypatch, tmp
     assert entry["status"] == "confirmed"
     assert entry["spotify"]["album"] == "Bicep"
     assert (entry["artist"], entry["title"]) == ("Bicep", "Glue")
+
+
+def test_a_number_before_artist_dash_title_is_not_the_artist():
+    from dj_agent.importer import _drop_track_number
+
+    # "130 - Stromae - Alors On Danse - Pajane Remix": a number (BPM or
+    # track), then the artist and title.
+    assert (
+        _drop_track_number("130 - Stromae - Alors On Danse - Pajane Remix", set())
+        == "Stromae - Alors On Danse - Pajane Remix"
+    )
+    # A number that's the artist stays.
+    assert _drop_track_number("2 Unlimited - No Limit", set()) == "2 Unlimited - No Limit"
+    assert _drop_track_number("808 - Title", set()) == "808 - Title"

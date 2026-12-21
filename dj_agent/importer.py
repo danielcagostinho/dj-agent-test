@@ -51,6 +51,11 @@ def _drop_track_number(stem: str, known: set[str]) -> str:
     - …", "3. Four Tet - …"), when it's clearly one: zero-padded, followed by
     "." "-" or "_", or followed by an artist the library has. Otherwise the
     number is part of the artist's name (50 Cent, 2 Unlimited)."""
+    # "130 - Stromae - Alors On Danse - Pajane Remix": a number, then the
+    # artist and title after it.
+    spaced = re.match(r"^\d{1,3}\s+-\s+(.+ - .+)$", stem)
+    if spaced:
+        return spaced.group(1)
     m = _NUMBERED.match(stem)
     if not m or " - " not in stem:
         return stem

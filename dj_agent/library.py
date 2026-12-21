@@ -32,9 +32,13 @@ _VERSION_KEYWORDS = re.compile(
 
 # A key after the title, as some uploads have it ("Title - 8A (126 (Extended))"
 # or "Title - Fm"): the key, and anything after it.
+# Or "Title (Extended) - 8A - 126": the BPM after another dash.
+_AFTER_KEY = r"(?=\s*\(|\s+-\s+\d{2,3}(?:\.\d+)?\s*$|$)"
 _KEY_TAIL_RE = re.compile(
-    r"\s+-\s+(?:1[0-2]|[1-9])[AB](?=\s*\(|$)(.*)$|\s+-\s+[A-G][#b]?m?(?=\s*\(|$)(.*)$"
+    rf"\s+-\s+(?:1[0-2]|[1-9])[AB]{_AFTER_KEY}(.*)$|\s+-\s+[A-G][#b]?m?{_AFTER_KEY}(.*)$"
 )
+# A BPM after the version: "Title (Original Mix) 131".
+_BPM_AFTER_VERSION_RE = re.compile(r"(?<=\))\s+(\d{2,3})$")
 _INNER_PAREN_RE = re.compile(r"\(([^()]*)\)")
 
 
@@ -61,6 +65,9 @@ def _parse_filename(stem: str) -> Track:
     else:
         artist, rest = "", stem
     rest = _drop_key_tail(rest)
+    m = _BPM_AFTER_VERSION_RE.search(rest)
+    if m and 60 <= int(m.group(1)) <= 200:
+        rest = rest[: m.start()]
 
     # Spotify-style "Title - AYYBO Remix (Extended)": a dash ending that reads
     # like a version is one (as if it were in brackets).

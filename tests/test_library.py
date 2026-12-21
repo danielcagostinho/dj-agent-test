@@ -217,3 +217,19 @@ def test_a_key_and_bpm_after_the_title_are_not_part_of_it():
     # A dash ending that isn't a key stays what it was.
     t = _parse_filename("Bicep - Glue - Four Tet Remix")
     assert (t.title, t.version) == ("Glue", "Four Tet Remix")
+
+
+def test_a_key_and_bpm_ending_the_name_with_dashes_are_dropped():
+    # As peers name them: "Title (Version) - Key - BPM".
+    t = _parse_filename("Mishell, NEVOS - All The Ladies (Extended) - 8A - 126")
+    assert (t.artist, t.title, t.version) == ("Mishell, NEVOS", "All The Ladies", "Extended")
+    t = _parse_filename("A - Title - 11B - 124")
+    assert (t.title, t.version) == ("Title", None)
+
+
+def test_a_bpm_after_the_version_is_dropped():
+    t = _parse_filename("Veng, Pandem¡C, Vengdemix - Ydkwytb (Original Mix) 131")
+    assert (t.title, t.version) == ("Ydkwytb", "Original Mix")
+    # A number that's part of the title stays.
+    assert _parse_filename("Prince - 1999").title == "1999"
+    assert _parse_filename("A - Song 2 (Extended Mix)").title == "Song 2"
