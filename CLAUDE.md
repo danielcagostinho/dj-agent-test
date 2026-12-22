@@ -216,11 +216,11 @@ Rekordbox; `PUT /api/rekordbox/sets/{id}`). The user points Rekordbox at it once
 (Preferences → Advanced → Database → rekordbox xml → Imported Library) and drags
 playlists in from the "rekordbox xml" tree. No keys in it: the library's are
 Camelot, Rekordbox's musical; it analyses them on import. With "Include tracks I don't have
-yet" (`Config.rekordbox_missing`, `PUT /api/settings/rekordbox/missing`), a
-sent set keeps every known track in order: one not in the library is a
-placeholder whose `Location` is a never-made file in
-`~/.dj-agent-test-app/rekordbox-missing/` (comment "Not downloaded yet"), so
-Rekordbox marks it missing; `GET /api/rekordbox` leaves those out of the
+yet, and IDs" (`Config.rekordbox_missing`, `PUT /api/settings/rekordbox/missing`),
+a sent set keeps every line in order: a track not in the library, and each
+ID, is a placeholder whose `Location` is a never-made file in
+`~/.dj-agent-test-app/rekordbox-missing/`, so Rekordbox marks it missing;
+titled "[Missing] …" (red) or "[ID] …" (purple), with a comment saying why; `GET /api/rekordbox` leaves those out of the
 export's gone files.
 
 ## 1001Tracklists panel

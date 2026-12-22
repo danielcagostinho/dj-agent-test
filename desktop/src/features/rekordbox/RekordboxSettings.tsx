@@ -269,13 +269,13 @@ function RekordboxPlaylists({
         />
         <span>
           <span className="block text-sm text-foreground">
-            Include tracks I don’t have yet
+            Include tracks I don’t have yet, and IDs
           </span>
           <span className="mt-0.5 block text-xs text-muted-foreground">
-            A sent set keeps every track in its place: one you haven’t
-            downloaded is a placeholder that points at no file, so Rekordbox
-            marks it missing (its comment says “Not downloaded yet”). Send the
-            set again once you have it.
+            A sent set keeps every track in its place. One you haven’t
+            downloaded is a placeholder pointing at no file, titled “[Missing]
+            …” in red; an ID is “[ID] …” in purple. Send the set again once you
+            have them.
           </span>
         </span>
       </label>
@@ -288,7 +288,13 @@ function RekordboxPlaylists({
               <li key={p.name}>
                 <span className="text-foreground">{p.name}</span> · {p.tracks}{" "}
                 {p.tracks === 1 ? "track" : "tracks"}
-                {p.missing > 0 && ` (${p.missing} not downloaded yet)`}
+                {(p.missing > 0 || p.ids > 0) &&
+                  ` (${[
+                    p.missing && `${p.missing} not downloaded yet`,
+                    p.ids && `${p.ids} ${p.ids === 1 ? "ID" : "IDs"}`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")})`}
               </li>
             ))
           )}

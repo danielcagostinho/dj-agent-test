@@ -101,11 +101,20 @@ def _name(t: dict) -> str:
     return f"{t.get('title') or ''} ({version})" if version else t.get("title") or ""
 
 
+# Placeholders for tracks the user doesn't have: "track" (not downloaded
+# yet) or "id" (an ID: not out, or not identified). Seen in the title column,
+# by colour (Rekordbox's red and purple) and in the comment.
+_PLACEHOLDER = {
+    "track": ("[Missing] ", "0xFF0000", "Not downloaded yet"),
+    "id": ("[ID] ", "0x660099", "ID: not out yet, or not identified"),
+}
+
+
 def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
     """Playlists of library tracks (path, artist, title, version; album, year,
     bpm if known) as a Rekordbox XML: each track once in the collection,
-    each playlist in order without repeats. A row with `missing` is a
-    placeholder: its path is no file."""
+    each playlist in order without repeats. A row with `missing` ("track"
+    or "id") is a placeholder: its path is no file."""
     ids: dict[str, int] = {}
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
     ET.SubElement(root, "PRODUCT", Name="dj-agent-test", Version="1", Company="")
@@ -122,9 +131,10 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
             seen.add(path)
             if path not in ids:
                 ids[path] = len(ids) + 1
+                prefix, colour, comment = _PLACEHOLDER.get(t.get("missing") or "", ("", "", ""))
                 attrs = {
                     "TrackID": str(ids[path]),
-                    "Name": _name(t),
+                    "Name": prefix + _name(t),
                     "Artist": t.get("artist") or "",
                     "Album": t.get("album") or "",
                     "Year": str(t.get("year") or ""),
@@ -132,9 +142,10 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
                     # No key: the library's are Camelot ("8A"), Rekordbox's
                     # musical ("Am"); it works keys out itself on import.
                     "Location": path_to_location(path),
-                    # A placeholder for a track not downloaded yet: its
-                    # Location is no file, so Rekordbox marks it missing.
-                    "Comments": "Not downloaded yet" if t.get("missing") else "",
+                    # A placeholder: its Location is no file, so Rekordbox
+                    # marks it missing.
+                    "Comments": comment,
+                    "Colour": colour,
                 }
                 ET.SubElement(collection, "TRACK", {k: v for k, v in attrs.items() if v})
             ET.SubElement(node, "TRACK", Key=str(ids[path]))

@@ -105,9 +105,12 @@ export function SetDetail({
       setInRekordbox(on);
       const list = r.playlists?.find((p) => p.name === set.title);
       const n = list?.tracks ?? 0;
-      const gaps = list?.missing ?? 0;
+      const gaps = [
+        list?.missing && `${list.missing} not downloaded yet`,
+        list?.ids && `${list.ids} ${list.ids === 1 ? "ID" : "IDs"}`,
+      ].filter(Boolean);
       const what = r.missing
-        ? `the set's ${n} ${n === 1 ? "track" : "tracks"}${gaps ? `, ${gaps} not downloaded yet (Rekordbox marks those missing)` : ""}`
+        ? `the set's ${n} ${n === 1 ? "track" : "tracks"}${gaps.length ? `: ${gaps.join(", ")}, marked [Missing] and [ID]` : ""}`
         : `the ${n} ${n === 1 ? "track" : "tracks"} you own`;
       setRbNote(
         on

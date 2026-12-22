@@ -293,36 +293,45 @@ def tracklist_status(req: TracksIn) -> dict:
 
 
 def owned_rows(
-    lines: list[dict], library: LibraryIndex, *, missing_dir: Path | None = None
+    lines: list[dict],
+    library: LibraryIndex,
+    *,
+    missing_dir: Path | None = None,
+    set_key: str = "",
 ) -> list[dict]:
     """The library rows a tracklist's known tracks are, in its order. With
-    `missing_dir`, a track not in the library is a placeholder there instead
-    (`missing`, a path that's never made), so the playlist shows the gap."""
+    `missing_dir`, the rest are placeholders there instead (a path that's
+    never made), so the playlist shows the gaps: a track not in the library
+    (`missing: "track"`, one per track) and each ID (`missing: "id"`, one per
+    line of set `set_key`)."""
     out = []
     for t in lines:
-        if t.get("id"):
-            continue
         artist = t.get("artist") or ""
         track = {
             "artists": split_artists(artist) or [artist],
             "title": t.get("title") or "",
             "version": t.get("version") or "",
         }
+        if t.get("id"):
+            if missing_dir is None:
+                continue
+            name = tidy_name(artist, track["title"], track["version"], ".mp3")
+            path = missing_dir / "ID" / f"{set_key} {t.get('n') or len(out)} {name}"
+            out.append({**_placeholder(artist, track), "path": str(path), "missing": "id"})
+            continue
         found = library.find(track)[:1]
         if found or missing_dir is None or not track["title"]:
             out.extend(found)
             continue
         name = tidy_name(artist, track["title"], track["version"], ".mp3")
         out.append(
-            {
-                "path": str(missing_dir / name),
-                "artist": artist,
-                "title": track["title"],
-                "version": track["version"],
-                "missing": True,
-            }
+            {**_placeholder(artist, track), "path": str(missing_dir / name), "missing": "track"}
         )
     return out
+
+
+def _placeholder(artist: str, track: dict) -> dict:
+    return {"artist": artist, "title": track["title"], "version": track["version"]}
 
 
 def _tracks_status(lines: list[dict]) -> list[dict]:

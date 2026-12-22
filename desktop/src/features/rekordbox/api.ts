@@ -9,11 +9,11 @@ export interface RekordboxImport {
   written_at: number | null;
   /** Saved sets sent to Rekordbox, each a playlist. */
   sets: string[];
-  /** Sent sets keep the tracks you don't have yet, as placeholders. */
+  /** Sent sets keep the tracks you don't have yet and IDs, as placeholders. */
   missing: boolean;
-  /** What was written (only right after writing); `missing` of `tracks`
-   *  are placeholders. */
-  playlists?: { name: string; tracks: number; missing: number }[];
+  /** What was written (only right after writing); `missing` and `ids` of
+   *  `tracks` are placeholders. */
+  playlists?: { name: string; tracks: number; missing: number; ids: number }[];
 }
 
 export interface RekordboxStatus {

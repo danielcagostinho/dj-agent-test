@@ -341,6 +341,7 @@ def _write_rekordbox_import() -> dict:
                 s.get("tracklist") or [],
                 index,
                 missing_dir=Path(REKORDBOX_MISSING_DIR) if cfg.rekordbox_missing else None,
+                set_key=set_id,
             )
             playlists.append((s["title"], rows_))
     path = Path(REKORDBOX_IMPORT_PATH)
@@ -354,7 +355,8 @@ def _write_rekordbox_import() -> dict:
             {
                 "name": name,
                 "tracks": len({t["path"] for t in tracks}),
-                "missing": len({t["path"] for t in tracks if t.get("missing")}),
+                "missing": len({t["path"] for t in tracks if t.get("missing") == "track"}),
+                "ids": len({t["path"] for t in tracks if t.get("missing") == "id"}),
             }
             for name, tracks in playlists
         ],
