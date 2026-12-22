@@ -40,12 +40,14 @@ from dj_agent.config import (
     set_feature,
     set_history,
     set_playlist_hidden,
+    set_rekordbox_cues,
     set_rekordbox_missing,
     set_rekordbox_set,
     set_rekordbox_xml,
 )
 from dj_agent.covers import CoverCache
 from dj_agent.covers import prefetch as prefetch_covers
+from dj_agent.cues import CueCache, clean_prefs, place
 from dj_agent.feedback import FeedbackThrottle
 from dj_agent.library import (
     FilesystemLibrary,
@@ -323,6 +325,8 @@ def _rekordbox_import_state(cfg) -> dict:
         "written_at": _rekordbox_mtime(str(path)) or None,
         "sets": list(cfg.rekordbox_sets),
         "missing": cfg.rekordbox_missing,
+        "cues": clean_prefs(cfg.rekordbox_cues),
+        "cue_scan": {"running": cue_scanner.running, **cue_scanner.progress},
     }
 
 
@@ -348,16 +352,19 @@ def _write_rekordbox_import() -> dict:
                 missing_dir=Path(REKORDBOX_MISSING_DIR) if cfg.rekordbox_missing else None,
             )
             playlists.append((s["title"], rows_))
+    cued = _with_cues(playlists, rb, cfg)
     _sync_placeholders(
         {Path(t["path"]) for _, tracks in playlists for t in tracks if t.get("missing")}
     )
     path = Path(REKORDBOX_IMPORT_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(build_import_xml(playlists), encoding="utf-8")
-    tmp.replace(path)
+    with _import_lock:  # also written from the background, once cues are in
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(build_import_xml(playlists), encoding="utf-8")
+        tmp.replace(path)
     return {
         **_rekordbox_import_state(cfg),
+        "cued": cued,
         "playlists": [
             {
                 "name": name,
@@ -366,10 +373,59 @@ def _write_rekordbox_import() -> dict:
                 + sum(1 for t in tracks if t.get("missing")),
                 "missing": sum(1 for t in tracks if t.get("missing") == "track"),
                 "ids": sum(1 for t in tracks if t.get("missing") == "id"),
+                "cued": len({t["path"] for t in tracks if t.get("cues")}),
             }
             for name, tracks in playlists
         ],
     }
+
+
+# Cue points for tracks new to Rekordbox (dj_agent/cues.py): found in the
+# background, one file at a time, kept in the app's cues.json; the import file
+# is written again when they're all in.
+cue_cache = CueCache()
+_import_lock = threading.Lock()
+cue_scanner = AnalysisScanner()
+
+
+def _with_cues(playlists: list[tuple[str, list[dict]]], rb, cfg) -> int:
+    """Give each track Rekordbox doesn't have yet its cues (as the user chose
+    them), and start finding them for the ones not analysed. How many tracks
+    got cues."""
+    prefs = clean_prefs(cfg.rekordbox_cues)
+    if not prefs["on"]:
+        return 0
+    rows = [
+        t
+        for _, tracks in playlists
+        for t in tracks
+        if t.get("path") and not t.get("missing") and (rb is None or rb.status(t["path"]) == "out")
+    ]
+    _with_estimates(rows)
+    todo: list[str] = []
+    cued: set[str] = set()
+    for t in rows:
+        path = t["path"]
+        if not cue_cache.known(path):
+            if t.get("bpm"):
+                cue_cache.hints[path] = float(t["bpm"])
+            todo.append(path)
+            continue
+        found = cue_cache.get(path)
+        if found:
+            t["cues"] = place(found, prefs)
+            t["seconds"] = found.seconds
+            t["bpm"] = t.get("bpm") or found.bpm
+            cued.add(path)
+    if todo and not cue_scanner.running:
+        cue_scanner.start(list(dict.fromkeys(todo)), cue_cache, done=_rewrite_quietly)
+    return len(cued)
+
+
+def _rewrite_quietly() -> None:
+    """The import file again, now the cues are in (from the background)."""
+    with contextlib.suppress(Exception):
+        _write_rekordbox_import()
 
 
 def _sync_placeholders(wanted: set[Path]) -> None:
@@ -398,6 +454,14 @@ def settings_rekordbox_missing(req: RekordboxMissingIn) -> dict:
     """Sent sets keep the tracks the user doesn't have yet (placeholders), or
     leave them out; the file is written again."""
     set_rekordbox_missing(req.on)
+    return _write_rekordbox_import()
+
+
+@api.put("/api/settings/rekordbox/cues")
+def settings_rekordbox_cues(prefs: dict) -> dict:
+    """Which cue points go on tracks new to Rekordbox, and their colours; the
+    file is written again."""
+    set_rekordbox_cues(clean_prefs(prefs))
     return _write_rekordbox_import()
 
 

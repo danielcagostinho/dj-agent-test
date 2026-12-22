@@ -11,10 +11,45 @@ export interface RekordboxImport {
   sets: string[];
   /** Sent sets keep the tracks you don't have yet and IDs, as placeholders. */
   missing: boolean;
+  /** Cue points for tracks new to Rekordbox, as chosen. */
+  cues: CuePrefs;
+  /** Finding cues in the background (the file is written again after). */
+  cue_scan: { running: boolean; done: number; total: number };
+  /** Tracks given cues (only right after writing). */
+  cued?: number;
   /** What was written (only right after writing); `missing` and `ids` of
-   *  `tracks` are placeholders. */
-  playlists?: { name: string; tracks: number; missing: number; ids: number }[];
+   *  `tracks` are placeholders, `cued` tracks have cues. */
+  playlists?: {
+    name: string;
+    tracks: number;
+    missing: number;
+    ids: number;
+    cued: number;
+  }[];
 }
+
+export type CueKind = "start" | "groove" | "buildup" | "drop" | "outro";
+export type CueColour =
+  "pink" | "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple";
+
+export interface CuePrefs {
+  on: boolean;
+  /** Bars before each drop for its build-up cue. */
+  buildup_bars: 4 | 8 | 16 | 32;
+  kinds: Record<CueKind, { on: boolean; colour: CueColour }>;
+}
+
+/** Rekordbox's hot cue colours (as dj_agent/cues.py writes them). */
+export const CUE_COLOURS: Record<CueColour, string> = {
+  pink: "rgb(255,55,111)",
+  red: "rgb(230,40,40)",
+  orange: "rgb(224,100,27)",
+  yellow: "rgb(195,175,4)",
+  green: "rgb(40,226,20)",
+  aqua: "rgb(48,210,110)",
+  blue: "rgb(48,90,255)",
+  purple: "rgb(170,114,255)",
+};
 
 export interface RekordboxStatus {
   /** The chosen export, or null if none. */
@@ -56,5 +91,8 @@ export const rekordboxApi = {
    *  writes the file again. */
   setMissing: (on: boolean) =>
     sendJSON<RekordboxImport>("PUT", "/api/settings/rekordbox/missing", { on }),
+  /** Which cue points go on tracks new to Rekordbox; writes the file again. */
+  setCues: (prefs: CuePrefs) =>
+    sendJSON<RekordboxImport>("PUT", "/api/settings/rekordbox/cues", prefs),
   pick: () => window.djAgent?.pickRekordboxXml?.() ?? Promise.resolve(null),
 };

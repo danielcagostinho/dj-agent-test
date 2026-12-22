@@ -47,6 +47,9 @@ class Config:
     # Sent sets keep the tracks the user doesn't have yet, as placeholders
     # pointing at no file (Rekordbox marks them missing).
     rekordbox_missing: bool = False
+    # Which cue points go on tracks new to Rekordbox, and their colours
+    # (dj_agent.cues.clean_prefs reads it; empty means the defaults).
+    rekordbox_cues: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -61,6 +64,7 @@ class Config:
             "rekordbox_xml": self.rekordbox_xml,
             "rekordbox_sets": list(self.rekordbox_sets),
             "rekordbox_missing": self.rekordbox_missing,
+            "rekordbox_cues": dict(self.rekordbox_cues),
         }
 
     @classmethod
@@ -86,6 +90,7 @@ class Config:
             rekordbox_xml=d.get("rekordbox_xml") or None,
             rekordbox_sets=[str(s) for s in d.get("rekordbox_sets") or []],
             rekordbox_missing=bool(d.get("rekordbox_missing", False)),
+            rekordbox_cues=d["rekordbox_cues"] if isinstance(d.get("rekordbox_cues"), dict) else {},
         )
 
 
@@ -187,6 +192,14 @@ def set_rekordbox_missing(on: bool, *, config_path: str | Path = DEFAULT_CONFIG_
     """Sent sets keep the tracks the user doesn't have yet, or leave them out."""
     config = load_config(config_path)
     config.rekordbox_missing = on
+    save_config(config, config_path)
+    return config
+
+
+def set_rekordbox_cues(prefs: dict, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:
+    """The cue points chosen for tracks new to Rekordbox."""
+    config = load_config(config_path)
+    config.rekordbox_cues = dict(prefs)
     save_config(config, config_path)
     return config
 

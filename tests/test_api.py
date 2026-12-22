@@ -137,6 +137,7 @@ def test_there_is_no_way_to_write_to_the_users_files():
         ("PUT", "/api/settings/downloads"),  # preferred format, Extended Mixes first
         ("PUT", "/api/settings/rekordbox"),  # where the user's Rekordbox export is
         ("PUT", "/api/settings/rekordbox/missing"),  # sent sets keep missing tracks
+        ("PUT", "/api/settings/rekordbox/cues"),  # cue points for new tracks
         # Playlists for Rekordbox to import: the app's own file (never Rekordbox's).
         ("POST", "/api/rekordbox/import"),
         ("PUT", "/api/rekordbox/sets/{set_id}"),

@@ -181,7 +181,9 @@ class AnalysisScanner:
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive())
 
-    def start(self, paths: list[str], cache: AnalysisCache) -> bool:
+    def start(self, paths: list[str], cache, *, done: Callable[[], None] | None = None) -> bool:
+        """Analyse `paths` into `cache` (anything with `analyse(path)`), then
+        call `done` if every one was."""
         if self.running or not paths:
             return False
         self.progress = {"done": 0, "total": len(paths)}
@@ -193,6 +195,8 @@ class AnalysisScanner:
                     return
                 cache.analyse(p)
                 self.progress["done"] += 1
+            if done:
+                done()
 
         self._thread = threading.Thread(target=run, daemon=True)
         self._thread.start()

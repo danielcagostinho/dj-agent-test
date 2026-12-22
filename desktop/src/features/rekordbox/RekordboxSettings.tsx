@@ -11,10 +11,12 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  type CuePrefs,
   type RekordboxImport,
   type RekordboxStatus,
   rekordboxApi,
 } from "@/features/rekordbox/api";
+import { RekordboxCues } from "@/features/rekordbox/RekordboxCues";
 import { RekordboxGuide } from "@/features/rekordbox/RekordboxGuide";
 import { baseName } from "@/lib/files";
 import { ago } from "@/lib/time";
@@ -35,6 +37,13 @@ export function RekordboxSettings() {
     [],
   );
   useEffect(() => void load(), [load]);
+  // While cues are being found, follow along (the file is written after).
+  const scanning = !!status?.import.cue_scan.running;
+  useEffect(() => {
+    if (!scanning) return;
+    const id = window.setInterval(() => void load(), 2000);
+    return () => window.clearInterval(id);
+  }, [scanning, load]);
 
   async function choose() {
     const path = await rekordboxApi.pick();
@@ -209,11 +218,11 @@ function RekordboxPlaylists({
     }
   }
 
-  async function keepMissing(on: boolean) {
+  async function change(send: () => Promise<RekordboxImport>) {
     setBusy(true);
     setError(null);
     try {
-      setWritten((await rekordboxApi.setMissing(on)).playlists);
+      setWritten((await send()).playlists);
       onWritten();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -221,6 +230,10 @@ function RekordboxPlaylists({
       setBusy(false);
     }
   }
+  const keepMissing = (on: boolean) =>
+    change(() => rekordboxApi.setMissing(on));
+  const setCues = (prefs: CuePrefs) =>
+    change(() => rekordboxApi.setCues(prefs));
 
   function copy() {
     void navigator.clipboard.writeText(state.path).then(() => {
@@ -281,6 +294,11 @@ function RekordboxPlaylists({
           </span>
         </span>
       </label>
+      <RekordboxCues
+        state={state}
+        busy={busy}
+        onChange={(p) => void setCues(p)}
+      />
       {written && (
         <ul className="ml-7 mt-2 space-y-0.5 text-xs text-muted-foreground">
           {written.length === 0 ? (
@@ -297,6 +315,8 @@ function RekordboxPlaylists({
                   ]
                     .filter(Boolean)
                     .join(", ")})`}
+                {p.cued > 0 &&
+                  ` · cues on ${p.cued} new ${p.cued === 1 ? "track" : "tracks"}`}
               </li>
             ))
           )}

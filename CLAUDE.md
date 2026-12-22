@@ -226,6 +226,23 @@ They're one-second silent WAVs the app makes in
 track whose file isn't there) and removes once no playlist uses them.
 `GET /api/rekordbox` leaves that folder out of the export's gone files.
 
+Cue points (`dj_agent/cues.py`, "Add cue points to tracks new to Rekordbox",
+`Config.rekordbox_cues`, `PUT /api/settings/rekordbox/cues`, off by default):
+the app finds a beat grid and the track's sections from the low end (start,
+groove = bass in, each drop after an 8+ bar breakdown and a build-up N bars
+before it, outro = bass gone for good) and writes them as hot cues A–H in time
+order, each kind on/off with a colour the user picks. Learned by testing in
+Rekordbox 7.3: it only takes XML cues for a track **not yet in its
+collection**, and only when the TRACK has Kind, TotalTime and AverageBpm (a
+beat grid isn't needed); a track already in the collection is never updated.
+So only tracks the export says are "out" (or all, without an export) are
+analysed: in the background (`cue_scanner`, the app's `cues.json` by path +
+mtime), the import file written again when done. Timing is calibrated against
+the user's own Rekordbox grids (`offset`): BPM 78/80, beat within 20 ms on
+most; MP3s with a LAME/Xing gapless header sit ~43/26 ms later in Rekordbox
+than in libsndfile's decode. Bars count from the music's first beat, as
+Rekordbox's grids mostly do.
+
 ## 1001Tracklists panel
 
 `main.cjs` shows 1001tracklists.com in a `WebContentsView` laid over the

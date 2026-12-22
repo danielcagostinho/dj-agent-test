@@ -125,12 +125,28 @@ def write_silence(path: str | Path, seconds: float = 1.0) -> None:
         w.writeframes(b"\x00\x00" * int(rate * seconds))
 
 
+# Rekordbox's names for file types, in its XML's Kind.
+_KINDS = {
+    "mp3": "MP3 File",
+    "wav": "WAV File",
+    "aif": "AIFF File",
+    "aiff": "AIFF File",
+    "flac": "FLAC File",
+    "m4a": "M4A File",
+}
+
+
 def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
     """Playlists of library tracks (path, artist, title, version; album, year,
     bpm if known) as a Rekordbox XML: each track once in the collection,
     each playlist in order without repeats. A row with `missing` ("track"
     or "id") is a placeholder (a silent file), marked in its title, colour
-    and comment."""
+    and comment.
+
+    A row with `cues` (dj_agent.cues.place) gets them as hot cues, with its
+    `seconds`: Rekordbox only takes cues for a track it doesn't have yet,
+    and only with the file's Kind, TotalTime and AverageBpm (tested in
+    Rekordbox 7.3)."""
     ids: dict[str, int] = {}
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
     ET.SubElement(root, "PRODUCT", Name="dj-agent-test", Version="1", Company="")
@@ -163,7 +179,24 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
                     "Comments": comment,
                     "Colour": colour,
                 }
-                ET.SubElement(collection, "TRACK", {k: v for k, v in attrs.items() if v})
+                cues = t.get("cues") or []
+                if cues:
+                    attrs["Kind"] = _KINDS.get(Path(path).suffix.lower().lstrip("."), "")
+                    attrs["TotalTime"] = str(int(t.get("seconds") or 0) or "")
+                track = ET.SubElement(collection, "TRACK", {k: v for k, v in attrs.items() if v})
+                for c in cues:
+                    r, g, b = c["rgb"]
+                    ET.SubElement(
+                        track,
+                        "POSITION_MARK",
+                        Name=c["name"],
+                        Type="0",
+                        Start=f"{c['time']:.3f}",
+                        Num=str(c["num"]),
+                        Red=str(r),
+                        Green=str(g),
+                        Blue=str(b),
+                    )
             ET.SubElement(node, "TRACK", Key=str(ids[path]))
         node.set("Entries", str(len(node)))
     collection.set("Entries", str(len(ids)))

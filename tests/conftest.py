@@ -31,3 +31,11 @@ def _bpm_key_estimates_stay_in_the_test(monkeypatch, tmp_path):
     from dj_agent.analysis import AnalysisCache
 
     monkeypatch.setattr(server, "analysis", AnalysisCache(tmp_path / "analysis.json"))
+
+
+@pytest.fixture(autouse=True)
+def _cue_points_stay_in_the_test(monkeypatch, tmp_path):
+    # Tracks going to Rekordbox are analysed for cues: never into the user's own cache.
+    from dj_agent.cues import CueCache
+
+    monkeypatch.setattr(server, "cue_cache", CueCache(tmp_path / "cues.json"))

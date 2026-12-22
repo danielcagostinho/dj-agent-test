@@ -288,13 +288,15 @@ def test_playlists_for_rekordbox_are_written_to_the_apps_own_file(monkeypatch, t
     )
 
     res = client.post("/api/rekordbox/import").json()
-    assert res["playlists"] == [{"name": "Not in Rekordbox", "tracks": 1, "missing": 0, "ids": 0}]
+    assert res["playlists"] == [
+        {"name": "Not in Rekordbox", "tracks": 1, "missing": 0, "ids": 0, "cued": 0}
+    ]
     assert res["path"] == str(target) and res["written_at"]
 
     res = client.put(f"/api/rekordbox/sets/{s['id']}", json={"on": True}).json()
     assert res["playlists"] == [
-        {"name": "Not in Rekordbox", "tracks": 1, "missing": 0, "ids": 0},
-        {"name": "Boiler Room", "tracks": 2, "missing": 0, "ids": 0},
+        {"name": "Not in Rekordbox", "tracks": 1, "missing": 0, "ids": 0, "cued": 0},
+        {"name": "Boiler Room", "tracks": 2, "missing": 0, "ids": 0, "cued": 0},
     ]
     assert res["sets"] == [s["id"]]
     lists = ET.parse(target).getroot().find("PLAYLISTS").find("NODE").findall("NODE")
@@ -376,13 +378,25 @@ def test_a_sent_set_can_keep_its_gaps_in_place(monkeypatch, tmp_path):
     )
 
     res = client.post("/api/rekordbox/import").json()
-    assert res["playlists"][1] == {"name": "Boiler Room", "tracks": 1, "missing": 0, "ids": 0}
+    assert res["playlists"][1] == {
+        "name": "Boiler Room",
+        "tracks": 1,
+        "missing": 0,
+        "ids": 0,
+        "cued": 0,
+    }
     assert res["missing"] is False
 
     res = client.put("/api/settings/rekordbox/missing", json={"on": True}).json()
     assert res["missing"] is True
     # In the set's order: each ID line, each missing track once (C twice: once).
-    assert res["playlists"][1] == {"name": "Boiler Room", "tracks": 5, "missing": 2, "ids": 2}
+    assert res["playlists"][1] == {
+        "name": "Boiler Room",
+        "tracks": 5,
+        "missing": 2,
+        "ids": 2,
+        "cued": 0,
+    }
     root = ET.parse(target).getroot()
     by_id = {t.get("TrackID"): t for t in root.find("COLLECTION").findall("TRACK")}
     node = root.find("PLAYLISTS").find("NODE").findall("NODE")[1]
@@ -422,3 +436,102 @@ def test_placeholders_rekordbox_imported_are_not_reported_as_gone(monkeypatch, t
     client, _ = _client(monkeypatch, tmp_path, xml, [])
     monkeypatch.setattr(server, "REKORDBOX_MISSING_DIR", missing_dir)
     assert client.get("/api/rekordbox").json()["missing"] == [str(tmp_path / "Gone.mp3")]
+
+
+def test_cues_go_with_the_details_rekordbox_needs_for_them(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from dj_agent.rekordbox import build_import_xml
+
+    marks = [
+        {"name": "Start", "kind": "start", "time": 0.05, "num": 0, "rgb": (40, 226, 20)},
+        {"name": "Drop 1", "kind": "drop", "time": 90.0625, "num": 1, "rgb": (230, 40, 40)},
+    ]
+    a = {"path": "/m/A - One.mp3", "artist": "A", "title": "One", "bpm": 128.0}
+    a |= {"cues": marks, "seconds": 301.7}
+    b = {"path": "/m/B - Two.flac", "artist": "B", "title": "Two"}
+    root = ET.fromstring(build_import_xml([("Set", [a, b])]).split("\n", 1)[1])
+    one, two = root.find("COLLECTION").findall("TRACK")
+    # Without Kind, TotalTime and AverageBpm Rekordbox drops the cues.
+    assert one.get("Kind") == "MP3 File"
+    assert one.get("TotalTime") == "301"
+    assert one.get("AverageBpm") == "128.00"
+    assert [m.attrib for m in one.findall("POSITION_MARK")] == [
+        {
+            "Name": "Start",
+            "Type": "0",
+            "Start": "0.050",
+            "Num": "0",
+            "Red": "40",
+            "Green": "226",
+            "Blue": "20",
+        },
+        {
+            "Name": "Drop 1",
+            "Type": "0",
+            "Start": "90.062",
+            "Num": "1",
+            "Red": "230",
+            "Green": "40",
+            "Blue": "40",
+        },
+    ]
+    assert two.get("Kind") is None and two.find("POSITION_MARK") is None
+
+
+def test_only_tracks_new_to_rekordbox_get_cues_found_in_the_background(monkeypatch, tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.cues import Sections
+
+    have = tmp_path / "A - Have.mp3"
+    new = tmp_path / "B - New.mp3"
+    for f in (have, new):
+        f.write_bytes(b"x")
+    xml = _xml(tmp_path, ["file://localhost" + str(have)])
+    rows = [
+        {"path": str(have), "artist": "A", "title": "Have", "version": ""},
+        {"path": str(new), "artist": "B", "title": "New", "version": "", "bpm": 126.0},
+    ]
+    client, _ = _client(monkeypatch, tmp_path, xml, rows)
+    target = tmp_path / "app" / "rekordbox-import.xml"
+    monkeypatch.setattr(server, "REKORDBOX_IMPORT_PATH", target)
+    prefs: dict = {}
+    monkeypatch.setattr(server, "set_rekordbox_cues", lambda p: prefs.update(p))
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(library_path=str(tmp_path), rekordbox_xml=str(xml), rekordbox_cues=prefs),
+    )
+    analysed: list[tuple[str, float | None]] = []
+
+    def fake_analyse(path):
+        analysed.append((path, server.cue_cache.hints.get(path)))
+        found = Sections(bar=1.875, bpm=126.0, start=0.0, groove=30.0, outro=200.0, seconds=240.0)
+        server.cue_cache._data[path] = {"m": server.cue_cache._mtime(path), "s": found.to_dict()}
+
+    monkeypatch.setattr(server.cue_cache, "analyse", fake_analyse)
+
+    # Off until turned on.
+    res = client.post("/api/rekordbox/import").json()
+    assert res["cues"]["on"] is False and res["cued"] == 0
+    assert analysed == []
+
+    res = client.put("/api/settings/rekordbox/cues", json={"on": True}).json()
+    assert res["cues"]["on"] is True
+    server.cue_scanner.join()
+    # Only the track Rekordbox doesn't have, from its tagged BPM; then the
+    # file is written again with its cues.
+    assert analysed == [(str(new), 126.0)]
+    tracks = ET.parse(target).getroot().find("COLLECTION").findall("TRACK")
+    by_name = {t.get("Name"): t for t in tracks}
+    assert [m.get("Name") for m in by_name["New"].findall("POSITION_MARK")] == [
+        "Start",
+        "Groove",
+        "Outro",
+    ]
+    res = client.post("/api/rekordbox/import").json()
+    assert res["cued"] == 1
+    assert res["playlists"][0]["cued"] == 1
