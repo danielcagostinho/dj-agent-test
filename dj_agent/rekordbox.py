@@ -142,7 +142,8 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
         seen: set[str] = set()
         for t in tracks:
             path = t.get("path")
-            if not path or path in seen:
+            # A track once per playlist; a placeholder wherever its gap is.
+            if not path or (path in seen and not t.get("missing")):
                 continue
             seen.add(path)
             if path not in ids:
@@ -164,7 +165,7 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
                 }
                 ET.SubElement(collection, "TRACK", {k: v for k, v in attrs.items() if v})
             ET.SubElement(node, "TRACK", Key=str(ids[path]))
-        node.set("Entries", str(len(seen)))
+        node.set("Entries", str(len(node)))
     collection.set("Entries", str(len(ids)))
     ET.indent(root)
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"

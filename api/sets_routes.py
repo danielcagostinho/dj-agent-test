@@ -19,11 +19,10 @@ from api import soulseek_routes as sk
 from dj_agent.config import (
     load_config,
 )
-from dj_agent.importer import tidy_name
 from dj_agent.library import (
     FilesystemLibrary,
 )
-from dj_agent.match import LibraryIndex, _version, shorter_cut
+from dj_agent.match import LibraryIndex, _version, normalize, shorter_cut
 from dj_agent.sets import (
     SearchBusy,
     fetch_details,
@@ -292,19 +291,21 @@ def tracklist_status(req: TracksIn) -> dict:
     return {"tracks": _tracks_status(req.tracks[:500])}
 
 
+# The two placeholders a set's gaps share (one Rekordbox collection entry
+# each, repeated in the playlist where the gaps are).
+GAP = {"title": "Not downloaded yet", "missing": "track", "file": "Missing.wav"}
+UNKNOWN = {"title": "Not out yet, or not identified", "missing": "id", "file": "ID.wav"}
+
+
 def owned_rows(
-    lines: list[dict],
-    library: LibraryIndex,
-    *,
-    missing_dir: Path | None = None,
-    set_key: str = "",
+    lines: list[dict], library: LibraryIndex, *, missing_dir: Path | None = None
 ) -> list[dict]:
     """The library rows a tracklist's known tracks are, in its order. With
-    `missing_dir`, the rest are placeholders there instead (a silent file
-    the caller makes), so the playlist shows the gaps: a track not in the library
-    (`missing: "track"`, one per track) and each ID (`missing: "id"`, one per
-    line of set `set_key`)."""
+    `missing_dir`, the gaps keep their places too: each ID line, and each
+    track not in the library (once), as one of two placeholders there (silent
+    files the caller makes)."""
     out = []
+    gaps: set[tuple[str, str, str]] = set()
     for t in lines:
         artist = t.get("artist") or ""
         track = {
@@ -313,32 +314,28 @@ def owned_rows(
             "version": t.get("version") or "",
         }
         if t.get("id"):
-            if missing_dir is None:
-                continue
-            name = _holder_name(artist, track, f"{set_key[:8]} {t.get('n') or len(out)} ")
-            path = missing_dir / "ID" / name
-            out.append({**_placeholder(artist, track), "path": str(path), "missing": "id"})
+            if missing_dir is not None:
+                out.append(_placeholder(UNKNOWN, missing_dir))
             continue
         found = library.find(track)[:1]
         if found or missing_dir is None or not track["title"]:
             out.extend(found)
             continue
-        name = _holder_name(artist, track)
-        out.append(
-            {**_placeholder(artist, track), "path": str(missing_dir / name), "missing": "track"}
-        )
+        key = (normalize(artist), normalize(track["title"]), normalize(track["version"]))
+        if key not in gaps:
+            gaps.add(key)
+            out.append(_placeholder(GAP, missing_dir))
     return out
 
 
-def _holder_name(artist: str, track: dict, prefix: str = "") -> str:
-    """A placeholder's file name: a silent WAV, short enough that its path
-    stays under Rekordbox's 255 characters."""
-    stem = Path(tidy_name(artist, track["title"], track["version"], "")).name
-    return f"{prefix}{stem}"[:110].rstrip(" .") + ".wav"
-
-
-def _placeholder(artist: str, track: dict) -> dict:
-    return {"artist": artist, "title": track["title"], "version": track["version"]}
+def _placeholder(kind: dict, missing_dir: Path) -> dict:
+    return {
+        "path": str(missing_dir / kind["file"]),
+        "artist": "",
+        "title": kind["title"],
+        "version": "",
+        "missing": kind["missing"],
+    }
 
 
 def _tracks_status(lines: list[dict]) -> list[dict]:

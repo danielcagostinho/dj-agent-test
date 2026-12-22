@@ -346,7 +346,6 @@ def _write_rekordbox_import() -> dict:
                 s.get("tracklist") or [],
                 index,
                 missing_dir=Path(REKORDBOX_MISSING_DIR) if cfg.rekordbox_missing else None,
-                set_key=set_id,
             )
             playlists.append((s["title"], rows_))
     _sync_placeholders(
@@ -362,9 +361,11 @@ def _write_rekordbox_import() -> dict:
         "playlists": [
             {
                 "name": name,
-                "tracks": len({t["path"] for t in tracks}),
-                "missing": len({t["path"] for t in tracks if t.get("missing") == "track"}),
-                "ids": len({t["path"] for t in tracks if t.get("missing") == "id"}),
+                # Entries: each track once, each gap where it is.
+                "tracks": len({t["path"] for t in tracks if not t.get("missing")})
+                + sum(1 for t in tracks if t.get("missing")),
+                "missing": sum(1 for t in tracks if t.get("missing") == "track"),
+                "ids": sum(1 for t in tracks if t.get("missing") == "id"),
             }
             for name, tracks in playlists
         ],

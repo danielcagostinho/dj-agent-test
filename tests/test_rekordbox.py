@@ -305,44 +305,40 @@ def test_playlists_for_rekordbox_are_written_to_the_apps_own_file(monkeypatch, t
     assert [p["name"] for p in res["playlists"]] == ["Not in Rekordbox"]
 
 
-def test_a_track_not_downloaded_yet_is_a_placeholder_pointing_at_no_file(tmp_path):
+def test_gaps_are_one_missing_track_and_one_id_track_repeated(tmp_path):
+    # So Rekordbox's collection gets two placeholders, not one per gap.
     import xml.etree.ElementTree as ET
 
     from dj_agent.rekordbox import build_import_xml
 
     have = {"path": "/m/A - One.mp3", "artist": "A", "title": "One", "version": ""}
-    gap = {
-        "path": "/app/missing/Pajane - Alors On Danse.mp3",
-        "artist": "PAJANE",
-        "title": "Alors On Danse",
-        "version": "",
-        "missing": "track",
-    }
+    gap = {"path": "/app/missing/Missing.wav", "title": "Not downloaded yet", "missing": "track"}
     unknown = {
-        "path": "/app/missing/ID/x 041.mp3",
-        "artist": "ID",
-        "title": "ID",
-        "version": "",
+        "path": "/app/missing/ID.wav",
+        "title": "Not out yet, or not identified",
         "missing": "id",
     }
-    root = ET.fromstring(build_import_xml([("Set", [have, gap, unknown])]))
+    root = ET.fromstring(build_import_xml([("Set", [gap, have, unknown, gap, unknown])]))
     one, two, three = root.find("COLLECTION").findall("TRACK")
-    assert two.get("Location") == path_to_location(gap["path"])
-    # Rekordbox marks its file missing; the title, colour and comment say so
-    # where it's seen (the title column is always shown).
-    assert (two.get("Name"), two.get("Artist")) == ("[Missing] Alors On Danse", "PAJANE")
-    assert two.get("Comments") == "Not downloaded yet"
-    assert two.get("Colour") == "0xFF0000"
-    assert (three.get("Name"), three.get("Artist")) == ("[ID] ID", "ID")
-    assert three.get("Comments") == "ID: not out yet, or not identified"
-    assert three.get("Colour") == "0x660099"
-    assert one.get("Name") == "One"
-    assert one.get("Comments") is None and one.get("Colour") is None
+    assert root.find("COLLECTION").get("Entries") == "3"
+    assert (one.get("Name"), one.get("Colour"), one.get("Comments")) == (
+        "[Missing] Not downloaded yet",
+        "0xFF0000",
+        "Not downloaded yet",
+    )
+    assert (three.get("Name"), three.get("Colour")) == (
+        "[ID] Not out yet, or not identified",
+        "0x660099",
+    )
+    assert two.get("Name") == "One" and two.get("Colour") is None
     node = root.find("PLAYLISTS").find("NODE").find("NODE")
-    assert node.get("Entries") == "3"
+    assert node.get("Entries") == "5"
+    keys = [t.get("Key") for t in node.findall("TRACK")]
+    assert keys == ["1", "2", "3", "1", "3"]  # each gap in its place
 
 
-def test_a_sent_set_can_keep_its_missing_tracks_in_place(monkeypatch, tmp_path):
+def test_a_sent_set_can_keep_its_gaps_in_place(monkeypatch, tmp_path):
+    import wave
     import xml.etree.ElementTree as ET
 
     from api import server
@@ -358,7 +354,8 @@ def test_a_sent_set_can_keep_its_missing_tracks_in_place(monkeypatch, tmp_path):
     s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "Boiler Room"})
     store.set_tracklist(
         s["id"],
-        text="0:00 C - Gone (VIP)\n1:00 ID - ID\n2:00 A - One\n3:00 C - Gone (VIP)",
+        text="0:00 C - Gone (VIP)\n1:00 ID - ID\n2:00 A - One\n3:00 D - Away\n"
+        "4:00 C - Gone (VIP)\n5:00 ID - ID",
         url=None,
     )
     monkeypatch.setattr(server.shared, "sets", store)
@@ -366,11 +363,7 @@ def test_a_sent_set_can_keep_its_missing_tracks_in_place(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "REKORDBOX_IMPORT_PATH", target)
     monkeypatch.setattr(server, "REKORDBOX_MISSING_DIR", tmp_path / "app" / "missing")
     cfg = {"missing": False}
-
-    def set_missing(on):
-        cfg["missing"] = on
-
-    monkeypatch.setattr(server, "set_rekordbox_missing", set_missing)
+    monkeypatch.setattr(server, "set_rekordbox_missing", lambda on: cfg.update(missing=on))
     monkeypatch.setattr(
         server,
         "load_config",
@@ -388,27 +381,26 @@ def test_a_sent_set_can_keep_its_missing_tracks_in_place(monkeypatch, tmp_path):
 
     res = client.put("/api/settings/rekordbox/missing", json={"on": True}).json()
     assert res["missing"] is True
-    # In the set's order, IDs too; a track twice in it once.
-    assert res["playlists"][1] == {"name": "Boiler Room", "tracks": 3, "missing": 1, "ids": 1}
+    # In the set's order: each ID line, each missing track once (C twice: once).
+    assert res["playlists"][1] == {"name": "Boiler Room", "tracks": 5, "missing": 2, "ids": 2}
     root = ET.parse(target).getroot()
     by_id = {t.get("TrackID"): t for t in root.find("COLLECTION").findall("TRACK")}
     node = root.find("PLAYLISTS").find("NODE").findall("NODE")[1]
-    order = [by_id[t.get("Key")] for t in node.findall("TRACK")]
-    assert [(t.get("Artist"), t.get("Name")) for t in order] == [
-        ("C", "[Missing] Gone (VIP)"),
-        ("ID", "[ID] ID"),
-        ("A", "One"),
+    names = [by_id[t.get("Key")].get("Name") for t in node.findall("TRACK")]
+    assert names == [
+        "[Missing] Not downloaded yet",
+        "[ID] Not out yet, or not identified",
+        "One",
+        "[Missing] Not downloaded yet",
+        "[ID] Not out yet, or not identified",
     ]
-    # Each placeholder is a short silent file in the app's own folder
-    # (Rekordbox won't import a track whose file isn't there).
-    import wave
-
-    holders = [Path(location_to_path(t.get("Location"))) for t in order[:2]]
-    for h in holders:
-        assert h.is_relative_to(tmp_path / "app" / "missing") and h.suffix == ".wav"
-        with wave.open(str(h)) as w:
-            assert w.getnframes() == w.getframerate()  # one second
-    # Turned off: the placeholders go (only the app's own folder).
+    # Two silent files in the app's own folder (Rekordbox won't import a
+    # track whose file isn't there).
+    holders = sorted((tmp_path / "app" / "missing").glob("*.wav"))
+    assert [h.name for h in holders] == ["ID.wav", "Missing.wav"]
+    with wave.open(str(holders[0])) as w:
+        assert w.getnframes() == w.getframerate()  # one second
+    # Turned off: they go (only the app's own folder).
     client.put("/api/settings/rekordbox/missing", json={"on": False})
     assert not any(h.exists() for h in holders)
 
@@ -430,34 +422,3 @@ def test_placeholders_rekordbox_imported_are_not_reported_as_gone(monkeypatch, t
     client, _ = _client(monkeypatch, tmp_path, xml, [])
     monkeypatch.setattr(server, "REKORDBOX_MISSING_DIR", missing_dir)
     assert client.get("/api/rekordbox").json()["missing"] == [str(tmp_path / "Gone.mp3")]
-
-
-def test_each_id_is_its_own_placeholder(tmp_path):
-    from api.sets_routes import owned_rows
-    from dj_agent.match import LibraryIndex
-
-    lines = [
-        {"artist": "ID", "title": "ID", "version": "", "id": True, "n": 4},
-        {"artist": "ID", "title": "ID", "version": "", "id": True, "n": 9},
-        {"artist": "Dabin", "title": "Medicine", "version": "ID Remix", "id": True, "n": 12},
-    ]
-    rows = owned_rows(lines, LibraryIndex([]), missing_dir=tmp_path, set_key="s1")
-    assert len({r["path"] for r in rows}) == 3  # never merged
-    assert [r["missing"] for r in rows] == ["id", "id", "id"]
-    assert rows[2]["title"] == "Medicine" and rows[2]["version"] == "ID Remix"
-    # Another set's IDs are its own.
-    other = owned_rows(lines[:1], LibraryIndex([]), missing_dir=tmp_path, set_key="s2")
-    assert other[0]["path"] != rows[0]["path"]
-
-
-def test_placeholder_paths_stay_short_for_rekordbox(tmp_path):
-    from api.sets_routes import owned_rows
-    from dj_agent.match import LibraryIndex
-
-    long = "Very Long Title " * 30
-    lines = [
-        {"artist": "A " * 40, "title": long, "version": "", "n": 1},
-        {"artist": "ID", "title": long, "version": "ID Remix", "id": True, "n": 2},
-    ]
-    rows = owned_rows(lines, LibraryIndex([]), missing_dir=tmp_path, set_key="x" * 36)
-    assert all(len(Path(r["path"]).name) <= 120 for r in rows)
