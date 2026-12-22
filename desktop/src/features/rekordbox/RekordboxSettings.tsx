@@ -273,9 +273,10 @@ function RekordboxPlaylists({
           </span>
           <span className="mt-0.5 block text-xs text-muted-foreground">
             A sent set keeps every track in its place. One you haven’t
-            downloaded is a placeholder pointing at no file, titled “[Missing]
-            …” in red; an ID is “[ID] …” in purple. Send the set again once you
-            have them.
+            downloaded is a one-second silent placeholder (in the app’s own
+            folder), titled “[Missing] …” in red; an ID is “[ID] …” in purple.
+            Send the set again once you have them, and delete the placeholders
+            from Rekordbox.
           </span>
         </span>
       </label>

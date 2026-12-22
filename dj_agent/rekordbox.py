@@ -110,11 +110,27 @@ _PLACEHOLDER = {
 }
 
 
+def write_silence(path: str | Path, seconds: float = 1.0) -> None:
+    """A short silent WAV: a placeholder Rekordbox will import (it refuses a
+    track whose file isn't there)."""
+    import wave
+
+    rate = 44100
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"\x00\x00" * int(rate * seconds))
+
+
 def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
     """Playlists of library tracks (path, artist, title, version; album, year,
     bpm if known) as a Rekordbox XML: each track once in the collection,
     each playlist in order without repeats. A row with `missing` ("track"
-    or "id") is a placeholder: its path is no file."""
+    or "id") is a placeholder (a silent file), marked in its title, colour
+    and comment."""
     ids: dict[str, int] = {}
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
     ET.SubElement(root, "PRODUCT", Name="dj-agent-test", Version="1", Company="")
@@ -142,8 +158,7 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
                     # No key: the library's are Camelot ("8A"), Rekordbox's
                     # musical ("Am"); it works keys out itself on import.
                     "Location": path_to_location(path),
-                    # A placeholder: its Location is no file, so Rekordbox
-                    # marks it missing.
+                    # A placeholder (a silent file): says what it stands for.
                     "Comments": comment,
                     "Colour": colour,
                 }

@@ -300,8 +300,8 @@ def owned_rows(
     set_key: str = "",
 ) -> list[dict]:
     """The library rows a tracklist's known tracks are, in its order. With
-    `missing_dir`, the rest are placeholders there instead (a path that's
-    never made), so the playlist shows the gaps: a track not in the library
+    `missing_dir`, the rest are placeholders there instead (a silent file
+    the caller makes), so the playlist shows the gaps: a track not in the library
     (`missing: "track"`, one per track) and each ID (`missing: "id"`, one per
     line of set `set_key`)."""
     out = []
@@ -315,19 +315,26 @@ def owned_rows(
         if t.get("id"):
             if missing_dir is None:
                 continue
-            name = tidy_name(artist, track["title"], track["version"], ".mp3")
-            path = missing_dir / "ID" / f"{set_key} {t.get('n') or len(out)} {name}"
+            name = _holder_name(artist, track, f"{set_key[:8]} {t.get('n') or len(out)} ")
+            path = missing_dir / "ID" / name
             out.append({**_placeholder(artist, track), "path": str(path), "missing": "id"})
             continue
         found = library.find(track)[:1]
         if found or missing_dir is None or not track["title"]:
             out.extend(found)
             continue
-        name = tidy_name(artist, track["title"], track["version"], ".mp3")
+        name = _holder_name(artist, track)
         out.append(
             {**_placeholder(artist, track), "path": str(missing_dir / name), "missing": "track"}
         )
     return out
+
+
+def _holder_name(artist: str, track: dict, prefix: str = "") -> str:
+    """A placeholder's file name: a silent WAV, short enough that its path
+    stays under Rekordbox's 255 characters."""
+    stem = Path(tidy_name(artist, track["title"], track["version"], "")).name
+    return f"{prefix}{stem}"[:110].rstrip(" .") + ".wav"
 
 
 def _placeholder(artist: str, track: dict) -> dict:

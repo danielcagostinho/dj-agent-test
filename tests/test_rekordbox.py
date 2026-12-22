@@ -399,9 +399,18 @@ def test_a_sent_set_can_keep_its_missing_tracks_in_place(monkeypatch, tmp_path):
         ("ID", "[ID] ID"),
         ("A", "One"),
     ]
-    # The placeholder's file is never made, in the app's own folder.
-    gone = location_to_path(order[0].get("Location"))
-    assert gone.startswith(str(tmp_path / "app" / "missing")) and not Path(gone).exists()
+    # Each placeholder is a short silent file in the app's own folder
+    # (Rekordbox won't import a track whose file isn't there).
+    import wave
+
+    holders = [Path(location_to_path(t.get("Location"))) for t in order[:2]]
+    for h in holders:
+        assert h.is_relative_to(tmp_path / "app" / "missing") and h.suffix == ".wav"
+        with wave.open(str(h)) as w:
+            assert w.getnframes() == w.getframerate()  # one second
+    # Turned off: the placeholders go (only the app's own folder).
+    client.put("/api/settings/rekordbox/missing", json={"on": False})
+    assert not any(h.exists() for h in holders)
 
 
 def test_placeholders_rekordbox_imported_are_not_reported_as_gone(monkeypatch, tmp_path):
@@ -439,3 +448,16 @@ def test_each_id_is_its_own_placeholder(tmp_path):
     # Another set's IDs are its own.
     other = owned_rows(lines[:1], LibraryIndex([]), missing_dir=tmp_path, set_key="s2")
     assert other[0]["path"] != rows[0]["path"]
+
+
+def test_placeholder_paths_stay_short_for_rekordbox(tmp_path):
+    from api.sets_routes import owned_rows
+    from dj_agent.match import LibraryIndex
+
+    long = "Very Long Title " * 30
+    lines = [
+        {"artist": "A " * 40, "title": long, "version": "", "n": 1},
+        {"artist": "ID", "title": long, "version": "ID Remix", "id": True, "n": 2},
+    ]
+    rows = owned_rows(lines, LibraryIndex([]), missing_dir=tmp_path, set_key="x" * 36)
+    assert all(len(Path(r["path"]).name) <= 120 for r in rows)

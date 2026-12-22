@@ -57,7 +57,12 @@ from dj_agent.match import LibraryIndex
 from dj_agent.metadata import MetadataScanner, MetadataStore, lookup
 from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.quality import QualityCache, QualityScanner
-from dj_agent.rekordbox import RekordboxCollection, build_import_xml, read_collection
+from dj_agent.rekordbox import (
+    RekordboxCollection,
+    build_import_xml,
+    read_collection,
+    write_silence,
+)
 from dj_agent.remixes import find_remixes, shorter_cuts
 from dj_agent.spotify import (
     NotConnected,
@@ -344,6 +349,9 @@ def _write_rekordbox_import() -> dict:
                 set_key=set_id,
             )
             playlists.append((s["title"], rows_))
+    _sync_placeholders(
+        {Path(t["path"]) for _, tracks in playlists for t in tracks if t.get("missing")}
+    )
     path = Path(REKORDBOX_IMPORT_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -361,6 +369,19 @@ def _write_rekordbox_import() -> dict:
             for name, tracks in playlists
         ],
     }
+
+
+def _sync_placeholders(wanted: set[Path]) -> None:
+    """The silent files placeholders point at, in the app's own folder: made
+    if missing, and ones no playlist uses any more removed."""
+    folder = Path(REKORDBOX_MISSING_DIR)
+    for p in wanted:
+        if _inside_dir(str(p), folder) and not p.exists():
+            write_silence(p)
+    if folder.is_dir():
+        for p in folder.rglob("*.wav"):
+            if p not in wanted:
+                p.unlink(missing_ok=True)
 
 
 def _inside_dir(path: str, folder: str | Path) -> bool:
