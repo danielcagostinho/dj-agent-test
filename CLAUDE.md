@@ -218,10 +218,12 @@ playlists in from the "rekordbox xml" tree. No keys in it: the library's are
 Camelot, Rekordbox's musical; it analyses them on import. With "Include tracks I don't have
 yet, and IDs" (`Config.rekordbox_missing`, `PUT /api/settings/rekordbox/missing`),
 a sent set keeps every line in order: a track not in the library, and each
-ID, is a placeholder whose `Location` is a never-made file in
-`~/.dj-agent-test-app/rekordbox-missing/`, so Rekordbox marks it missing;
-titled "[Missing] …" (red) or "[ID] …" (purple), with a comment saying why; `GET /api/rekordbox` leaves those out of the
-export's gone files.
+ID, is a placeholder: a one-second silent WAV the app makes in
+`~/.dj-agent-test-app/rekordbox-missing/` (Rekordbox refuses to import a track
+whose file isn't there; names kept short for its 255-character paths), and
+removes once no playlist uses it; titled "[Missing] …" (red) or "[ID] …"
+(purple), with a comment saying why. `GET /api/rekordbox` leaves that folder
+out of the export's gone files.
 
 ## 1001Tracklists panel
 
