@@ -15,22 +15,24 @@ BPM = 128.0
 BAR = 4 * 60 / BPM  # 1.875 s
 
 
-def _track(path: Path, plan: list[tuple[int, bool, bool]]) -> Path:
-    """A WAV of (bars, kick, bass) sections at 128 BPM: a 55 Hz kick on each
-    beat, a sustained 45 Hz bassline, and a quiet hi-hat throughout (so a
-    breakdown isn't silence)."""
+def _track(path: Path, plan: list[tuple]) -> Path:
+    """A WAV of (bars, kick, bass[, melody]) sections at 128 BPM: a 55 Hz
+    kick on each beat, a sustained 45 Hz bassline, an 880 Hz melody, and a
+    quiet hi-hat throughout (so a breakdown isn't silence)."""
     import soundfile as sf
 
     beat = int(SR * 60 / BPM)
     out = []
     t_kick = np.arange(int(SR * 0.12)) / SR
     kick = np.sin(2 * np.pi * 55 * t_kick) * np.exp(-t_kick * 30)
-    for bars, has_kick, has_bass in plan:
+    for bars, has_kick, has_bass, *melody in plan:
         n = bars * 4 * beat
         t = np.arange(n) / SR
         x = 0.02 * np.sin(2 * np.pi * 6000 * t) * (np.arange(n) % (beat // 2) < 400)
         if has_bass:
             x += 0.3 * np.sin(2 * np.pi * 45 * t)
+        if melody and melody[0]:
+            x += 0.15 * np.sin(2 * np.pi * 880 * t)
         if has_kick:
             for b in range(bars * 4):
                 x[b * beat : b * beat + len(kick)] += 0.8 * kick
@@ -41,16 +43,18 @@ def _track(path: Path, plan: list[tuple[int, bool, bool]]) -> Path:
 
 @pytest.fixture(scope="module")
 def tune(tmp_path_factory):
-    # Intro (kick), groove (bass in), breakdown, drop, breakdown, drop, outro.
+    # Intro (kick), groove (bass in), breakdown, drop, a 4-bar breakdown,
+    # drop, the same groove without its melody (time to mix out), outro.
     return _track(
         tmp_path_factory.mktemp("cues") / "tune.wav",
         [
             (16, True, False),
             (16, True, True),
             (16, False, False),
-            (16, True, True),
-            (8, False, False),
-            (16, True, True),
+            (16, True, True, True),
+            (4, False, False),
+            (8, True, True, True),
+            (8, True, True),
             (16, True, False),
         ],
     )
@@ -62,13 +66,20 @@ def test_a_tracks_sections_are_found_on_its_bars(tune):
     late = cues.offset(str(tune))
     assert s.start == pytest.approx(0 + late, abs=0.02)
     assert s.groove == pytest.approx(16 * BAR + late, abs=0.02)
-    # Each drop, with the breakdown before it in bars.
+    # Each drop, with the breakdown before it in bars: a short one too.
     assert [(round(t - late, 1), n) for t, n in s.drops] == [
         (round(48 * BAR, 1), 16),
-        (round(72 * BAR, 1), 8),
+        (round(68 * BAR, 1), 4),
     ]
-    assert s.outro == pytest.approx(88 * BAR + late, abs=0.02)
-    assert s.seconds == pytest.approx(104 * BAR, abs=0.01)
+    # The outro: the melody gone, the groove still in.
+    assert s.outro == pytest.approx(76 * BAR + late, abs=0.02)
+    assert s.seconds == pytest.approx(100 * BAR, abs=0.01)
+
+
+def test_a_build_up_starts_no_earlier_than_its_breakdown():
+    marks = cues.place(_sections(drops=[(90.0, 16), (120.0, 4)]), _on())
+    ups = {m["name"]: m["time"] for m in marks if m["kind"] == "buildup"}
+    assert ups == {"Build-up 1": 75.0, "Build-up 2": 120.0 - 4 * BAR}
 
 
 def _sections(**kw) -> cues.Sections:

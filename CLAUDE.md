@@ -229,8 +229,9 @@ track whose file isn't there) and removes once no playlist uses them.
 Cue points (`dj_agent/cues.py`, "Add cue points to tracks new to Rekordbox",
 `Config.rekordbox_cues`, `PUT /api/settings/rekordbox/cues`, off by default):
 the app finds a beat grid and the track's sections from the low end (start,
-groove = bass in, each drop after an 8+ bar breakdown and a build-up N bars
-before it, outro = bass gone for good; read in 4-bar blocks, a block "in"
+groove = bass in, each drop after a 4+ bar breakdown and a build-up N bars
+before it (not before its breakdown), outro = where the last section thins to
+its groove, melody gone and bass still in, to mix out; read in 4-bar blocks, a block "in"
 when 3 of its bars are) and writes them as hot cues A–H in time order, each
 kind on/off with a colour the user picks. Every drop is placed: drops take the
 pads first, then start, groove, outro, build-ups; the rest become memory cues.

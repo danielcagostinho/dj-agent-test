@@ -12,10 +12,12 @@ From that map (`find`):
 
 - start: the first bar with music;
 - groove: where the bass first comes in (none if it's there from the start);
-- drop: the bass back for 8+ bars after a breakdown of 8+ bars, the longest
-  breakdowns first when there are more drops than hot cues;
-- build-up: a set number of bars before each drop;
-- outro: where the bass leaves for good, 8+ bars before the end.
+- drop: the bass back for 8+ bars after a breakdown of 4+ bars;
+- build-up: a set number of bars before each drop (from its breakdown's
+  start at the earliest);
+- outro: where the last section thins out to its groove (melody and vocals
+  gone, kick and bass still in), the time to mix out; else 16 bars before
+  the bass leaves.
 
 All on bars of the grid. numpy alone, like dj_agent.analysis; the user's
 files are only read. Tuned by ear-less checks against Rekordbox's own beat
@@ -36,14 +38,17 @@ from dj_agent.config import DEFAULT_CONFIG_PATH
 
 DEFAULT_CUES_PATH = Path(DEFAULT_CONFIG_PATH).parent / "cues.json"
 # Bumped when the rules change, so tracks are analysed again by the new ones
-# (2: sections in 4-bar blocks).
-RULES = 2
+# (2: sections in 4-bar blocks; 3: 4-bar breakdowns, the outro where the
+# groove is left alone).
+RULES = 3
 
 _SR = 11025  # analysis rate: the low end and the kick are well below it
 _N, _HOP = 1024, 128
 _LOW = (30.0, 150.0)  # kick and bass
+_MID = (300.0, 5000.0)  # melody, vocals, stabs
 _HIGH_DB = -6.0  # a bar this close to the track's loud bass has its bass in
-_MIN_RUN = 8  # bars: a section (a drop, a breakdown, an outro) is at least this
+_MIN_RUN = 8  # bars: a section (a drop, an outro) is at least this
+_MIN_BREAK = 4  # bars: a breakdown before a drop is at least this
 _GAP = 2  # bars: a dip this short inside a section is a fill, not a break
 _BLOCK = 4  # bars: sections are read in blocks this long (half a phrase)
 KINDS = ("start", "groove", "buildup", "drop", "outro")
@@ -155,16 +160,18 @@ class Shape:
     grid: Grid
     # Bass per bar (dB from the loud bass), from the bar the music starts in.
     bars: list[float] = field(default_factory=list)
+    # The rest above it (melody, vocals, hats) per bar, the same way.
+    mids: list[float] = field(default_factory=list)
 
 
 def _low_envelope(
-    x: np.ndarray, sr: float, n: int = _N, hop: int = _HOP
+    x: np.ndarray, sr: float, n: int = _N, hop: int = _HOP, band_hz: tuple = _LOW
 ) -> tuple[np.ndarray, float, float]:
-    """Low-band energy per frame, frames per second, and the time of frame 0
-    (a frame's middle)."""
+    """Low-band (or `band_hz`) energy per frame, frames per second, and the
+    time of frame 0 (a frame's middle)."""
     frames = np.lib.stride_tricks.sliding_window_view(x, n)[::hop] * np.hanning(n)
     freqs = np.fft.rfftfreq(n, 1 / sr)
-    band = (freqs >= _LOW[0]) & (freqs <= _LOW[1])
+    band = (freqs >= band_hz[0]) & (freqs <= band_hz[1])
     power = (np.abs(np.fft.rfft(frames, axis=1))[:, band] ** 2).sum(axis=1)
     return power, sr / hop, n / 2 / sr
 
@@ -247,7 +254,21 @@ def shape(x: np.ndarray, sr: float, g: Grid) -> Shape:
     first = g.first + np.floor((begins + 0.1 - g.first) / g.bar) * g.bar
     beats = _per_beat(power, rate, t0, first, g.beat)
     bars = beats[: len(beats) // 4 * 4].reshape(-1, 4).mean(axis=1)
-    return Shape(grid=Grid(g.bpm, float(first), g.beat), bars=[float(b) for b in bars])
+    # Above the bass, the mean (not the median: hats and stabs count).
+    mid, mrate, mt0 = _low_envelope(x, sr, band_hz=_MID)
+    per_bar = []
+    for i in range(len(bars)):
+        a = int((first + i * g.bar - mt0) * mrate)
+        seg = mid[max(a, 0) : max(int(a + g.bar * mrate), 1)]
+        per_bar.append(float(np.mean(seg)) if len(seg) else 0.0)
+    m = np.array(per_bar)
+    ref = np.percentile(m, 90) if len(m) else 1.0
+    mids = 10 * np.log10(m / (ref + 1e-12) + 1e-9)
+    return Shape(
+        grid=Grid(g.bpm, float(first), g.beat),
+        bars=[float(b) for b in bars],
+        mids=[float(v) for v in mids],
+    )
 
 
 def _runs(high: list[bool]) -> list[tuple[int, int, bool]]:
@@ -334,8 +355,7 @@ def find(s: Shape, *, late: float = 0.0) -> Sections:
     high = [False] * len(bars)
     for f, t, v in _runs([b >= _HIGH_DB for b in bars]):
         high[f:t] = [v] * (t - f)
-    blocks = [sum(high[i : i + _BLOCK]) >= _BLOCK - 1 for i in range(0, len(high), _BLOCK)]
-    runs = [(f * _BLOCK, min(t * _BLOCK, len(bars)), v) for f, t, v in _block_runs(blocks)]
+    runs = [(f * _BLOCK, min(t * _BLOCK, len(bars)), v) for f, t, v in _block_runs(_blocks(high))]
     long_high = [r for r in runs if r[2] and r[1] - r[0] >= _MIN_RUN]
     if not long_high:
         return out
@@ -344,11 +364,43 @@ def find(s: Shape, *, late: float = 0.0) -> Sections:
         out.groove = at(groove)
     for r in long_high[1:]:
         before = next((x for x in runs if x[1] == r[0] and not x[2]), None)
-        if before and before[1] - before[0] >= _MIN_RUN:
+        if before and before[1] - before[0] >= _MIN_BREAK:
             out.drops.append((at(r[0]), before[1] - before[0]))
-    last = runs[-1]
-    if not last[2] and last[1] - last[0] >= _MIN_RUN and last[0] > long_high[-1][0]:
-        out.outro = at(last[0])
+    # The outro: where the last section thins out to its groove (the
+    # melody and vocals gone, the kick and bass still in), the time to mix
+    # out. Else 16 bars before the bass leaves (or the track ends).
+    a, b = long_high[-1][0], long_high[-1][1]
+    mids = s.mids[: len(bars)]
+    outro = None
+    if mids:
+        mid_blocks = _blocks([v >= _HIGH_DB for v in mids])
+        k_from = a // _BLOCK + _MIN_RUN // _BLOCK
+        for k in range(k_from, (b + _BLOCK - 1) // _BLOCK):
+            if mid_blocks[k - 1] and not any(mid_blocks[k : b // _BLOCK]):
+                outro = k * _BLOCK
+                break
+    if outro is None or b - outro < _MIN_RUN:
+        outro = b - 2 * _MIN_RUN if b - 2 * _MIN_RUN >= a + _MIN_RUN else None
+    if outro is not None and (not out.drops or at(outro) > out.drops[-1][0]):
+        out.outro = at(outro)
+    return out
+
+
+def _blocks(flags: list[bool]) -> list[bool]:
+    """Bars in 4-bar blocks from the start, as phrases go: in when 3 of its
+    bars are, out when 3 aren't, and a 2-2 block goes with the one before.
+    A bar or two at a section's edge, or flickering through it, doesn't
+    split it."""
+    out: list[bool] = []
+    for i in range(0, len(flags), _BLOCK):
+        n = sum(flags[i : i + _BLOCK])
+        size = len(flags[i : i + _BLOCK])
+        if n >= size - 1 and n > size / 2:
+            out.append(True)
+        elif n <= 1:
+            out.append(False)
+        else:
+            out.append(out[-1] if out else n * 2 >= size)
     return out
 
 
@@ -443,9 +495,11 @@ def place(s: Sections, prefs: dict) -> list[dict]:
     if "outro" in on and s.outro is not None:
         marks.append(("outro", "", s.outro))
     drops = sorted(t for t, _ in s.drops)
+    breaks = dict(s.drops)
     for n, t in enumerate(drops, 1):
         label = str(n) if len(drops) > 1 else ""
-        back = round(t - p["buildup_bars"] * s.bar, 3)
+        # Not before its breakdown starts (a short one: from its start).
+        back = round(t - min(p["buildup_bars"], breaks[t]) * s.bar, 3)
         if "buildup" in on and back > s.start + s.bar / 2:
             marks.append(("buildup", label, back))
         if "drop" in on:
