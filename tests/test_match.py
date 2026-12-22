@@ -69,3 +69,34 @@ def test_an_extended_version_counts_as_having_the_shorter_cut():
     idx = _lib(("Tiga", "Party Time", "AYYBO Extended Remix"))
     assert idx.owns(_sp(["Tiga"], "Party Time", "AYYBO Remix"))
     assert not idx.owns(_sp(["Tiga"], "Party Time", "Radio Edit"))
+
+
+def test_a_tracklist_crediting_the_remixer_finds_the_remix():
+    # Sets' tracklists often name a remix by its remixer, without a version:
+    # "PAJANE - Alors On Danse" is Stromae's track in Pajane's remix.
+    lib = LibraryIndex(
+        [{"artist": "Stromae", "title": "Alors On Danse", "version": "Pajane Remix", "path": "p"}]
+    )
+    assert lib.owns({"artists": ["PAJANE"], "title": "Alors On Danse", "version": ""})
+    assert lib.owns({"artists": ["Pajane"], "title": "Alors On Danse", "version": None})
+    # Not another artist's, and not when the line names a version.
+    assert not lib.owns({"artists": ["Fisher"], "title": "Alors On Danse", "version": ""})
+    assert not lib.owns(
+        {"artists": ["Pajane"], "title": "Alors On Danse", "version": "Extended Mix"}
+    )
+    # The track's own artist, who remixed it too: the line is the original.
+    lib = LibraryIndex(
+        [
+            {
+                "artist": "ILLENIUM, Tori Kelly",
+                "title": "Blame Myself",
+                "version": "ILLENIUM and Virtual Riot Remix",
+            }
+        ]
+    )
+    assert not lib.owns(
+        {"artists": ["ILLENIUM", "Tori Kelly"], "title": "Blame Myself", "version": ""}
+    )
+    # A name that's only part of a word isn't the remixer.
+    lib = LibraryIndex([{"artist": "X", "title": "Song", "version": "Kassian Remix"}])
+    assert not lib.owns({"artists": ["Kass"], "title": "Song", "version": ""})

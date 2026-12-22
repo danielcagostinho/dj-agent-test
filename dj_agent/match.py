@@ -6,7 +6,9 @@ different track and never matches another cut. Allowances: "Original Mix"
 means no version, and owning an extended cut counts as owning the shorter one
 (an Extended Mix covers the original; "X Extended Remix" covers "X Remix"). Case, accents and
 punctuation are ignored, and a track credited to several artists matches a
-library file named after any of them (or all of them, "A & B").
+library file named after any of them (or all of them, "A & B"). A line with
+no version credited to a remixer ("PAJANE - Alors On Danse", as tracklists
+write it) is that remixer's remix of the title.
 """
 
 from __future__ import annotations
@@ -35,6 +37,10 @@ def shorter_cut(version: str) -> str:
     return "" if v in {"mix", "version", "original mix", "original"} else v
 
 
+# A version that's someone's remix ("Pajane Remix", "Odd Mob Edit").
+_REMIX_WORDS = re.compile(r"\b(remix|rmx|edit|rework|refix|flip|bootleg|vip|dub)\b")
+
+
 def _contains(haystack: str, needle: str) -> bool:
     return bool(needle) and f" {needle} " in f" {haystack} "
 
@@ -44,9 +50,13 @@ class LibraryIndex:
         """`rows` have artist, title and version, as the library view returns
         (and anything else, e.g. a path, which `find` hands back)."""
         self._by_key: dict[tuple[str, str], list[dict]] = {}
+        # Remixes by title, for tracklists that credit the remixer instead.
+        self._remixes: dict[str, list[dict]] = {}
         for r in rows:
             title, version = normalize(r.get("title")), _version(r.get("version"))
             self._by_key.setdefault((title, version), []).append(r)
+            if _REMIX_WORDS.search(version):
+                self._remixes.setdefault(title, []).append(r)
             # An extended cut covers the shorter one ("AYYBO Extended Remix"
             # → "AYYBO Remix", "Extended Mix" → the original): for a DJ it's
             # the one to have. Not the other way round.
@@ -57,21 +67,29 @@ class LibraryIndex:
     def find(self, track: dict) -> list[dict]:
         """The rows that are this track. `track` has artists (a list), title
         and version."""
-        candidates = self._by_key.get(
-            (normalize(track.get("title")), _version(track.get("version")))
-        )
-        if not candidates:
-            return []
+        title, version = normalize(track.get("title")), _version(track.get("version"))
         names = [normalize(a) for a in track.get("artists") or [track.get("artist")]]
-        return [
-            r
-            for r in candidates
-            if any(
-                _contains(lib, n) or _contains(n, lib)
-                for lib in [normalize(r.get("artist"))]
-                for n in names
-            )
-        ]
+        candidates = self._by_key.get((title, version))
+        if not candidates:
+            if version:
+                return []
+            # "PAJANE - Alors On Danse", as sets' tracklists write a remix:
+            # the remixer as the artist, no version. A remix of that title
+            # by one of them ("Stromae - Alors On Danse (Pajane Remix)").
+            # Not when they're the track's own artist too: that's the original.
+            return [
+                r
+                for r in self._remixes.get(title, [])
+                if any(_contains(_version(r.get("version")), n) for n in names if n)
+                and not self._credited(r, names)
+            ]
+        return [r for r in candidates if self._credited(r, names)]
+
+    @staticmethod
+    def _credited(row: dict, names: list[str]) -> bool:
+        """The row's artist is one of `names` (or names one of them)."""
+        lib = normalize(row.get("artist"))
+        return any(_contains(lib, n) or _contains(n, lib) for n in names)
 
     def owns(self, track: dict) -> bool:
         return bool(self.find(track))

@@ -94,7 +94,10 @@ See README.md for the layout and commands.
   dash ending that reads like a version ("Title - X Remix (X Extended Remix)") is
   the version. For "do I have it?" (`LibraryIndex`), owning an extended cut
   covers the shorter one (Extended Mix → original, "X Extended Remix" → "X
-  Remix"), not the reverse; elsewhere versions stay strict.
+  Remix"), not the reverse; and a line with no version credited to a
+remixer ("PAJANE - Alors On Danse", as tracklists write it) is their remix of
+that title, unless they're also the track's own artist. Elsewhere versions
+stay strict.
 
 - **BPM and key** (Library columns): from the file's tags first (`tags.read_bpm_key`;
   keys in any notation become Camelot, `dj_agent/keys.py`), else estimated from
