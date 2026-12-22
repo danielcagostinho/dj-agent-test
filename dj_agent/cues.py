@@ -35,6 +35,9 @@ import numpy as np
 from dj_agent.config import DEFAULT_CONFIG_PATH
 
 DEFAULT_CUES_PATH = Path(DEFAULT_CONFIG_PATH).parent / "cues.json"
+# Bumped when the rules change, so tracks are analysed again by the new ones
+# (2: sections in 4-bar blocks).
+RULES = 2
 
 _SR = 11025  # analysis rate: the low end and the kick are well below it
 _N, _HOP = 1024, 128
@@ -496,11 +499,11 @@ class CueCache:
     def known(self, path: str) -> bool:
         """Analysed as the file is now (found or not)."""
         entry = self._data.get(path)
-        return bool(entry) and entry.get("m") == self._mtime(path)
+        return bool(entry) and entry.get("m") == self._mtime(path) and entry.get("v") == RULES
 
     def get(self, path: str) -> Sections | None:
         entry = self._data.get(path)
-        if not entry or entry.get("m") != self._mtime(path) or not entry.get("s"):
+        if not self.known(path) or not entry.get("s"):
             return None
         return Sections.from_dict(entry["s"])
 
@@ -515,7 +518,7 @@ class CueCache:
         except Exception:  # unreadable here (e.g. AAC): remembered, not retried
             found = None
         with self._lock:
-            self._data[path] = {"m": self._mtime(path), "s": found}
+            self._data[path] = {"m": self._mtime(path), "v": RULES, "s": found}
             tmp = self.path.with_suffix(".tmp")
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_text(json.dumps(self._data), encoding="utf-8")

@@ -484,7 +484,7 @@ def test_only_tracks_new_to_rekordbox_get_cues_found_in_the_background(monkeypat
 
     from api import server
     from dj_agent.config import Config
-    from dj_agent.cues import Sections
+    from dj_agent.cues import RULES, Sections
 
     have = tmp_path / "A - Have.mp3"
     new = tmp_path / "B - New.mp3"
@@ -514,7 +514,11 @@ def test_only_tracks_new_to_rekordbox_get_cues_found_in_the_background(monkeypat
     def fake_analyse(path):
         analysed.append((path, server.cue_cache.hints.get(path)))
         found = Sections(bar=1.875, bpm=126.0, start=0.0, groove=30.0, outro=200.0, seconds=240.0)
-        server.cue_cache._data[path] = {"m": server.cue_cache._mtime(path), "s": found.to_dict()}
+        server.cue_cache._data[path] = {
+            "m": server.cue_cache._mtime(path),
+            "v": RULES,
+            "s": found.to_dict(),
+        }
 
     monkeypatch.setattr(server.cue_cache, "analyse", fake_analyse)
 

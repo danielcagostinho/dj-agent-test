@@ -222,3 +222,12 @@ def test_files_libsndfile_cant_read_go_through_the_systems_decoder(monkeypatch, 
     monkeypatch.setattr(cues, "_decode", decode)
     x, _sr = cues.load(str(tmp_path / "song.m4a"))
     assert calls == [str(tmp_path / "song.m4a")] and len(x) > 0
+
+
+def test_sections_found_by_older_rules_are_found_again(tmp_path, tune, monkeypatch):
+    cache = cues.CueCache(tmp_path / "cues.json")
+    cache.hints[str(tune)] = 128.0
+    cache.analyse(str(tune))
+    assert cache.known(str(tune))
+    monkeypatch.setattr(cues, "RULES", cues.RULES + 1)
+    assert not cache.known(str(tune)) and cache.get(str(tune)) is None
