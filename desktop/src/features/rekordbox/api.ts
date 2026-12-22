@@ -9,8 +9,11 @@ export interface RekordboxImport {
   written_at: number | null;
   /** Saved sets sent to Rekordbox, each a playlist. */
   sets: string[];
-  /** What was written (only right after writing). */
-  playlists?: { name: string; tracks: number }[];
+  /** Sent sets keep the tracks you don't have yet, as placeholders. */
+  missing: boolean;
+  /** What was written (only right after writing); `missing` of `tracks`
+   *  are placeholders. */
+  playlists?: { name: string; tracks: number; missing: number }[];
 }
 
 export interface RekordboxStatus {
@@ -49,6 +52,9 @@ export const rekordboxApi = {
       `/api/rekordbox/sets/${encodeURIComponent(setId)}`,
       { on },
     ),
-  pick: () =>
-    window.djAgent?.pickRekordboxXml?.() ?? Promise.resolve(null),
+  /** Sent sets keep the tracks you don't have yet, or leave them out;
+   *  writes the file again. */
+  setMissing: (on: boolean) =>
+    sendJSON<RekordboxImport>("PUT", "/api/settings/rekordbox/missing", { on }),
+  pick: () => window.djAgent?.pickRekordboxXml?.() ?? Promise.resolve(null),
 };

@@ -44,6 +44,9 @@ class Config:
     # Saved sets sent to Rekordbox: each a playlist (its owned tracks) in the
     # app's import file, with "Not in Rekordbox".
     rekordbox_sets: list[str] = field(default_factory=list)
+    # Sent sets keep the tracks the user doesn't have yet, as placeholders
+    # pointing at no file (Rekordbox marks them missing).
+    rekordbox_missing: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -57,6 +60,7 @@ class Config:
             "prefer_extended": self.prefer_extended,
             "rekordbox_xml": self.rekordbox_xml,
             "rekordbox_sets": list(self.rekordbox_sets),
+            "rekordbox_missing": self.rekordbox_missing,
         }
 
     @classmethod
@@ -81,6 +85,7 @@ class Config:
             prefer_extended=bool(d.get("prefer_extended", False)),
             rekordbox_xml=d.get("rekordbox_xml") or None,
             rekordbox_sets=[str(s) for s in d.get("rekordbox_sets") or []],
+            rekordbox_missing=bool(d.get("rekordbox_missing", False)),
         )
 
 
@@ -174,6 +179,14 @@ def set_rekordbox_set(
     config = load_config(config_path)
     sets = [s for s in config.rekordbox_sets if s != set_id]
     config.rekordbox_sets = [*sets, set_id] if on else sets
+    save_config(config, config_path)
+    return config
+
+
+def set_rekordbox_missing(on: bool, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:
+    """Sent sets keep the tracks the user doesn't have yet, or leave them out."""
+    config = load_config(config_path)
+    config.rekordbox_missing = on
     save_config(config, config_path)
     return config
 

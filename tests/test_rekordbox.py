@@ -288,13 +288,13 @@ def test_playlists_for_rekordbox_are_written_to_the_apps_own_file(monkeypatch, t
     )
 
     res = client.post("/api/rekordbox/import").json()
-    assert res["playlists"] == [{"name": "Not in Rekordbox", "tracks": 1}]
+    assert res["playlists"] == [{"name": "Not in Rekordbox", "tracks": 1, "missing": 0}]
     assert res["path"] == str(target) and res["written_at"]
 
     res = client.put(f"/api/rekordbox/sets/{s['id']}", json={"on": True}).json()
     assert res["playlists"] == [
-        {"name": "Not in Rekordbox", "tracks": 1},
-        {"name": "Boiler Room", "tracks": 2},
+        {"name": "Not in Rekordbox", "tracks": 1, "missing": 0},
+        {"name": "Boiler Room", "tracks": 2, "missing": 0},
     ]
     assert res["sets"] == [s["id"]]
     lists = ET.parse(target).getroot().find("PLAYLISTS").find("NODE").findall("NODE")
@@ -303,3 +303,107 @@ def test_playlists_for_rekordbox_are_written_to_the_apps_own_file(monkeypatch, t
     assert client.put("/api/rekordbox/sets/nope", json={"on": True}).status_code == 404
     res = client.put(f"/api/rekordbox/sets/{s['id']}", json={"on": False}).json()
     assert [p["name"] for p in res["playlists"]] == ["Not in Rekordbox"]
+
+
+def test_a_track_not_downloaded_yet_is_a_placeholder_pointing_at_no_file(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from dj_agent.rekordbox import build_import_xml
+
+    have = {"path": "/m/A - One.mp3", "artist": "A", "title": "One", "version": ""}
+    gap = {
+        "path": "/app/missing/Pajane - Alors On Danse.mp3",
+        "artist": "PAJANE",
+        "title": "Alors On Danse",
+        "version": "",
+        "missing": True,
+    }
+    root = ET.fromstring(build_import_xml([("Set", [have, gap])]))
+    one, two = root.find("COLLECTION").findall("TRACK")
+    assert two.get("Name") == "Alors On Danse" and two.get("Artist") == "PAJANE"
+    assert two.get("Location") == path_to_location(gap["path"])
+    # Rekordbox shows it with its missing-file mark; the comment says why.
+    assert two.get("Comments") == "Not downloaded yet"
+    assert one.get("Comments") is None
+    node = root.find("PLAYLISTS").find("NODE").find("NODE")
+    assert node.get("Entries") == "2"
+
+
+def test_a_sent_set_can_keep_its_missing_tracks_in_place(monkeypatch, tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.sets import SetsStore, parse_set_url
+
+    a = tmp_path / "A - One.mp3"
+    a.write_bytes(b"x")
+    xml = _xml(tmp_path, ["file://localhost" + str(a)])
+    rows = [{"path": str(a), "artist": "A", "title": "One", "version": ""}]
+    client, _ = _client(monkeypatch, tmp_path, xml, rows)
+    store = SetsStore(tmp_path / "sets.json")
+    s, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "Boiler Room"})
+    store.set_tracklist(
+        s["id"],
+        text="0:00 C - Gone (VIP)\n1:00 ID - ID\n2:00 A - One\n3:00 C - Gone (VIP)",
+        url=None,
+    )
+    monkeypatch.setattr(server.shared, "sets", store)
+    target = tmp_path / "app" / "rekordbox-import.xml"
+    monkeypatch.setattr(server, "REKORDBOX_IMPORT_PATH", target)
+    monkeypatch.setattr(server, "REKORDBOX_MISSING_DIR", tmp_path / "app" / "missing")
+    cfg = {"missing": False}
+
+    def set_missing(on):
+        cfg["missing"] = on
+
+    monkeypatch.setattr(server, "set_rekordbox_missing", set_missing)
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(
+            library_path=str(tmp_path),
+            rekordbox_xml=str(xml),
+            rekordbox_sets=[s["id"]],
+            rekordbox_missing=cfg["missing"],
+        ),
+    )
+
+    res = client.post("/api/rekordbox/import").json()
+    assert res["playlists"][1] == {"name": "Boiler Room", "tracks": 1, "missing": 0}
+    assert res["missing"] is False
+
+    res = client.put("/api/settings/rekordbox/missing", json={"on": True}).json()
+    assert res["missing"] is True
+    # In the set's order, the ID left out, a track twice in it once.
+    assert res["playlists"][1] == {"name": "Boiler Room", "tracks": 2, "missing": 1}
+    root = ET.parse(target).getroot()
+    by_id = {t.get("TrackID"): t for t in root.find("COLLECTION").findall("TRACK")}
+    node = root.find("PLAYLISTS").find("NODE").findall("NODE")[1]
+    order = [by_id[t.get("Key")] for t in node.findall("TRACK")]
+    assert [(t.get("Artist"), t.get("Name"), t.get("Comments")) for t in order] == [
+        ("C", "Gone (VIP)", "Not downloaded yet"),
+        ("A", "One", None),
+    ]
+    # The placeholder's file is never made, in the app's own folder.
+    gone = location_to_path(order[0].get("Location"))
+    assert gone.startswith(str(tmp_path / "app" / "missing")) and not Path(gone).exists()
+
+
+def test_placeholders_rekordbox_imported_are_not_reported_as_gone(monkeypatch, tmp_path):
+    from api import server
+
+    a = tmp_path / "A - One.mp3"
+    a.write_bytes(b"x")
+    missing_dir = tmp_path / "app" / "missing"
+    xml = _xml(
+        tmp_path,
+        [
+            "file://localhost" + str(a),
+            "file://localhost" + str(tmp_path / "Gone.mp3"),
+            path_to_location(str(missing_dir / "C - Gone.mp3")),
+        ],
+    )
+    client, _ = _client(monkeypatch, tmp_path, xml, [])
+    monkeypatch.setattr(server, "REKORDBOX_MISSING_DIR", missing_dir)
+    assert client.get("/api/rekordbox").json()["missing"] == [str(tmp_path / "Gone.mp3")]

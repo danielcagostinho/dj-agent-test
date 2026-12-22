@@ -209,6 +209,19 @@ function RekordboxPlaylists({
     }
   }
 
+  async function keepMissing(on: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      setWritten((await rekordboxApi.setMissing(on)).playlists);
+      onWritten();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function copy() {
     void navigator.clipboard.writeText(state.path).then(() => {
       setCopied(true);
@@ -246,6 +259,26 @@ function RekordboxPlaylists({
           {state.written_at ? "Update" : "Write playlists"}
         </Button>
       </div>
+      <label className="ml-7 mt-3 flex cursor-pointer items-start gap-2.5">
+        <input
+          type="checkbox"
+          checked={state.missing}
+          disabled={busy}
+          onChange={(e) => void keepMissing(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--primary))]"
+        />
+        <span>
+          <span className="block text-sm text-foreground">
+            Include tracks I don’t have yet
+          </span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            A sent set keeps every track in its place: one you haven’t
+            downloaded is a placeholder that points at no file, so Rekordbox
+            marks it missing (its comment says “Not downloaded yet”). Send the
+            set again once you have it.
+          </span>
+        </span>
+      </label>
       {written && (
         <ul className="ml-7 mt-2 space-y-0.5 text-xs text-muted-foreground">
           {written.length === 0 ? (
@@ -255,6 +288,7 @@ function RekordboxPlaylists({
               <li key={p.name}>
                 <span className="text-foreground">{p.name}</span> · {p.tracks}{" "}
                 {p.tracks === 1 ? "track" : "tracks"}
+                {p.missing > 0 && ` (${p.missing} not downloaded yet)`}
               </li>
             ))
           )}

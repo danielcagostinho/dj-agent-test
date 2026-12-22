@@ -187,3 +187,12 @@ def test_sets_sent_to_rekordbox_are_kept_in_order(tmp_path):
     assert load_config(path).rekordbox_sets == ["b", "a"]
     set_rekordbox_set("b", False, config_path=path)
     assert load_config(path).rekordbox_sets == ["a"]
+
+
+def test_keeping_missing_tracks_in_sent_sets_is_off_until_turned_on(tmp_path):
+    from dj_agent.config import load_config, set_rekordbox_missing
+
+    path = tmp_path / "config.json"
+    assert load_config(path).rekordbox_missing is False
+    set_rekordbox_missing(True, config_path=path)
+    assert load_config(path).rekordbox_missing is True

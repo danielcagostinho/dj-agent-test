@@ -103,10 +103,15 @@ export function SetDetail({
     try {
       const r = await rekordboxApi.sendSet(set.id, on);
       setInRekordbox(on);
-      const n = r.playlists?.find((p) => p.name === set.title)?.tracks ?? 0;
+      const list = r.playlists?.find((p) => p.name === set.title);
+      const n = list?.tracks ?? 0;
+      const gaps = list?.missing ?? 0;
+      const what = r.missing
+        ? `the set's ${n} ${n === 1 ? "track" : "tracks"}${gaps ? `, ${gaps} not downloaded yet (Rekordbox marks those missing)` : ""}`
+        : `the ${n} ${n === 1 ? "track" : "tracks"} you own`;
       setRbNote(
         on
-          ? `Sent: a playlist of the ${n} ${n === 1 ? "track" : "tracks"} you own. In Rekordbox, refresh rekordbox xml to see it (set it up once in Settings → Rekordbox).`
+          ? `Sent: a playlist of ${what}. In Rekordbox, refresh rekordbox xml to see it (set it up once in Settings → Rekordbox).`
           : "No longer sent to Rekordbox (a playlist already imported there stays).",
       );
     } catch (e) {

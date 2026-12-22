@@ -19,6 +19,7 @@ from api import soulseek_routes as sk
 from dj_agent.config import (
     load_config,
 )
+from dj_agent.importer import tidy_name
 from dj_agent.library import (
     FilesystemLibrary,
 )
@@ -291,8 +292,12 @@ def tracklist_status(req: TracksIn) -> dict:
     return {"tracks": _tracks_status(req.tracks[:500])}
 
 
-def owned_rows(lines: list[dict], library: LibraryIndex) -> list[dict]:
-    """The library rows a tracklist's known tracks are, in its order."""
+def owned_rows(
+    lines: list[dict], library: LibraryIndex, *, missing_dir: Path | None = None
+) -> list[dict]:
+    """The library rows a tracklist's known tracks are, in its order. With
+    `missing_dir`, a track not in the library is a placeholder there instead
+    (`missing`, a path that's never made), so the playlist shows the gap."""
     out = []
     for t in lines:
         if t.get("id"):
@@ -303,7 +308,20 @@ def owned_rows(lines: list[dict], library: LibraryIndex) -> list[dict]:
             "title": t.get("title") or "",
             "version": t.get("version") or "",
         }
-        out.extend(library.find(track)[:1])
+        found = library.find(track)[:1]
+        if found or missing_dir is None or not track["title"]:
+            out.extend(found)
+            continue
+        name = tidy_name(artist, track["title"], track["version"], ".mp3")
+        out.append(
+            {
+                "path": str(missing_dir / name),
+                "artist": artist,
+                "title": track["title"],
+                "version": track["version"],
+                "missing": True,
+            }
+        )
     return out
 
 

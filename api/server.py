@@ -40,6 +40,7 @@ from dj_agent.config import (
     set_feature,
     set_history,
     set_playlist_hidden,
+    set_rekordbox_missing,
     set_rekordbox_set,
     set_rekordbox_xml,
 )
@@ -292,7 +293,10 @@ def rekordbox_status() -> dict:
         **out,
         "exported_at": _rekordbox_mtime(cfg.rekordbox_xml),
         "tracks": rb.tracks if rb else 0,
-        "missing": rb.missing()[:500] if rb else [],
+        # Not the placeholders for tracks not downloaded yet (never files).
+        "missing": [p for p in rb.missing() if not _inside_dir(p, REKORDBOX_MISSING_DIR)][:500]
+        if rb
+        else [],
         "error": error,
     }
 
@@ -303,6 +307,8 @@ def rekordbox_status() -> dict:
 # when the user asks (and when a set is sent); never Rekordbox's own files.
 REKORDBOX_IMPORT_PATH = Path(DEFAULT_CONFIG_PATH).parent / "rekordbox-import.xml"
 NOT_IN_REKORDBOX = "Not in Rekordbox"
+# Where placeholders for tracks not downloaded yet point: never made.
+REKORDBOX_MISSING_DIR = Path(DEFAULT_CONFIG_PATH).parent / "rekordbox-missing"
 
 
 def _rekordbox_import_state(cfg) -> dict:
@@ -311,6 +317,7 @@ def _rekordbox_import_state(cfg) -> dict:
         "path": str(path),
         "written_at": _rekordbox_mtime(str(path)) or None,
         "sets": list(cfg.rekordbox_sets),
+        "missing": cfg.rekordbox_missing,
     }
 
 
@@ -330,7 +337,12 @@ def _write_rekordbox_import() -> dict:
     for set_id in cfg.rekordbox_sets:
         s = by_id.get(set_id)
         if s:
-            playlists.append((s["title"], sets_routes.owned_rows(s.get("tracklist") or [], index)))
+            rows_ = sets_routes.owned_rows(
+                s.get("tracklist") or [],
+                index,
+                missing_dir=Path(REKORDBOX_MISSING_DIR) if cfg.rekordbox_missing else None,
+            )
+            playlists.append((s["title"], rows_))
     path = Path(REKORDBOX_IMPORT_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -339,9 +351,30 @@ def _write_rekordbox_import() -> dict:
     return {
         **_rekordbox_import_state(cfg),
         "playlists": [
-            {"name": name, "tracks": len({t["path"] for t in tracks})} for name, tracks in playlists
+            {
+                "name": name,
+                "tracks": len({t["path"] for t in tracks}),
+                "missing": len({t["path"] for t in tracks if t.get("missing")}),
+            }
+            for name, tracks in playlists
         ],
     }
+
+
+def _inside_dir(path: str, folder: str | Path) -> bool:
+    return Path(path).is_relative_to(Path(folder))
+
+
+class RekordboxMissingIn(BaseModel):
+    on: bool
+
+
+@api.put("/api/settings/rekordbox/missing")
+def settings_rekordbox_missing(req: RekordboxMissingIn) -> dict:
+    """Sent sets keep the tracks the user doesn't have yet (placeholders), or
+    leave them out; the file is written again."""
+    set_rekordbox_missing(req.on)
+    return _write_rekordbox_import()
 
 
 @api.post("/api/rekordbox/import")

@@ -104,7 +104,8 @@ def _name(t: dict) -> str:
 def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
     """Playlists of library tracks (path, artist, title, version; album, year,
     bpm if known) as a Rekordbox XML: each track once in the collection,
-    each playlist in order without repeats."""
+    each playlist in order without repeats. A row with `missing` is a
+    placeholder: its path is no file."""
     ids: dict[str, int] = {}
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
     ET.SubElement(root, "PRODUCT", Name="dj-agent-test", Version="1", Company="")
@@ -131,6 +132,9 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
                     # No key: the library's are Camelot ("8A"), Rekordbox's
                     # musical ("Am"); it works keys out itself on import.
                     "Location": path_to_location(path),
+                    # A placeholder for a track not downloaded yet: its
+                    # Location is no file, so Rekordbox marks it missing.
+                    "Comments": "Not downloaded yet" if t.get("missing") else "",
                 }
                 ET.SubElement(collection, "TRACK", {k: v for k, v in attrs.items() if v})
             ET.SubElement(node, "TRACK", Key=str(ids[path]))
