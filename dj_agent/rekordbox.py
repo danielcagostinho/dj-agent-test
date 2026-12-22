@@ -192,7 +192,7 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
                         Name=c["name"],
                         Type="0",
                         Start=f"{c['time']:.3f}",
-                        Num=str(c["num"]),
+                        Num=str(c["num"]),  # -1: a memory cue
                         Red=str(r),
                         Green=str(g),
                         Blue=str(b),

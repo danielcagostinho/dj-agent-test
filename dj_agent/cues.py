@@ -25,6 +25,7 @@ grids (BPM and beat) and bar maps of house, tech house and bass tracks.
 from __future__ import annotations
 
 import json
+import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,6 +42,7 @@ _LOW = (30.0, 150.0)  # kick and bass
 _HIGH_DB = -6.0  # a bar this close to the track's loud bass has its bass in
 _MIN_RUN = 8  # bars: a section (a drop, a breakdown, an outro) is at least this
 _GAP = 2  # bars: a dip this short inside a section is a fill, not a break
+_BLOCK = 4  # bars: sections are read in blocks this long (half a phrase)
 KINDS = ("start", "groove", "buildup", "drop", "outro")
 
 
@@ -322,35 +324,38 @@ def find(s: Shape, *, late: float = 0.0) -> Sections:
         return round(max(0.0, g.time_of_bar(bar) + late), 3)
 
     out = Sections(bar=g.bar, bpm=g.bpm, start=at(0))
-    runs = _runs([b >= _HIGH_DB for b in bars])
+    # Bar by bar (a hit in a breakdown and a fill in a section smoothed
+    # out), then in 4-bar blocks from the start, as phrases go: a block has
+    # its bass in when 3 of its 4 bars do. A bar or two of bass at a
+    # breakdown's edge, or bass flickering through it, doesn't split it.
+    high = [False] * len(bars)
+    for f, t, v in _runs([b >= _HIGH_DB for b in bars]):
+        high[f:t] = [v] * (t - f)
+    blocks = [sum(high[i : i + _BLOCK]) >= _BLOCK - 1 for i in range(0, len(high), _BLOCK)]
+    runs = [(f * _BLOCK, min(t * _BLOCK, len(bars)), v) for f, t, v in _block_runs(blocks)]
     long_high = [r for r in runs if r[2] and r[1] - r[0] >= _MIN_RUN]
     if not long_high:
         return out
-
-    def settle(bar: int) -> int:
-        """A section said to start mid-phrase: the half-phrase (4 bars)
-        within 3 where the bass changes most, as sections start on them (a
-        teaser bar before a drop, a fade before an outro)."""
-        if bar % 4 == 0:
-            return bar
-
-        def change(c: int) -> float:
-            before, after = bars[max(0, c - 4) : c], bars[c : c + 4]
-            return abs(float(np.mean(after)) - float(np.mean(before))) if before and after else 0.0
-
-        near = [c for c in range(bar - 3, bar + 4) if c % 4 == 0 and 0 < c < len(bars)]
-        return max(near, key=change) if near else bar
-
-    groove = settle(long_high[0][0])
-    if groove >= _MIN_RUN // 2:
+    groove = long_high[0][0]
+    if groove >= _BLOCK:
         out.groove = at(groove)
     for r in long_high[1:]:
         before = next((x for x in runs if x[1] == r[0] and not x[2]), None)
         if before and before[1] - before[0] >= _MIN_RUN:
-            out.drops.append((at(settle(r[0])), before[1] - before[0]))
+            out.drops.append((at(r[0]), before[1] - before[0]))
     last = runs[-1]
     if not last[2] and last[1] - last[0] >= _MIN_RUN and last[0] > long_high[-1][0]:
-        out.outro = at(settle(last[0]))
+        out.outro = at(last[0])
+    return out
+
+
+def _block_runs(blocks: list[bool]) -> list[tuple[int, int, bool]]:
+    out: list[tuple[int, int, bool]] = []
+    for i, v in enumerate(blocks):
+        if out and out[-1][2] == v:
+            out[-1] = (out[-1][0], i + 1, v)
+        else:
+            out.append((i, i + 1, v))
     return out
 
 
@@ -415,44 +420,56 @@ def clean_prefs(d: dict | None) -> dict:
     return out
 
 
+# Which cues get the hot cue pads first; the rest are memory cues.
+_PRIORITY = ("drop", "start", "groove", "outro", "buildup")
+
+
 def place(s: Sections, prefs: dict) -> list[dict]:
-    """Hot cues for a track's sections by the user's choices: in time order on
-    A to H, each named and coloured by its kind ("Drop 2"). With more drops
-    than slots, the ones after the longest breakdowns."""
-    kinds = clean_prefs(prefs)["kinds"]
+    """Cues for a track's sections by the user's choices, each named and
+    coloured by its kind ("Drop 2"). Every drop is placed. Hot cues A to H
+    in time order, drops first, then start, groove, outro and build-ups;
+    any that don't fit are memory cues (`num` -1)."""
+    p = clean_prefs(prefs)
+    kinds = p["kinds"]
     on = {k for k, v in kinds.items() if v["on"]}
-    marks: list[tuple[str, float]] = []
+    marks: list[tuple[str, str, float]] = []  # (kind, number, time)
     if "start" in on:
-        marks.append(("start", s.start))
+        marks.append(("start", "", s.start))
     if "groove" in on and s.groove is not None:
-        marks.append(("groove", s.groove))
+        marks.append(("groove", "", s.groove))
     if "outro" in on and s.outro is not None:
-        marks.append(("outro", s.outro))
-    per_drop = ("drop" in on) + ("buildup" in on)
-    room = HOT_CUES - len(marks)
-    drops = sorted(s.drops, key=lambda d: -d[1])[: room // per_drop if per_drop else 0]
-    bars = clean_prefs(prefs)["buildup_bars"]
-    for n, (t, _) in enumerate(sorted(drops), 1):
-        label = n if len(drops) > 1 else None
-        if "buildup" in on and t - bars * s.bar > s.start + s.bar / 2:
-            marks.append((f"buildup{label or ''}", round(t - bars * s.bar, 3)))
+        marks.append(("outro", "", s.outro))
+    drops = sorted(t for t, _ in s.drops)
+    for n, t in enumerate(drops, 1):
+        label = str(n) if len(drops) > 1 else ""
+        back = round(t - p["buildup_bars"] * s.bar, 3)
+        if "buildup" in on and back > s.start + s.bar / 2:
+            marks.append(("buildup", label, back))
         if "drop" in on:
-            marks.append((f"drop{label or ''}", t))
+            marks.append(("drop", label, t))
+    ranked = sorted(marks, key=lambda m: (_PRIORITY.index(m[0]), m[2]))
+    hot = sorted(ranked[:HOT_CUES], key=lambda m: m[2])
+    memory = sorted(ranked[HOT_CUES:], key=lambda m: m[2])
     out = []
-    for slot, (name, t) in enumerate(sorted(marks, key=lambda m: m[1])):
-        kind = name.rstrip("0123456789")
-        n = name[len(kind) :]
-        r, g, b = COLOURS[kinds[kind]["colour"]]
+    for slot, (kind, n, t) in [*enumerate(hot), *((-1, m) for m in memory)]:
         out.append(
             {
                 "name": f"{LABELS[kind]} {n}".strip(),
                 "kind": kind,
                 "time": t,
                 "num": slot,
-                "rgb": (r, g, b),
+                "rgb": COLOURS[kinds[kind]["colour"]],
             }
         )
     return out
+
+
+_ACAPELLA = re.compile(r"\ba\s?cap+el+a\b|\bacapella\b|\bvocals? only\b", re.IGNORECASE)
+
+
+def is_acapella(text: str) -> bool:
+    """An acapella (by its name): no beat to cue, so it gets no cues."""
+    return bool(_ACAPELLA.search(text or ""))
 
 
 class CueCache:

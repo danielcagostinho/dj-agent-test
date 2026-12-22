@@ -491,9 +491,13 @@ def test_only_tracks_new_to_rekordbox_get_cues_found_in_the_background(monkeypat
     for f in (have, new):
         f.write_bytes(b"x")
     xml = _xml(tmp_path, ["file://localhost" + str(have)])
+    acapella = tmp_path / "C - Words (Acapella).mp3"
+    acapella.write_bytes(b"x")
     rows = [
         {"path": str(have), "artist": "A", "title": "Have", "version": ""},
         {"path": str(new), "artist": "B", "title": "New", "version": "", "bpm": 126.0},
+        # No beat to cue.
+        {"path": str(acapella), "artist": "C", "title": "Words", "version": "Acapella"},
     ]
     client, _ = _client(monkeypatch, tmp_path, xml, rows)
     target = tmp_path / "app" / "rekordbox-import.xml"

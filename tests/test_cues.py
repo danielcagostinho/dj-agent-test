@@ -105,21 +105,37 @@ def test_the_user_chooses_which_cues_their_colours_and_the_build_up_length():
     assert marks[2]["rgb"] == cues.COLOURS["pink"]
 
 
-def test_drops_are_numbered_and_the_longest_breakdowns_kept_when_slots_run_out():
+def test_every_drop_gets_a_hot_cue_and_what_doesnt_fit_is_a_memory_cue():
     drops = [(60.0, 8), (120.0, 32), (180.0, 16), (240.0, 8)]
     marks = cues.place(_sections(drops=drops, outro=300.0), _on())
-    # Start, groove, outro and three slots of build-up + drop pairs: two drops.
-    assert [m["name"] for m in marks] == [
-        "Start",
-        "Groove",
-        "Build-up 1",
-        "Drop 1",
-        "Build-up 2",
-        "Drop 2",
-        "Outro",
+    hot = [m for m in marks if m["num"] >= 0]
+    memory = [m for m in marks if m["num"] == -1]
+    # Drops first, then start, groove and outro, then build-ups as room allows.
+    assert [(m["name"], m["num"], m["time"]) for m in hot] == [
+        ("Start", 0, 0.0),
+        ("Groove", 1, 30.0),
+        ("Build-up 1", 2, 45.0),
+        ("Drop 1", 3, 60.0),
+        ("Drop 2", 4, 120.0),
+        ("Drop 3", 5, 180.0),
+        ("Drop 4", 6, 240.0),
+        ("Outro", 7, 300.0),
     ]
-    assert [m["time"] for m in marks if m["kind"] == "drop"] == [120.0, 180.0]
-    assert len(marks) <= cues.HOT_CUES
+    # The build-ups that didn't fit are memory cues, in time order.
+    assert [m["name"] for m in memory] == ["Build-up 2", "Build-up 3", "Build-up 4"]
+
+
+def test_acapellas_are_known_by_name():
+    for name in (
+        "Odd Mob - LEFT TO RIGHT (Acappella).mp3",
+        "Where You Are (Acapella)",
+        "Music Is The Answer (Quantized Acapella)",
+        "Song (A Cappella)",
+        "Track (Vocals Only)",
+    ):
+        assert cues.is_acapella(name), name
+    assert not cues.is_acapella("Capella Grey - Gyalis (Extended Mix)")
+    assert not cues.is_acapella("Ascent (Original Mix)")
 
 
 def test_a_build_up_before_the_track_starts_is_left_out():

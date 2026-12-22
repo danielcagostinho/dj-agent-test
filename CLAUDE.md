@@ -230,8 +230,11 @@ Cue points (`dj_agent/cues.py`, "Add cue points to tracks new to Rekordbox",
 `Config.rekordbox_cues`, `PUT /api/settings/rekordbox/cues`, off by default):
 the app finds a beat grid and the track's sections from the low end (start,
 groove = bass in, each drop after an 8+ bar breakdown and a build-up N bars
-before it, outro = bass gone for good) and writes them as hot cues A–H in time
-order, each kind on/off with a colour the user picks. Learned by testing in
+before it, outro = bass gone for good; read in 4-bar blocks, a block "in"
+when 3 of its bars are) and writes them as hot cues A–H in time order, each
+kind on/off with a colour the user picks. Every drop is placed: drops take the
+pads first, then start, groove, outro, build-ups; the rest become memory cues.
+Acapellas (by name, `is_acapella`) get none. Learned by testing in
 Rekordbox 7.3: it only takes XML cues for a track **not yet in its
 collection**, and only when the TRACK has Kind, TotalTime and AverageBpm (a
 beat grid isn't needed); a track already in the collection is never updated.

@@ -47,7 +47,7 @@ from dj_agent.config import (
 )
 from dj_agent.covers import CoverCache
 from dj_agent.covers import prefetch as prefetch_covers
-from dj_agent.cues import CueCache, clean_prefs, place
+from dj_agent.cues import CueCache, clean_prefs, is_acapella, place
 from dj_agent.feedback import FeedbackThrottle
 from dj_agent.library import (
     FilesystemLibrary,
@@ -399,7 +399,11 @@ def _with_cues(playlists: list[tuple[str, list[dict]]], rb, cfg) -> int:
         t
         for _, tracks in playlists
         for t in tracks
-        if t.get("path") and not t.get("missing") and (rb is None or rb.status(t["path"]) == "out")
+        if t.get("path")
+        and not t.get("missing")
+        # An acapella has no beat to cue.
+        and not is_acapella(" ".join(str(t.get(k) or "") for k in ("title", "version", "path")))
+        and (rb is None or rb.status(t["path"]) == "out")
     ]
     _with_estimates(rows)
     todo: list[str] = []

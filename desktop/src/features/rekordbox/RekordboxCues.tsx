@@ -127,9 +127,10 @@ export function RekordboxCues({
             </div>
           ))}
           <p className="pt-1 text-xs text-muted-foreground">
-            With more drops than room, the ones after the longest breakdowns get
-            cues. Made for four-to-the-floor dance music: other tracks may get
-            fewer cues.
+            Every drop gets a hot cue first, then start, groove, outro and
+            build-ups; any that don’t fit on A to H are memory cues. Acapellas
+            get none. Made for four-to-the-floor dance music: other tracks may
+            get fewer cues.
           </p>
           {scan.running && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
