@@ -8,7 +8,7 @@ import {
   ListMusic,
   Loader2,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   type CuePrefs,
@@ -230,6 +230,14 @@ function RekordboxPlaylists({
       setBusy(false);
     }
   }
+  // Cues found in the background: the file was written again, so the list.
+  const scanning = state.cue_scan.running;
+  const wasScanning = useRef(scanning);
+  useEffect(() => {
+    if (wasScanning.current && !scanning && written)
+      void rekordboxApi.writeImport().then((r) => setWritten(r.playlists));
+    wasScanning.current = scanning;
+  }, [scanning, written]);
   const keepMissing = (on: boolean) =>
     change(() => rekordboxApi.setMissing(on));
   const setCues = (prefs: CuePrefs) =>
