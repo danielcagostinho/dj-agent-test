@@ -176,3 +176,33 @@ def test_the_cache_keeps_sections_by_file_and_remembers_failures(tmp_path, tune)
     cache.hints[str(bad)] = 128.0
     cache.analyse(str(bad))
     assert cache.known(str(bad)) and cache.get(str(bad)) is None
+
+
+def test_a_hit_inside_a_breakdown_doesnt_split_it():
+    # Favour: a breakdown with one loud bar in it is still 8 bars long, so
+    # the bass back after it is a drop.
+    high = [True] * 8 + [False, True] + [False] * 6 + [True] * 8 + [False] * 8
+    assert cues._runs(high) == [(0, 8, True), (8, 16, False), (16, 24, True), (24, 32, False)]
+    # And a short dip inside a section is still a fill.
+    assert cues._runs([True] * 4 + [False] + [True] * 4) == [(0, 9, True)]
+
+
+def test_files_libsndfile_cant_read_go_through_the_systems_decoder(monkeypatch, tmp_path, tune):
+    import soundfile as sf
+
+    real = sf.read
+    calls = []
+
+    def picky(path, *a, **kw):
+        if str(path).endswith(".m4a"):
+            raise sf.LibsndfileError(0, "not here")
+        return real(path, *a, **kw)
+
+    def decode(path):
+        calls.append(path)
+        return real(str(tune), dtype="float32", always_2d=True)
+
+    monkeypatch.setattr(sf, "read", picky)
+    monkeypatch.setattr(cues, "_decode", decode)
+    x, _sr = cues.load(str(tmp_path / "song.m4a"))
+    assert calls == [str(tmp_path / "song.m4a")] and len(x) > 0

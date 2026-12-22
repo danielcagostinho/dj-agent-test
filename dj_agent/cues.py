@@ -85,11 +85,37 @@ def offset(path: str) -> float:
     return _LATE + _GAPLESS_LATE.get(_gapless(path) or "", 0.0)
 
 
+def _decode(path: str) -> tuple[np.ndarray, float]:
+    """A file libsndfile can't read (AAC, some MP3s), through the system's
+    decoder: macOS's afconvert, else ffmpeg if installed. Into a temporary
+    WAV; the file itself is only read."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    import soundfile as sf
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = str(Path(tmp) / "x.wav")
+        if shutil.which("afconvert"):
+            cmd = ["afconvert", "-f", "WAVE", "-d", "LEI16", path, out]
+        elif shutil.which("ffmpeg"):
+            cmd = ["ffmpeg", "-v", "error", "-i", path, "-ac", "1", out]
+        else:
+            raise RuntimeError("no decoder for this file")
+        subprocess.run(cmd, check=True, capture_output=True, timeout=120)
+        data, sr = sf.read(out, dtype="float32", always_2d=True)
+    return data, sr
+
+
 def load(path: str) -> tuple[np.ndarray, float]:
     """The whole file, mono, at about _SR."""
     import soundfile as sf
 
-    data, sr = sf.read(path, dtype="float32", always_2d=True)
+    try:
+        data, sr = sf.read(path, dtype="float32", always_2d=True)
+    except (sf.LibsndfileError, RuntimeError):
+        data, sr = _decode(path)
     x = data.mean(axis=1)
     step = max(1, round(sr / _SR))
     if step > 1:
@@ -220,9 +246,18 @@ def shape(x: np.ndarray, sr: float, g: Grid) -> Shape:
 
 
 def _runs(high: list[bool]) -> list[tuple[int, int, bool]]:
-    """(from, to, high) runs, dips of _GAP bars or fewer inside a high run
-    filled in."""
+    """(from, to, high) runs: a hit of _GAP bars or fewer inside a breakdown
+    taken out, then a dip of _GAP bars or fewer inside a section filled in
+    (a fill)."""
     h = list(high)
+    for i in range(len(h)):
+        if h[i] and i > 0 and not h[i - 1]:
+            j = i
+            while j < len(h) and h[j]:
+                j += 1
+            if j < len(h) and j - i <= _GAP:
+                for k in range(i, j):
+                    h[k] = False
     for i in range(len(h)):
         if not h[i]:
             j = i
