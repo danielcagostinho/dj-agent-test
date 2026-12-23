@@ -8,7 +8,7 @@ kept on your computer for future features. Nothing is sent anywhere.
 
 ## 1. Download
 
-Go to the [latest release](https://github.com/danielcagostinho/dj-agent-test/releases/latest)
+Go to the [latest release](https://github.com/danielcagostinho/dj-agent-releases/releases/latest)
 and download the installer for your computer:
 
 - **Mac (Apple Silicon: M1 or later):** the `.dmg`
@@ -172,7 +172,7 @@ stay within Spotify's and MusicBrainz's limits, and you can stop and resume.
 
 ## 4. Reporting problems
 
-Open an [issue](https://github.com/danielcagostinho/dj-agent-test/issues/new) and include:
+Open an [issue](https://github.com/danielcagostinho/dj-agent-releases/issues/new) and include:
 
 - Mac or Windows, and the OS version
 - The app version (in the release name, e.g. `v0.1.0`)

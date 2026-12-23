@@ -5,8 +5,10 @@
 #
 # Pushing the tag (printed at the end) triggers .github/workflows/desktop-build.yml,
 # which builds the macOS + Windows installers from exactly that commit. Nothing is
-# pushed here. For a hotfix to a release people already have, branch from its tag
-# (git switch -c fix/x desktop-v0.2.0), fix, run this there, then merge back.
+# pushed here. packaging/publish.sh then copies the built release to the public
+# releases repo (danielcagostinho/dj-agent-releases). For a hotfix to a release
+# people already have, branch from its tag (git switch -c fix/x desktop-v0.2.0),
+# fix, run this there, then merge back.
 set -euo pipefail
 
 version="${1:-}"
@@ -50,3 +52,5 @@ branch="$(git branch --show-current)"
 echo
 echo "Tagged $tag on $branch. To build the installers:"
 echo "  git push origin $branch $tag"
+echo "then copy it to the public releases repo:"
+echo "  packaging/publish.sh $version"

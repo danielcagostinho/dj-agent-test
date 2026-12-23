@@ -627,7 +627,7 @@ ipcMain.handle("pick-rekordbox-xml", async (event) => {
 // YouTube's embedded player refuses pages that don't say where they're
 // embedded (its "Error 153"), and the app's page is a file:// URL with no
 // referrer. Identify the app on just the player's requests.
-const PLAYER_REFERRER = "https://github.com/danielcagostinho/dj-agent-test";
+const PLAYER_REFERRER = "https://github.com/danielcagostinho/dj-agent-releases";
 function identifyToYouTube() {
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: ["https://www.youtube-nocookie.com/*"] },
@@ -660,7 +660,7 @@ function coversViaSidecar() {
 // DJ_UPDATE_CHECK=1 turns it on in a dev run, to try it.
 const updates = require("./updates.cjs");
 const RELEASES_API =
-  "https://api.github.com/repos/danielcagostinho/dj-agent-test/releases/latest";
+  "https://api.github.com/repos/danielcagostinho/dj-agent-releases/releases/latest";
 let updateReady = null; // { version, file }
 
 async function checkForUpdate() {

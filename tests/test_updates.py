@@ -24,7 +24,7 @@ def test_the_latest_release_is_read_from_github_and_cached():
         calls.append(url)
         return {
             "tag_name": "desktop-v0.6.0",
-            "html_url": "https://github.com/danielcagostinho/dj-agent-test/releases/tag/desktop-v0.6.0",
+            "html_url": "https://github.com/danielcagostinho/dj-agent-releases/releases/tag/desktop-v0.6.0",
         }
 
     checker = UpdateChecker(http=http, clock=lambda: clock["t"])
@@ -36,10 +36,10 @@ def test_the_latest_release_is_read_from_github_and_cached():
 
     assert first == {
         "version": "0.6.0",
-        "url": "https://github.com/danielcagostinho/dj-agent-test/releases/latest",
+        "url": "https://github.com/danielcagostinho/dj-agent-releases/releases/latest",
     }
     assert len(calls) == 2  # cached for 15 minutes
-    assert calls[0].endswith("/repos/danielcagostinho/dj-agent-test/releases/latest")
+    assert calls[0].endswith("/repos/danielcagostinho/dj-agent-releases/releases/latest")
 
 
 def test_no_answer_is_not_an_error():

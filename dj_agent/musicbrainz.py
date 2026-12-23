@@ -21,7 +21,7 @@ import urllib.request
 from collections.abc import Callable
 
 API = "https://musicbrainz.org/ws/2"
-USER_AGENT = "dj-agent-test/0.1 ( https://github.com/danielcagostinho/dj-agent-test )"
+USER_AGENT = "dj-agent-test/0.1 ( https://github.com/danielcagostinho/dj-agent-releases )"
 MIN_INTERVAL = 1.1  # seconds between requests
 MAX_GENRES = 3
 BUSY_RETRIES = 3

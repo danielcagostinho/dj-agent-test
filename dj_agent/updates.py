@@ -14,7 +14,7 @@ import time
 import urllib.request
 from collections.abc import Callable
 
-REPO = "danielcagostinho/dj-agent-test"
+REPO = "danielcagostinho/dj-agent-releases"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE = f"https://github.com/{REPO}/releases/latest"
 CHECK_EVERY = 15 * 60
