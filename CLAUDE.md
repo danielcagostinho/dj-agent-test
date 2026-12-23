@@ -318,3 +318,9 @@ installer with `--updated /S --force-run`, then quits. The installer is named
 `dj-agent-test-Setup-<version>.exe` (no spaces, so GitHub keeps the name the
 checksums use). macOS only links: replacing an unsigned app in place would need
 a Developer ID. Try it in dev with `DJ_UPDATE_CHECK=1`.
+
+Releases live in the public repo `danielcagostinho/dj-agent-releases` (no code,
+just releases and the tester README), so this code repo can be private. Both
+update checks, the tester links and the user agents name that repo. The build
+workflow still makes the release here; `packaging/publish.sh <version>` (after
+pushing the tag) waits for it and copies it there with your own gh login.

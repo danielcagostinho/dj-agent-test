@@ -30,7 +30,7 @@ _SC_HOSTS = {"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"}
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _SC_PATH = re.compile(r"^/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/s-[A-Za-z0-9]+)?/?$")
 _IFRAME_SRC = re.compile(r'src="([^"]+)"')
-USER_AGENT = "dj-agent-test/0.4 (+https://github.com/danielcagostinho/dj-agent-test)"
+USER_AGENT = "dj-agent-test/0.4 (+https://github.com/danielcagostinho/dj-agent-releases)"
 
 
 def parse_set_url(url: str) -> dict | None:
