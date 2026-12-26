@@ -15,6 +15,7 @@ behind by a crash.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -45,6 +46,22 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+SOULSEEK_PORT = 50300  # slskd's usual port for peers to connect to
+
+
+def _soulseek_port(preferred: int = SOULSEEK_PORT) -> int:
+    """The port peers connect to: slskd's usual one, unless another Soulseek
+    program (or a copy of slskd) has it, when slskd would fail to start."""
+    for port in (preferred, 0):
+        with socket.socket() as s:
+            try:
+                s.bind(("0.0.0.0", port))
+            except OSError:
+                continue
+            return s.getsockname()[1]
+    return preferred
 
 
 def _is_ours(pid: int) -> bool:
@@ -89,12 +106,15 @@ class SlskdRuntime:
         popen: Callable = subprocess.Popen,
         port: Callable[[], int] = _free_port,
         ready: Callable[[str, str], bool] | None = None,
+        listen_port: Callable[[], int] = _soulseek_port,
     ):
         self.app_dir = Path(app_dir)
         self.binary_dir = binary_dir
         self._popen = popen
         self._port = port
+        self._listen_port = listen_port
         self._ready = ready or _answers
+        self._log_from = 0  # where this launch's lines start in slskd.log
         self.proc = None
         self.base_url: str | None = None
         self.api_key: str | None = None
@@ -149,11 +169,14 @@ class SlskdRuntime:
             "SLSKD_SLSK_PASSWORD": password,
             "SLSKD_DOWNLOADS_DIR": str(downloads),
             "SLSKD_INCOMPLETE_DIR": str(self.app_dir / "incomplete"),
+            "SLSKD_SLSK_LISTEN_PORT": str(self._listen_port()),
         }
         if share:
             env["SLSKD_SHARED_DIR"] = str(share)  # else nothing is shared
         flags = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # no console
-        with open(self.app_dir / "slskd.log", "ab") as log:
+        log_path = self.app_dir / "slskd.log"
+        self._log_from = log_path.stat().st_size if log_path.exists() else 0
+        with open(log_path, "ab") as log:
             self.proc = self._popen(
                 [str(Path(exe_dir) / EXE)],
                 cwd=str(exe_dir),
@@ -166,6 +189,26 @@ class SlskdRuntime:
         self.pid_file.write_text(str(self.proc.pid))
         self.base_url = f"http://127.0.0.1:{port}"
         self.username = username
+
+    @property
+    def log_path(self) -> Path:
+        return self.app_dir / "slskd.log"
+
+    def failure_reason(self) -> str | None:
+        """The last fatal or error line slskd logged since this start, without
+        its time stamp; None if it logged none."""
+        try:
+            with open(self.log_path, "rb") as f:
+                f.seek(self._log_from)
+                text = f.read().decode("utf-8", "replace")
+        except OSError:
+            return None
+        found = None
+        for line in text.splitlines():
+            m = re.match(r"\[[\d:.]+ (?:FTL|ERR)\]\s*(.+)", line.strip())
+            if m:
+                found = m.group(1).strip()
+        return found[:240] if found else None
 
     def wait_ready(self, timeout: float = 30.0) -> bool:
         deadline = time.monotonic() + timeout

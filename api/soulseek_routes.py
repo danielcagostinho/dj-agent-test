@@ -128,12 +128,25 @@ def start_slskd() -> None:
             downloads=downloads if s.get("keep_folders") else str(slskd_inbox()),
             share=shared_folder(),
         )
-        _slskd_error = None if slskd.wait_ready() else "Soulseek didn't start (see slskd.log)"
+        # A first start on Windows can be slow (the virus scanner checks slskd).
+        _slskd_error = None if slskd.wait_ready(timeout=60.0) else _didnt_start()
         if _slskd_error is None and not s.get("keep_folders"):
             with contextlib.suppress(Exception):  # earlier downloads: tag them too
                 soulseek.backfill_arrivals(soulseek_arrivals, _client().downloads(), downloads)
     except FileNotFoundError:
         _slskd_error = "this build doesn't include Soulseek"
+
+
+def _didnt_start() -> str:
+    """Why slskd didn't start, from its log, for Settings to show."""
+    if slskd.running():
+        return (
+            "Soulseek is taking a long time to start. It may still come up: check back in a minute."
+        )
+    reason = slskd.failure_reason()
+    if reason:
+        return f"Soulseek didn't start: {reason} (log: {slskd.log_path})"
+    return f"Soulseek didn't start (log: {slskd.log_path})"
 
 
 _slskd_stop = threading.Event()
@@ -187,6 +200,9 @@ def soulseek_status() -> dict:
             server_state = _client().server()
         except Exception:
             server_state = None
+    global _slskd_error
+    if _slskd_error and server_state is not None:
+        _slskd_error = None  # a slow start that came up after all
     return {
         "signed_in_as": s.get("username"),
         # The shared folder (None: sharing nothing; some peers then refuse).
