@@ -222,7 +222,12 @@ function SpotifyStep({
         step.
       </p>
       <div className="flex justify-between">
-        <Button variant="ghost" onClick={onBack} disabled={!canGoBack}>
+        <Button
+          variant="ghost"
+          className="-ml-4"
+          onClick={onBack}
+          disabled={!canGoBack}
+        >
           <ArrowLeft className="h-4 w-4" /> Back
         </Button>
         <Button variant={sp.connected ? "default" : "ghost"} onClick={onNext}>
@@ -415,7 +420,12 @@ export function OnboardingView({
                 emptyHint="No audio files found (MP3, FLAC, WAV or AIFF). Is this the right folder?"
               />
               <div className="flex justify-between">
-                <Button variant="ghost" onClick={back} disabled={step === 0}>
+                <Button
+                  variant="ghost"
+                  className="-ml-4"
+                  onClick={back}
+                  disabled={step === 0}
+                >
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
                 <Button
@@ -447,7 +457,12 @@ export function OnboardingView({
               />
               {err && <p className="text-sm text-red-300">{err}</p>}
               <div className="flex justify-between">
-                <Button variant="ghost" onClick={back} disabled={saving}>
+                <Button
+                  variant="ghost"
+                  className="-ml-4"
+                  onClick={back}
+                  disabled={saving}
+                >
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
                 <div className="flex gap-2">
@@ -482,7 +497,12 @@ export function OnboardingView({
                 onChange={(change) => setPrefs((p) => ({ ...p, ...change }))}
               />
               <div className="flex justify-between">
-                <Button variant="ghost" onClick={back} disabled={step === 0}>
+                <Button
+                  variant="ghost"
+                  className="-ml-4"
+                  onClick={back}
+                  disabled={step === 0}
+                >
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
                 <Button onClick={() => void savePrefs()} disabled={saving}>
@@ -525,7 +545,12 @@ export function OnboardingView({
               </label>
               {err && <p className="text-sm text-red-300">{err}</p>}
               <div className="flex justify-between">
-                <Button variant="ghost" onClick={back} disabled={saving}>
+                <Button
+                  variant="ghost"
+                  className="-ml-4"
+                  onClick={back}
+                  disabled={saving}
+                >
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
                 <Button onClick={() => void saveHistory()} disabled={saving}>
@@ -585,8 +610,8 @@ function AccountStep({
         <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Use the username and password you were sent with the app. You only do
-          this once on this computer. It lets you search Spotify and YouTube
-          from the app, and send problem reports.
+          this once on this computer. It lets you find sets on YouTube from the
+          app, and send problem reports.
         </p>
       </div>
       {status?.signed_in ? (
@@ -602,22 +627,17 @@ function AccountStep({
         )
       )}
       <div className="flex justify-between">
-        <Button variant="ghost" onClick={onBack} disabled={!canGoBack}>
+        <Button
+          variant="ghost"
+          className="-ml-4"
+          onClick={onBack}
+          disabled={!canGoBack}
+        >
           <ArrowLeft className="h-4 w-4" /> Back
         </Button>
-        {status?.signed_in ? (
-          <Button onClick={onNext}>
-            Next <ArrowRight className="h-4 w-4" />
-          </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            onClick={onNext}
-            title="You can sign in later in Settings → Account"
-          >
-            Later
-          </Button>
-        )}
+        <Button onClick={onNext} disabled={!status?.signed_in}>
+          Next <ArrowRight className="h-4 w-4" />
+        </Button>
       </div>
     </section>
   );

@@ -30,7 +30,7 @@ export function SignInForm({
   }
   return (
     <form onSubmit={submit} className="space-y-2">
-      <div className="flex max-w-sm flex-col gap-2">
+      <div className="flex flex-col gap-2">
         <Input
           value={username}
           onChange={(e) => setUsername(e.target.value)}

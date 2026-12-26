@@ -16,6 +16,7 @@ import { OPEN_SET } from "@/features/sets/openSet";
 import { OPEN_IN_LIBRARY } from "@/features/library/openInLibrary";
 import { useWishlistArrivals } from "@/features/wishlist/useWishlistArrivals";
 import { LibraryView } from "@/features/library/Library";
+import { accountApi } from "@/features/account/api";
 import {
   ONBOARDING_STEPS,
   OnboardingView,
@@ -159,13 +160,13 @@ export default function App() {
   }
 
   // Show any onboarding steps not yet done (a missing library folder always needs
-  // its step). Then restore the last view from a previous session, defaulting to
-  // Library.
+  // its step, and so does signing in while not signed in: it's required). Then
+  // restore the last view from a previous session, defaulting to Library.
   useEffect(() => {
-    api
-      .settings()
-      .then((s) => {
+    Promise.all([api.settings(), accountApi.status().catch(() => null)])
+      .then(([s, account]) => {
         const done = new Set(s.onboarding_completed ?? []);
+        if (account && !account.signed_in) done.delete("account");
         setPending(
           ONBOARDING_STEPS.filter(
             (id) =>
