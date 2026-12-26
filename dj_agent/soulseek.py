@@ -221,6 +221,34 @@ def set_downloads(
     return settings
 
 
+def set_blocked(username: str, on: bool, *, path: str | Path = DEFAULT_SETTINGS_PATH) -> dict:
+    """Block a Soulseek user (their files are never offered) or unblock them.
+    Names are compared ignoring case."""
+    name = username.strip()
+    if not name:
+        raise ValueError("enter a Soulseek username")
+    path = Path(path)
+    settings = load_settings(path)
+    kept = [u for u in settings.get("blocked") or [] if u.lower() != name.lower()]
+    settings["blocked"] = sorted([*kept, name.lower()] if on else kept)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    os.chmod(path, 0o600)
+    return settings
+
+
+def blocked_users(path: str | Path = DEFAULT_SETTINGS_PATH) -> set[str]:
+    """The blocked Soulseek users, lowercased."""
+    return {u.lower() for u in load_settings(path).get("blocked") or []}
+
+
+def drop_blocked(rows: list[dict], blocked: set[str]) -> list[dict]:
+    """Search responses (or ranked results) without blocked users' files."""
+    if not blocked:
+        return rows
+    return [r for r in rows if (r.get("username") or "").lower() not in blocked]
+
+
 AUDIO = {".flac", ".wav", ".aiff", ".aif", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".alac"}
 
 

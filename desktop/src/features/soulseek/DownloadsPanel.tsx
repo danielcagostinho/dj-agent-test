@@ -9,6 +9,7 @@ import {
   type Transfer,
   soulseekApi,
 } from "@/features/soulseek/api";
+import { BlockUserButton } from "@/features/soulseek/BlockUser";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
 import { ProgressBar } from "@/features/soulseek/transfers";
 import type { Transfers } from "@/features/soulseek/useTransfers";
@@ -319,6 +320,7 @@ function TransferRow({
             <p className="min-w-0 flex-1 text-xs text-amber-300">
               Didn’t download{t.reason ? `: ${t.reason}` : ""}.
             </p>
+            <BlockUserButton username={t.username} />
             <Button size="sm" variant="outline" onClick={onSearch}>
               <Search className="h-3.5 w-3.5" /> Find another
             </Button>
@@ -357,6 +359,7 @@ function Stuck({ t, onSearch }: { t: Transfer; onSearch: () => void }) {
           : "Nothing's come in for a while."}{" "}
         Find another copy?
       </p>
+      <BlockUserButton username={t.username} />
       <Button
         size="sm"
         variant="outline"

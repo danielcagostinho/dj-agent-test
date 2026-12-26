@@ -191,8 +191,15 @@ def _watch_client():
         return None
 
 
+def _blocked() -> set[str]:
+    """Soulseek users whose files are never offered (Settings)."""
+    return soulseek.blocked_users(slskd_settings_path)
+
+
 def _watcher() -> SoulseekWatcher:
-    return SoulseekWatcher(soulseek_found, wishes=lambda: wishes(), client=_watch_client)
+    return SoulseekWatcher(
+        soulseek_found, wishes=lambda: wishes(), client=_watch_client, blocked=_blocked
+    )
 
 
 def start_background() -> None:
@@ -235,6 +242,8 @@ def soulseek_status() -> dict:
         "downloads": s.get("downloads"),
         # Keep the sharer's folders (else just the file).
         "keep_folders": bool(s.get("keep_folders")),
+        # Users whose files are never offered.
+        "blocked": sorted(s.get("blocked") or []),
         "running": slskd.running(),
         "connected": bool(server_state and server_state.get("isLoggedIn")),
         "error": _slskd_error,
@@ -289,6 +298,23 @@ def soulseek_downloads(req: SoulseekDownloadsIn) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     start_slskd()
     return soulseek_status()
+
+
+class BlockedIn(BaseModel):
+    username: str
+    blocked: bool = True
+
+
+@router.put("/api/soulseek/blocked")
+def soulseek_blocked(req: BlockedIn) -> dict:
+    """Block a Soulseek user (their files are left out of every search, Download
+    set and the daily check) or unblock them. The whole list comes back."""
+    _soulseek_on()
+    try:
+        s = soulseek.set_blocked(req.username, req.blocked, path=slskd_settings_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"blocked": s["blocked"]}
 
 
 class WatchIn(BaseModel):
@@ -392,6 +418,7 @@ def soulseek_search_finish(search_id: str, req: WantIn) -> dict:
         raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
     with contextlib.suppress(Exception):
         client.delete_search(search_id)
+    responses = soulseek.drop_blocked(responses, _blocked())
     aliases = soulseek_found.aliases(req.uri) if req.uri else []
     want = req.model_dump()
     results = ranked_results(want, responses, aliases, **_ranking())[:200]
@@ -414,7 +441,7 @@ def soulseek_cached(artist: str, title: str, version: str = "", uri: str = "") -
     results = rank_results(results, **_ranking())
     if uri:
         results = soulseek_found.with_earlier(uri, results)
-    return {"results": results, "at": at}
+    return {"results": soulseek.drop_blocked(results, _blocked()), "at": at}
 
 
 class SlskdDownloadIn(BaseModel):
@@ -590,6 +617,7 @@ def soulseek_set_search(req: SetSearchIn) -> dict:
         ranking=_ranking,
         cache=search_cache,
         found=soulseek_found,
+        blocked=_blocked,
     )
     return {"id": set_searches.add(job)}
 

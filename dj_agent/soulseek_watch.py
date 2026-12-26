@@ -198,11 +198,13 @@ class SoulseekWatcher:
         wishes: Callable[[], list[dict]],
         client: Callable[[], object | None],
         now: Callable[[], float] = time.time,
+        blocked: Callable[[], set[str]] = set,
     ):
         self.store = store
         self._wishes = wishes
         self._client = client
         self._now = now
+        self._blocked = blocked
 
     def _next(self) -> dict | None:
         now = self._now()
@@ -236,6 +238,9 @@ class SoulseekWatcher:
         finally:
             with contextlib.suppress(Exception):  # else slskd keeps it: harmless
                 client.delete_search(search_id)
+        from dj_agent.soulseek import drop_blocked
+
+        responses = drop_blocked(responses, self._blocked())
         found = matching_files(want, responses, self.store.aliases(wish["uri"]))
         self.store.record(wish["uri"], found, self._now())
         return wish["uri"]

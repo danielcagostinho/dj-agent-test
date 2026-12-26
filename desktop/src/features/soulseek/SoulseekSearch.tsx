@@ -1,4 +1,12 @@
-import { Check, Download, ExternalLink, Eye, Loader2, X } from "lucide-react";
+import {
+  Ban,
+  Check,
+  Download,
+  ExternalLink,
+  Eye,
+  Loader2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ShareBanner } from "@/features/soulseek/Soulseek";
 import { Button } from "@/components/ui/button";
@@ -229,6 +237,27 @@ export function SoulseekSearch({
   const best = matches.find((r) => !isStuckFile(r));
   const others = results?.filter((r) => !r.match) ?? [];
 
+  // A user just blocked from here: their files are taken off, with Undo.
+  const [blockedUser, setBlockedUser] = useState<string | null>(null);
+  async function blockUser(username: string) {
+    try {
+      await soulseekApi.block(username, true);
+    } catch {
+      return;
+    }
+    const lower = username.toLowerCase();
+    setResults(
+      (cur) => cur?.filter((r) => r.username.toLowerCase() !== lower) ?? cur,
+    );
+    setBlockedUser(username);
+  }
+  async function unblockUser(username: string) {
+    setBlockedUser(null);
+    await soulseekApi.block(username, false).catch(() => {});
+    const kept = await soulseekApi.cached(want).catch(() => null);
+    if (kept?.results) setResults(kept.results);
+  }
+
   const isChosen = (r: SoulseekResult) =>
     !!chosen &&
     r.username === chosen.username &&
@@ -248,7 +277,7 @@ export function SoulseekSearch({
     return (
       <li
         key={key}
-        className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/40"
+        className="group/res flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/40"
       >
         <div className="min-w-0 flex-1">
           <div className="truncate" title={r.filename}>
@@ -304,6 +333,14 @@ export function SoulseekSearch({
         <span className="w-32 shrink-0 text-right text-xs text-muted-foreground">
           {r.free_slot ? "Free slot" : `Queue ${r.queue}`} · {r.speed_kbs} KB/s
         </span>
+        <button
+          onClick={() => void blockUser(r.username)}
+          title={`Block ${r.username}: never offer their files again (unblock in Settings)`}
+          aria-label={`Block ${r.username}`}
+          className="flex h-8 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-accent hover:text-red-300 focus-visible:opacity-100 group-hover/res:opacity-100"
+        >
+          <Ban className="h-3.5 w-3.5" />
+        </button>
         {onPick ? (
           <Button
             size="sm"
@@ -406,6 +443,17 @@ export function SoulseekSearch({
         )}
         {results && (
           <>
+            {blockedUser && (
+              <div className="flex items-center gap-2 px-2 pt-2 text-xs text-muted-foreground">
+                Blocked {blockedUser}: their files won’t be offered again.
+                <button
+                  onClick={() => void unblockUser(blockedUser)}
+                  className="font-medium text-sky-300 hover:text-sky-200"
+                >
+                  Undo
+                </button>
+              </div>
+            )}
             {cachedAt && (
               <div className="flex items-center gap-2 px-2 pt-2 text-xs text-muted-foreground">
                 Results from {ago(cachedAt)}: who's online may have changed.

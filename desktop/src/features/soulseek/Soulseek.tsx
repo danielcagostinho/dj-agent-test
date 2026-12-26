@@ -210,6 +210,12 @@ export function ExperimentalSettings() {
               />
             )}
             <DownloadPrefsSetting />
+            {status && (
+              <BlockedUsers
+                blocked={status.blocked ?? []}
+                onChange={(blocked) => setStatus({ ...status, blocked })}
+              />
+            )}
             {note && <p className="text-xs text-red-300">{note}</p>}
           </div>
         )}
@@ -609,6 +615,78 @@ export function ShareBanner() {
 }
 
 /** Which format Find on Soulseek recommends first, and Extended Mixes. */
+/** Soulseek users whose files are never offered (their downloads never come,
+ *  say): blocked here, or from a search result or a failed download. */
+function BlockedUsers({
+  blocked,
+  onChange,
+}: {
+  blocked: string[];
+  onChange: (blocked: string[]) => void;
+}) {
+  const [name, setName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  async function set(username: string, on: boolean) {
+    setErr(null);
+    try {
+      onChange(await soulseekApi.block(username, on));
+      if (on) setName("");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return (
+    <div className="space-y-2 border-t border-border/60 pt-3">
+      <div className="text-xs font-medium text-foreground">Blocked users</div>
+      <p className="text-xs text-muted-foreground">
+        Their files are left out of every search, Download set and Watch. Block
+        someone from a search result or a download that won’t come too.
+      </p>
+      {blocked.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {blocked.map((u) => (
+            <span key={u} className={tagClass("muted", "gap-1 pr-1")}>
+              {u}
+              <button
+                onClick={() => void set(u, false)}
+                title={`Unblock ${u}`}
+                aria-label={`Unblock ${u}`}
+                className="rounded hover:text-foreground"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) void set(name.trim(), true);
+        }}
+      >
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Soulseek username"
+          autoComplete="off"
+          className="h-8 text-xs"
+        />
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={!name.trim()}
+        >
+          Block
+        </Button>
+      </form>
+      {err && <p className="text-xs text-red-300">{err}</p>}
+    </div>
+  );
+}
+
 function DownloadPrefsSetting() {
   const [prefs, setPrefs] = useState<{
     format: DownloadFormat;

@@ -332,7 +332,11 @@ time, each stopped after ~8s and removed; slskd's "429 Too Many Requests" is
 waited out; a track searched in the last hour reuses `SearchCache`, and every
 search goes into it. Every found track is ticked; "Change" opens the one-track
 search in pick mode (`onPick`: "Use this"), which shows the cached results.
-Nothing downloads until "Download N tracks", one `/api/soulseek/download` each. Sharing: `PUT /api/soulseek/share`;
+Nothing downloads until "Download N tracks", one `/api/soulseek/download` each.
+Blocked users (`slskd.json` `blocked`, lowercased; `PUT /api/soulseek/blocked`,
+from a search result's Ban button, a failed or stuck download's "Block user",
+or Settings): `drop_blocked` leaves their files out of every search, the
+kept searches, Download set and the daily check. Sharing: `PUT /api/soulseek/share`;
 many peers refuse people who share nothing, so the app offers to share until
 the user does.
 

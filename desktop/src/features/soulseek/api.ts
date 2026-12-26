@@ -43,6 +43,8 @@ export interface SoulseekStatus {
   downloads: string | null;
   /** Keep the sharer's folders (else just the file). */
   keep_folders: boolean;
+  /** Users whose files are never offered (lowercased). */
+  blocked: string[];
   running: boolean;
   /** Signed in to the Soulseek network. */
   connected: boolean;
@@ -159,6 +161,12 @@ export const soulseekApi = {
         source: source ?? null,
       },
     ),
+  /** Block a user (their files are left out everywhere) or unblock them. */
+  block: (username: string, blocked: boolean) =>
+    slskdJSON<{ blocked: string[] }>("PUT", "/api/soulseek/blocked", {
+      username,
+      blocked,
+    }).then((r) => r.blocked),
   watch: (uri: string, on: boolean) =>
     slskdJSON<SoulseekFind>("PUT", "/api/soulseek/watch", { uri, on }),
   searchState: (id: string) =>

@@ -22,7 +22,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Callable
 
-from dj_agent.soulseek import search_text
+from dj_agent.soulseek import drop_blocked, search_text
 from dj_agent.soulseek_watch import FoundStore, SearchCache, rank_results, ranked_results
 
 WORKERS = 2  # searches at once
@@ -49,6 +49,7 @@ class SetSearch:
         ranking: Callable[[], dict],
         cache: SearchCache,
         found: FoundStore,
+        blocked: Callable[[], set[str]] = set,
         workers: int = WORKERS,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -61,6 +62,7 @@ class SetSearch:
         self._ranking = ranking
         self._cache = cache
         self._found = found
+        self._blocked = blocked
         self._workers = max(1, workers)
         self._sleep = sleep
         self._clock = clock
@@ -123,7 +125,7 @@ class SetSearch:
         ranking = self._ranking() or {}
         kept, _ = self._cache.get(want, self._now())
         if kept is not None:
-            return rank_results(kept, **ranking)
+            return rank_results(drop_blocked(kept, self._blocked()), **ranking)
         client = self._client()
         if client is None:
             raise RuntimeError("Soulseek isn't running")
@@ -146,6 +148,7 @@ class SetSearch:
         finally:
             with contextlib.suppress(Exception):  # else slskd keeps it: harmless
                 client.delete_search(search_id)
+        responses = drop_blocked(responses, self._blocked())
         aliases = self._found.aliases(want["uri"]) if want["uri"] else []
         results = ranked_results(words, responses, aliases, **ranking)[:KEEP_RESULTS]
         self._cache.put(words, results, self._now())
