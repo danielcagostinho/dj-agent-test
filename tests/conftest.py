@@ -39,3 +39,14 @@ def _cue_points_stay_in_the_test(monkeypatch, tmp_path):
     from dj_agent.cues import CueCache
 
     monkeypatch.setattr(server, "cue_cache", CueCache(tmp_path / "cues.json"))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_sign_in(monkeypatch, tmp_path):
+    """The tester's account (and its token) never comes from the real app folder."""
+    from api import server
+    from dj_agent import account
+
+    test_account = account.Account(tmp_path / "account.json", base="https://proxy.test")
+    monkeypatch.setattr(account, "_current", test_account)
+    monkeypatch.setattr(server, "account", test_account)

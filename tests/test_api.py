@@ -131,46 +131,55 @@ def test_there_is_no_way_to_write_to_the_users_files():
             ("/api/spotify/", "/api/metadata", "/api/wishlist", "/api/sets")
         )
     }
-    assert writes == {
-        ("PUT", "/api/settings/folders"),
-        ("PUT", "/api/settings/history"),
-        ("PUT", "/api/settings/downloads"),  # preferred format, Extended Mixes first
-        ("PUT", "/api/settings/rekordbox"),  # where the user's Rekordbox export is
-        ("PUT", "/api/settings/rekordbox/missing"),  # sent sets keep missing tracks
-        ("PUT", "/api/settings/rekordbox/cues"),  # cue points for new tracks
-        # Playlists for Rekordbox to import: the app's own file (never Rekordbox's).
-        ("POST", "/api/rekordbox/import"),
-        ("PUT", "/api/rekordbox/sets/{set_id}"),
-        ("PUT", "/api/settings/hidden-playlists"),
-        ("POST", "/api/settings/onboarding"),
-        ("POST", "/api/history/played"),
-        ("POST", "/api/feedback/reserve"),
-        ("POST", "/api/quality/scan"),
-        ("POST", "/api/quality/scan/stop"),
-        ("POST", "/api/import/preview"),
-        ("POST", "/api/staging/approve"),  # tags + moves a download into the library
-        ("POST", "/api/import/copy"),
-        # Copies one reviewed file in and tags the copy (never the original).
-        ("POST", "/api/import/approve"),  # copies into the library; never moves or overwrites
-        ("PUT", "/api/settings/features"),
-        ("PUT", "/api/soulseek/settings"),
-        ("PUT", "/api/soulseek/downloads"),
-        ("PUT", "/api/soulseek/share"),  # which folder the app's slskd shares
-        ("PUT", "/api/soulseek/watch"),  # which wishes the app checks on Soulseek
-        ("POST", "/api/soulseek/watch-track"),  # a track's wish (added if needed), watched
-        ("DELETE", "/api/soulseek/settings"),  # forgets the app's own Soulseek sign-in
-        ("POST", "/api/soulseek/search"),  # starts a search in the app's slskd
-        ("POST", "/api/soulseek/search/{search_id}/finish"),  # stops + reads a search
-        ("POST", "/api/soulseek/download"),  # slskd downloads into the app's inbox
-        # Takes a download off the Downloads panel (the app's downloads.json only).
-        ("DELETE", "/api/soulseek/transfers/{download_id}"),
-        # Cancels a download in the app's slskd (nothing reaches the user's files).
-        ("POST", "/api/soulseek/transfers/{download_id}/cancel"),
-        # Finds the best file for each of a set's tracks (searches only).
-        ("POST", "/api/soulseek/set-search"),
-        ("PUT", "/api/soulseek/blocked"),  # Soulseek users whose files are left out
-        ("DELETE", "/api/soulseek/set-search/{job_id}"),  # stops that
-    }
+    assert (
+        writes
+        == {
+            ("PUT", "/api/settings/folders"),
+            ("PUT", "/api/settings/history"),
+            ("PUT", "/api/settings/downloads"),  # preferred format, Extended Mixes first
+            ("PUT", "/api/settings/rekordbox"),  # where the user's Rekordbox export is
+            ("PUT", "/api/settings/rekordbox/missing"),  # sent sets keep missing tracks
+            ("PUT", "/api/settings/rekordbox/cues"),  # cue points for new tracks
+            # Playlists for Rekordbox to import: the app's own file (never Rekordbox's).
+            ("POST", "/api/rekordbox/import"),
+            ("PUT", "/api/rekordbox/sets/{set_id}"),
+            ("PUT", "/api/settings/hidden-playlists"),
+            ("POST", "/api/settings/onboarding"),
+            ("POST", "/api/history/played"),
+            ("POST", "/api/feedback/reserve"),
+            ("POST", "/api/quality/scan"),
+            ("POST", "/api/quality/scan/stop"),
+            ("POST", "/api/import/preview"),
+            ("POST", "/api/staging/approve"),  # tags + moves a download into the library
+            ("POST", "/api/import/copy"),
+            # Copies one reviewed file in and tags the copy (never the original).
+            ("POST", "/api/import/approve"),  # copies into the library; never moves or overwrites
+            ("PUT", "/api/settings/features"),
+            ("PUT", "/api/soulseek/settings"),
+            ("PUT", "/api/soulseek/downloads"),
+            ("PUT", "/api/soulseek/share"),  # which folder the app's slskd shares
+            ("PUT", "/api/soulseek/watch"),  # which wishes the app checks on Soulseek
+            ("POST", "/api/soulseek/watch-track"),  # a track's wish (added if needed), watched
+            ("DELETE", "/api/soulseek/settings"),  # forgets the app's own Soulseek sign-in
+            ("POST", "/api/soulseek/search"),  # starts a search in the app's slskd
+            ("POST", "/api/soulseek/search/{search_id}/finish"),  # stops + reads a search
+            ("POST", "/api/soulseek/download"),  # slskd downloads into the app's inbox
+            # Takes a download off the Downloads panel (the app's downloads.json only).
+            ("DELETE", "/api/soulseek/transfers/{download_id}"),
+            # Cancels a download in the app's slskd (nothing reaches the user's files).
+            ("POST", "/api/soulseek/transfers/{download_id}/cancel"),
+            # Finds the best file for each of a set's tracks (searches only).
+            ("POST", "/api/soulseek/set-search"),
+            ("PUT", "/api/soulseek/blocked"),
+            ("POST", "/api/account/sign-in"),  # the app's own account.json only
+            ("DELETE", "/api/account"),  # forgets the sign-in
+            (
+                "POST",
+                "/api/report",
+            ),  # sends a report (and the app's logs) to the developer  # Soulseek users whose files are left out
+            ("DELETE", "/api/soulseek/set-search/{job_id}"),  # stops that
+        }
+    )
 
 
 def test_folder_preview_counts_tracks_before_saving(tmp_path):

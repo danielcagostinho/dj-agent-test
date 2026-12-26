@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from api import sets_routes, shared, wishlist_routes
 from api import soulseek_routes as sk
+from dj_agent import account as account_mod
 from dj_agent import app as dj
 from dj_agent import importer, quality, tags
 from dj_agent import staging as staging_mod
@@ -1469,6 +1470,88 @@ def feedback_reserve() -> JSONResponse:
     )
 
 
+# ---- Account (worker/ sign-in) and problem reports with logs ------------------
+# Testers sign in once with the account the developer made; the proxy's token
+# is kept (dj_agent/account.py) and sent with every proxy request.
+
+account = account_mod.current()
+LOGS_DIR = account_mod.APP_DIR
+
+
+@api.get("/api/account")
+def account_status() -> dict:
+    return account.status()
+
+
+class SignInIn(BaseModel):
+    username: str
+    password: str
+
+
+@api.post("/api/account/sign-in")
+def account_sign_in(req: SignInIn) -> dict:
+    """Sign in to the app's service (once: kept for later launches)."""
+    try:
+        account.sign_in(req.username, req.password)
+    except account_mod.BadLogin as exc:
+        raise HTTPException(status_code=401, detail="Wrong username or password") from exc
+    except account_mod.Unavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return account.status()
+
+
+@api.delete("/api/account")
+def account_sign_out() -> dict:
+    """Forget the sign-in (the app's account.json only)."""
+    account.sign_out()
+    return account.status()
+
+
+class ReportIn(BaseModel):
+    problem: str = "general"
+    note: str = ""
+    # Attach the ends of the app's and Soulseek's logs.
+    logs: bool = False
+
+
+@api.post("/api/report")
+def send_report(req: ReportIn) -> dict:
+    """Send a problem report to the developer, filed under the tester's name."""
+    cfg = load_config()
+    logs = ""
+    if req.logs:
+        flags = ", ".join(k for k, on in (cfg.features or {}).items() if on) or "none"
+        logs = account_mod.collect_logs(LOGS_DIR, extra={"Features on": flags})
+    try:
+        return {"id": account.send_report(req.problem, req.note, logs)}
+    except account_mod.NotSignedIn as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except account_mod.Unavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@api.on_event("startup")
+def _log_to_file() -> None:
+    """Keep the sidecar's log in the app's folder (logs/sidecar.log, rotated),
+    so a report can include it: request lines left out (they're constant).
+    After uvicorn has set up its logging (which would drop this handler), and
+    only in the real app (main), not tests."""
+    if not os.environ.get("DJ_AGENT_FILE_LOG"):
+        return
+    import logging
+    from logging.handlers import RotatingFileHandler
+
+    folder = LOGS_DIR / "logs"
+    folder.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(
+        folder / "sidecar.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"
+    )
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    for name in ("", "uvicorn.error"):
+        logging.getLogger(name).addHandler(handler)
+    logging.getLogger().setLevel(logging.INFO)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -1479,6 +1562,7 @@ def main() -> None:
 
     import uvicorn
 
+    os.environ["DJ_AGENT_FILE_LOG"] = "1"
     uvicorn.run(api, host=args.host, port=args.port, log_level="info")
 
 

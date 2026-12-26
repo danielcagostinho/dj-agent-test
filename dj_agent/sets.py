@@ -98,16 +98,24 @@ def fetch_details(link: dict, *, http: Callable[[str], dict] = _get_json) -> dic
     }
 
 
+class SignInNeeded(LookupError):
+    """The proxy wants the tester signed in (or signed in again)."""
+
+
 def _proxy_json(url: str) -> dict:
     """GET from the app's proxy (the Cloudflare Worker), which holds the YouTube
-    API key. It wants the app's header and a non-default User-Agent."""
-    req = urllib.request.Request(
-        url, headers={"User-Agent": USER_AGENT, "X-DJ-Agent-Client": USER_AGENT}
-    )
+    API key. It wants the app's header, a non-default User-Agent and, once
+    sign-in is required, the tester's sign-in (dj_agent/account.py)."""
+    from dj_agent import account
+
+    req = urllib.request.Request(url, headers=account.current().headers())
     try:
         with urllib.request.urlopen(req, timeout=10) as res:
             return json.loads(res.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
+        if err.code == 401:
+            account.current().rejected()
+            raise SignInNeeded("Sign in to dj-agent-test (Settings → Account) to use this") from err
         if err.code == 404:
             raise LookupError("YouTube doesn't know that video") from err
         raise

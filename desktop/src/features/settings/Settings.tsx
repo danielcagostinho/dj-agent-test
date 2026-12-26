@@ -2,6 +2,7 @@ import { useFeatures } from "@/lib/useFeatures";
 import { ExperimentalSettings } from "@/features/soulseek/Soulseek";
 import { ArrowRight, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AccountSettings } from "@/features/account/AccountSettings";
 import { ReportProblem } from "@/features/feedback/ReportProblem";
 import { RekordboxSettings } from "@/features/rekordbox/RekordboxSettings";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
@@ -81,6 +82,7 @@ function SpotifySettings() {
 }
 
 const TABS = [
+  "account",
   "folders",
   "privacy",
   "rekordbox",
@@ -89,6 +91,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABEL: Record<Tab, string> = {
+  account: "Account",
   folders: "Folders",
   privacy: "Privacy",
   rekordbox: "Rekordbox",
@@ -234,6 +237,7 @@ export function SettingsView({ onDone }: { onDone?: () => void }) {
             </label>
           </div>
         )}
+        {tab === "account" && <AccountSettings />}
         {tab === "rekordbox" && <RekordboxSettings />}
         {tab === "spotify" && <SpotifySettings />}
         {tab === "experimental" && <ExperimentalSettings />}

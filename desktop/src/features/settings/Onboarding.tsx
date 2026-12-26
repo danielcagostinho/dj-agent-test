@@ -12,6 +12,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { type AccountStatus, accountApi } from "@/features/account/api";
+import { SignInForm } from "@/features/account/SignIn";
 import { ReportProblem } from "@/features/feedback/ReportProblem";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
@@ -24,6 +26,7 @@ import { cn } from "@/lib/utils";
     past it, so a later version shows only steps added since. Never rename an id. */
 export const ONBOARDING_STEPS = [
   "welcome",
+  "account",
   "library",
   "staging",
   "downloads",
@@ -35,6 +38,7 @@ type FlowStep = StepId | "done";
 
 const LABELS: Record<FlowStep, string> = {
   welcome: "Welcome",
+  account: "Sign in",
   library: "Library",
   staging: "Staging",
   downloads: "Downloads",
@@ -390,6 +394,10 @@ export function OnboardingView({
             </section>
           )}
 
+          {cur === "account" && (
+            <AccountStep onBack={back} onNext={next} canGoBack={step > 0} />
+          )}
+
           {cur === "library" && (
             <section className="space-y-6">
               <div>
@@ -554,5 +562,63 @@ export function OnboardingView({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Signing in with the account the developer sent: once, then kept. */
+function AccountStep({
+  onBack,
+  onNext,
+  canGoBack,
+}: {
+  onBack: () => void;
+  onNext: () => void;
+  canGoBack: boolean;
+}) {
+  const [status, setStatus] = useState<AccountStatus | null>(null);
+  useEffect(() => {
+    void accountApi.status().then(setStatus);
+  }, []);
+  return (
+    <section className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Use the username and password you were sent with the app. You only do
+          this once on this computer. It lets you search Spotify and YouTube
+          from the app, and send problem reports.
+        </p>
+      </div>
+      {status?.signed_in ? (
+        <p className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+          <Check className="h-4 w-4" /> Signed in as {status.username}
+        </p>
+      ) : (
+        status && (
+          <SignInForm
+            initialUsername={status.username ?? ""}
+            onSignedIn={setStatus}
+          />
+        )
+      )}
+      <div className="flex justify-between">
+        <Button variant="ghost" onClick={onBack} disabled={!canGoBack}>
+          <ArrowLeft className="h-4 w-4" /> Back
+        </Button>
+        {status?.signed_in ? (
+          <Button onClick={onNext}>
+            Next <ArrowRight className="h-4 w-4" />
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            onClick={onNext}
+            title="You can sign in later in Settings → Account"
+          >
+            Later
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }

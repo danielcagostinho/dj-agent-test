@@ -49,7 +49,6 @@ PROXY_URL = os.environ.get(
     "DJ_AGENT_SPOTIFY_PROXY",
     "https://dj-agent-test-spotify.dj-agent-test-spotify-proxy.workers.dev/v1",
 )
-CLIENT_HEADER = "dj-agent-test/0.3"
 
 AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -442,8 +441,11 @@ class SpotifyClient:
         waits = 0
         while True:
             if self._auth is None:
-                # Cloudflare blocks Python's default user agent; name the app.
-                headers = {"X-DJ-Agent-Client": CLIENT_HEADER, "User-Agent": CLIENT_HEADER}
+                # The app's proxy: the app's name (Cloudflare blocks Python's
+                # default user agent) and the tester's sign-in.
+                from dj_agent import account
+
+                headers = account.current().headers()
             else:
                 token = self._auth.access_token(force_refresh=refreshed)
                 headers = {"Authorization": f"Bearer {token}"}
@@ -453,6 +455,11 @@ class SpotifyClient:
             if status == 401 and not refreshed and self._auth is not None:
                 refreshed = True  # the access token was rejected: refresh once and retry
                 continue
+            if status == 401 and self._auth is None:
+                from dj_agent import account
+
+                account.current().rejected()  # the proxy wants a (fresh) sign-in
+                raise SpotifyError("Sign in to dj-agent-test (Settings → Account) to use this", 401)
             if status == 429:
                 retry = resp_headers.get("Retry-After") or resp_headers.get("retry-after")
                 retry_after = int(retry or 1)

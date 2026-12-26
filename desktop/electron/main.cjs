@@ -98,6 +98,8 @@ async function launchSidecar() {
       ...process.env,
       DJ_AGENT_API_PORT: String(apiPort),
       DJ_AGENT_API_TOKEN: API_TOKEN,
+      // For the app's proxy (worker/): which app version a tester is on.
+      DJ_AGENT_VERSION: app.getVersion(),
       // The bundled slskd (Soulseek), run by the sidecar.
       ...(app.isPackaged
         ? { DJ_AGENT_SLSKD_DIR: path.join(process.resourcesPath, "slskd") }
@@ -180,7 +182,8 @@ function createWindow() {
   if (IS_DEV) {
     win.loadURL("http://localhost:5173");
     // The inspector only on request: DJ_DEVTOOLS=1.
-    if (process.env.DJ_DEVTOOLS === "1") win.webContents.openDevTools({ mode: "detach" });
+    if (process.env.DJ_DEVTOOLS === "1")
+      win.webContents.openDevTools({ mode: "detach" });
   } else {
     win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   }
@@ -209,7 +212,8 @@ const SPOTIFY_URI =
   /^spotify:(track|album|playlist|artist):[A-Za-z0-9]{10,40}$/;
 const SPOTIFY_WEB =
   /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\/[A-Za-z0-9]{10,40}(\?.*)?$/;
-const DEEZER_WEB = /^https:\/\/www\.deezer\.com\/(?:[a-z]{2}\/)?(track|album|artist)\/\d{1,20}$/;
+const DEEZER_WEB =
+  /^https:\/\/www\.deezer\.com\/(?:[a-z]{2}\/)?(track|album|artist)\/\d{1,20}$/;
 // ---- 1001Tracklists, in the app --------------------------------------------
 // A page of 1001tracklists.com shown inside the main window (a WebContentsView
 // laid over the window's 1001Tracklists panel) with its own persistent
@@ -667,7 +671,10 @@ async function checkForUpdate() {
   if (updateReady) return;
   try {
     const res = await fetch(RELEASES_API, {
-      headers: { "User-Agent": "dj-agent-test", Accept: "application/vnd.github+json" },
+      headers: {
+        "User-Agent": "dj-agent-test",
+        Accept: "application/vnd.github+json",
+      },
     });
     if (!res.ok) return;
     const found = updates.findUpdate(
@@ -679,13 +686,20 @@ async function checkForUpdate() {
     if (!found) return;
     const sumsRes = await fetch(found.sums);
     if (!sumsRes.ok) return;
-    const sha256 = updates.expectedSha256(await sumsRes.text(), found.installer.name);
+    const sha256 = updates.expectedSha256(
+      await sumsRes.text(),
+      found.installer.name,
+    );
     if (!sha256) return;
     const dir = path.join(app.getPath("temp"), "dj-agent-test-update");
     fs.rmSync(dir, { recursive: true, force: true }); // older downloads
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, found.installer.name);
-    await updates.downloadVerified(found.installer.browser_download_url, sha256, file);
+    await updates.downloadVerified(
+      found.installer.browser_download_url,
+      sha256,
+      file,
+    );
     updateReady = { version: found.version, file };
     win?.webContents.send("update-ready", found.version);
   } catch (err) {
@@ -694,7 +708,8 @@ async function checkForUpdate() {
 }
 
 function startUpdateChecks() {
-  if (!IS_WIN || !(app.isPackaged || process.env.DJ_UPDATE_CHECK === "1")) return;
+  if (!IS_WIN || !(app.isPackaged || process.env.DJ_UPDATE_CHECK === "1"))
+    return;
   setTimeout(checkForUpdate, 20_000); // after launch settles
   setInterval(checkForUpdate, 15 * 60 * 1000);
 }
