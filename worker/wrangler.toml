@@ -8,6 +8,10 @@ compatibility_date = "2026-12-01"
 # The dj-agent-test app's Client ID (public). The client secret is a Cloudflare
 # secret: npx wrangler secret put SPOTIFY_CLIENT_SECRET
 SPOTIFY_CLIENT_ID = "e49ca530693a4165b60bd51261b46ebc"
+# "true": only signed-in testers are answered. Turn on once testers have an
+# app version that signs in (older ones send no token). The token signing key
+# is a secret: npx wrangler secret put SESSION_SECRET
+REQUIRE_LOGIN = "false"
 
 # Per-IP: 60 requests a minute. Overall: 300 a minute, to protect the shared
 # Spotify quota from any one burst. (Cloudflare rate limiting, period 10 or 60s.)
@@ -26,3 +30,16 @@ simple = { limit = 300, period = 60 }
 name = "YT_SEARCH"
 namespace_id = "1003"
 simple = { limit = 5, period = 60 }
+
+# Sign-in tries: 10 a minute per address.
+[[ratelimits]]
+name = "LOGIN"
+namespace_id = "1004"
+simple = { limit = 10, period = 60 }
+
+# Testers, their usage and their reports (schema.sql; scripts/testers.mjs).
+# Made once with: npx wrangler d1 create dj-agent-testers  (then put its id here)
+[[d1_databases]]
+binding = "DB"
+database_name = "dj-agent-testers"
+database_id = "00000000-0000-0000-0000-000000000000"

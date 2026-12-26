@@ -1,0 +1,218 @@
+// Tester accounts, usage and reports (src/auth.mjs, src/testers.mjs and the
+// proxy's sign-in). D1 is played by Node's own SQLite with schema.sql.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { hashPassword, newPassword, newSalt, readToken, signToken } from "../src/auth.mjs";
+import { createProxy } from "../src/proxy.mjs";
+
+/** D1's prepare/bind/first/run/all over an in-memory SQLite database. */
+function d1() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+  const prepare = (sql) => {
+    const make = (args) => ({
+      first: async () => db.prepare(sql).get(...args) ?? null,
+      all: async () => ({ results: db.prepare(sql).all(...args) }),
+      run: async () => {
+        const r = db.prepare(sql).run(...args);
+        return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } };
+      },
+    });
+    return { bind: (...args) => make(args), ...make([]) };
+  };
+  return { prepare, raw: db };
+}
+
+async function addTester(db, username, password, extra = {}) {
+  const salt = newSalt();
+  db.raw
+    .prepare(
+      "INSERT INTO testers (username, salt, hash, token_gen, disabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .run(username, salt, await hashPassword(password, salt), extra.gen ?? 1, extra.disabled ?? 0, "2026-12-26");
+}
+
+function setup({ requireLogin = false } = {}) {
+  const db = d1();
+  const limits = [];
+  const pending = [];
+  const env = {
+    SPOTIFY_CLIENT_ID: "cid",
+    SPOTIFY_CLIENT_SECRET: "secret",
+    SESSION_SECRET: "session-secret",
+    DB: db,
+    REQUIRE_LOGIN: requireLogin ? "true" : "false",
+    PER_IP: { limit: async ({ key }) => (limits.push(key), { success: true }) },
+    GLOBAL: { limit: async () => ({ success: true }) },
+  };
+  const store = new Map();
+  const proxy = createProxy({
+    now: () => Date.parse("2026-12-26T12:00:00Z"),
+    cache: {
+      match: async (key) => store.get(key.url)?.clone(),
+      put: async (key, res) => void store.set(key.url, res),
+    },
+    fetch: async (url) =>
+      url.startsWith("https://accounts.spotify.com")
+        ? Response.json({ access_token: "t", expires_in: 3600 })
+        : Response.json({ ok: true }),
+  });
+  const ctx = { waitUntil: (p) => pending.push(p) };
+  const call = async (request) => {
+    const res = await proxy(request, env, ctx);
+    await Promise.all(pending.splice(0));
+    return res;
+  };
+  return { db, env, call, limits };
+}
+
+const CLIENT = { "X-DJ-Agent-Client": "dj-agent-test/0.8.0 (win32)", "CF-Connecting-IP": "1.2.3.4" };
+const get = (path, token) =>
+  new Request(`https://proxy.example${path}`, {
+    headers: { ...CLIENT, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+const post = (path, body, token) =>
+  new Request(`https://proxy.example${path}`, {
+    method: "POST",
+    headers: {
+      ...CLIENT,
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+async function signIn(call, username = "alex", password = "kite-1234-moss-5678") {
+  const res = await call(post("/auth/login", { username, password }));
+  return { res, body: await res.json() };
+}
+
+test("passwords are salted and hashed; tokens can't be forged", async () => {
+  const salt = newSalt();
+  const h = await hashPassword("pw", salt);
+  assert.equal(h.length, 64);
+  assert.notEqual(h, await hashPassword("pw", newSalt()));
+  assert.match(newPassword(), /^[a-z]+-\d{4}-[a-z]+-\d{4}$/);
+
+  const token = await signToken("s", "alex", 1);
+  assert.deepEqual(await readToken("s", token), { u: "alex", g: 1 });
+  assert.equal(await readToken("other-secret", token), null);
+  const [payload, sig] = token.split(".");
+  const forged = btoa(JSON.stringify({ u: "boss", g: 1 })).replace(/=+$/, "");
+  assert.equal(await readToken("s", `${forged}.${sig}`), null);
+  assert.equal(await readToken("s", payload), null);
+});
+
+test("a tester signs in with the account they were given", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "kite-1234-moss-5678");
+
+  const { res, body } = await signIn(call, " Alex ", "kite-1234-moss-5678");
+  assert.equal(res.status, 200);
+  assert.equal(body.username, "alex");
+  assert.ok(body.token);
+  const me = await call(get("/auth/me", body.token));
+  assert.deepEqual(await me.json(), { username: "alex" });
+
+  const row = db.raw.prepare("SELECT last_seen, client FROM testers").get();
+  assert.equal(row.client, "dj-agent-test/0.8.0 (win32)");
+  assert.ok(row.last_seen);
+});
+
+test("a wrong password or unknown name gets the same answer", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "right");
+  for (const [u, p] of [["alex", "wrong"], ["nobody", "right"], ["", ""], ["x y", "right"]]) {
+    const { res, body } = await signIn(call, u, p);
+    assert.equal(res.status, 401, `${u}/${p}`);
+    assert.equal(body.error.reason, "BAD_LOGIN");
+  }
+});
+
+test("a disabled tester can't sign in, and their token stops working", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "pw");
+  const { body } = await signIn(call, "alex", "pw");
+  db.raw.prepare("UPDATE testers SET disabled = 1").run();
+  assert.equal((await signIn(call, "alex", "pw")).res.status, 401);
+  // A fresh proxy (a new isolate): no cached row.
+  const fresh = setup();
+  await addTester(fresh.db, "alex", "pw", { disabled: 1 });
+  const res = await fresh.call(get("/v1/search?q=bicep&type=track", body.token));
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error.reason, "LOGIN");
+});
+
+test("a password reset ends earlier sign-ins", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "pw", { gen: 2 });
+  const old = await signToken("session-secret", "alex", 1);
+  assert.equal((await call(get("/v1/search?q=a&type=track", old))).status, 401);
+});
+
+test("with REQUIRE_LOGIN, nothing is answered without signing in", async () => {
+  const { db, call } = setup({ requireLogin: true });
+  await addTester(db, "alex", "kite-1234-moss-5678");
+  const res = await call(get("/v1/search?q=bicep&type=track"));
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error.reason, "LOGIN");
+
+  const { body } = await signIn(call);
+  assert.equal((await call(get("/v1/search?q=bicep&type=track", body.token))).status, 200);
+});
+
+test("without REQUIRE_LOGIN, older app versions still work", async () => {
+  const { call, limits } = setup();
+  assert.equal((await call(get("/v1/search?q=bicep&type=track"))).status, 200);
+  assert.deepEqual(limits, ["1.2.3.4"]); // limited by address
+});
+
+test("each tester's requests are counted per day by kind, and limited per tester", async () => {
+  const { db, call, limits } = setup();
+  await addTester(db, "alex", "kite-1234-moss-5678");
+  const { body } = await signIn(call);
+  await call(get("/v1/search?q=bicep&type=track", body.token));
+  await call(get("/v1/search?q=glue&type=track", body.token));
+  await call(get("/yt/search?q=boiler+room", body.token));
+  const rows = db.raw.prepare("SELECT day, kind, count FROM usage ORDER BY kind").all();
+  assert.deepEqual(
+    rows.map((r) => ({ ...r })),
+    [
+      { day: "2026-12-26", kind: "spotify", count: 2 },
+      { day: "2026-12-26", kind: "yt-search", count: 1 },
+    ],
+  );
+  assert.ok(limits.every((k) => k === "tester:alex"));
+});
+
+test("a signed-in tester can send a report with logs", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "kite-1234-moss-5678");
+  const { body } = await signIn(call);
+
+  const res = await call(
+    post("/report", { problem: "soulseek", note: "won't start", logs: "x".repeat(500_000) }, body.token),
+  );
+  assert.equal(res.status, 200);
+  const row = db.raw.prepare("SELECT * FROM reports").get();
+  assert.equal(row.username, "alex");
+  assert.equal(row.problem, "soulseek");
+  assert.equal(row.client, "dj-agent-test/0.8.0 (win32)");
+  assert.equal(row.logs.length, 400_000); // the end of the logs is kept
+
+  assert.equal((await call(post("/report", { problem: "x" }))).status, 401);
+  assert.equal((await call(post("/report", "x".repeat(700_000), body.token))).status, 413);
+});
+
+test("reports are limited per day", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "kite-1234-moss-5678");
+  const { body } = await signIn(call);
+  for (let i = 0; i < 20; i++) {
+    assert.equal((await call(post("/report", { problem: "p" }, body.token))).status, 200);
+  }
+  const res = await call(post("/report", { problem: "p" }, body.token));
+  assert.equal(res.status, 429);
+});

@@ -11,10 +11,18 @@
 // /yt/comments/{id}: its top comments (where tracklists often are),
 // and /yt/search: finding YouTube videos to save as sets. The YouTube Data API
 // key is also a Cloudflare secret.
-// Rate-limited per IP and overall; answers are cached at the edge so repeats
-// cost no Spotify quota (and one tester's lookup serves everyone's); if Spotify
-// reports the quota is used up, calls stop until it resets. Stores nothing
-// about anyone.
+// Rate-limited per tester (or IP) and overall; answers are cached at the edge
+// so repeats cost no Spotify quota (and one tester's lookup serves everyone's);
+// if Spotify reports the quota is used up, calls stop until it resets.
+//
+// Testers sign in with an account the developer made (POST /auth/login → a
+// token the app sends as "Authorization: Bearer …"); with REQUIRE_LOGIN
+// "true" nothing else is answered without one. Each tester's requests are
+// counted per day by kind (not what they searched), and they can send problem
+// reports with the app's logs (POST /report). See src/testers.mjs.
+
+import { USERNAME, hashPassword, readToken, sameText, signToken } from "./auth.mjs";
+import { REPORTS_PER_DAY, testerStore } from "./testers.mjs";
 
 const SPOTIFY = "https://api.spotify.com";
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
@@ -53,6 +61,9 @@ const unescape = (s) =>
 const BUNDLE_TTL = 86_400;
 const MAX_PAGE = 10; // Spotify's page limit for these endpoints on this tier
 const LIMITED_FOR = 60; // seconds a rate-limited client is told to wait
+const TESTER_TTL = 60_000; // a tester's row is re-read after this (a disable takes effect)
+const TOUCH_EVERY = 600_000; // "last seen" is written at most this often per tester
+const MAX_REPORT = 600_000; // bytes in a report request
 
 const json = (body, status = 200, headers = {}) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -275,10 +286,99 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     return out;
   }
 
-  return async function proxy(request, env) {
+  // Testers' rows for a minute, and when each was last marked seen.
+  const testers = new Map(); // username -> { row, at }
+  const touched = new Map(); // username -> ms
+
+  async function tester(store, username) {
+    const hit = testers.get(username);
+    if (hit && now() - hit.at < TESTER_TTL) return hit.row;
+    const row = (await store.get(username)) ?? null;
+    testers.set(username, { row, at: now() });
+    return row;
+  }
+
+  /** The signed-in tester, null if no token was sent, or "bad" for a token
+   *  that's forged, from before a password reset, or for a disabled account. */
+  async function whoIs(request, env, store) {
+    const auth = request.headers.get("Authorization") ?? "";
+    if (!auth.startsWith("Bearer ")) return null;
+    const t = await readToken(env.SESSION_SECRET, auth.slice(7));
+    if (!t || !store) return "bad";
+    const row = await tester(store, t.u);
+    if (!row || row.disabled || row.token_gen !== t.g) return "bad";
+    return t.u;
+  }
+
+  function seen(store, username, request, ctx) {
+    const last = touched.get(username) ?? 0;
+    if (now() - last < TOUCH_EVERY) return;
+    touched.set(username, now());
+    later(ctx, store.touch(username, request.headers.get("X-DJ-Agent-Client")));
+  }
+
+  const later = (ctx, promise) =>
+    ctx?.waitUntil ? ctx.waitUntil(promise.catch(() => {})) : promise.catch(() => {});
+
+  async function login(request, env, store) {
+    if (request.method !== "POST") return refuse(405, "METHOD", "use POST");
+    if (!store || !env.SESSION_SECRET) return refuse(503, "NO_ACCOUNTS", "sign-in isn't set up");
+    const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    if (env.LOGIN && !(await env.LOGIN.limit({ key: ip })).success) {
+      return refuse(429, "PROXY_RATE_LIMIT", "too many tries; wait a minute", {
+        "Retry-After": String(LIMITED_FOR),
+      });
+    }
+    const body = await request.json().catch(() => ({}));
+    const username = String(body?.username ?? "").trim().toLowerCase();
+    const password = String(body?.password ?? "");
+    const wrong = () => refuse(401, "BAD_LOGIN", "wrong username or password");
+    if (!USERNAME.test(username) || !password) return wrong();
+    const row = await store.get(username);
+    // Hash even for an unknown name, so a reply's timing doesn't say which exist.
+    const hash = await hashPassword(password, row?.salt ?? "no-such-tester");
+    if (!row || row.disabled || !sameText(hash, row.hash)) return wrong();
+    testers.set(username, { row, at: now() });
+    touched.set(username, now());
+    await store.touch(username, request.headers.get("X-DJ-Agent-Client")).catch(() => {});
+    return json({ username, token: await signToken(env.SESSION_SECRET, username, row.token_gen) });
+  }
+
+  async function report(request, env, store, who) {
+    if (request.method !== "POST") return refuse(405, "METHOD", "use POST");
+    if (!who || who === "bad") return refuse(401, "LOGIN", "sign in to send a report");
+    const text = await request.text();
+    if (text.length > MAX_REPORT) return refuse(413, "TOO_BIG", "report too large");
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return refuse(400, "BAD_REPORT", "not JSON");
+    }
+    if ((await store.reportsToday(who)) >= REPORTS_PER_DAY) {
+      return refuse(429, "REPORT_LIMIT", "that's enough reports for today");
+    }
+    const id = await store.addReport(who, {
+      ...body,
+      client: request.headers.get("X-DJ-Agent-Client"),
+    });
+    return json({ id });
+  }
+
+  return async function proxy(request, env, ctx) {
+    const url = new URL(request.url);
+    const store = env.DB ? testerStore(env.DB, now) : null;
+    if (url.pathname === "/auth/login") return login(request, env, store);
+    if (url.pathname === "/report") {
+      return report(request, env, store, await whoIs(request, env, store));
+    }
+    if (url.pathname === "/auth/me") {
+      const who = await whoIs(request, env, store);
+      if (!who || who === "bad") return refuse(401, "LOGIN", "not signed in");
+      return json({ username: who });
+    }
     if (request.method !== "GET") return refuse(405, "METHOD", "only GET is allowed");
 
-    const url = new URL(request.url);
     const bundle = url.pathname.match(ARTIST_BUNDLE);
     const video = url.pathname.match(YT_VIDEO);
     const ytSearch = url.pathname === "/yt/search";
@@ -292,9 +392,30 @@ export function createProxy({ fetch, cache, now = Date.now }) {
       return refuse(403, "CLIENT", "dj-agent-test only");
     }
 
+    const who = await whoIs(request, env, store);
+    if (who === "bad") return refuse(401, "LOGIN", "sign in again");
+    if (!who && env.REQUIRE_LOGIN === "true") {
+      return refuse(401, "LOGIN", "sign in to dj-agent-test");
+    }
+    if (who) {
+      seen(store, who, request, ctx);
+      const kind = bundle
+        ? "artist"
+        : video
+          ? "yt-video"
+          : comments
+            ? "yt-comments"
+            : ytSearch
+              ? "yt-search"
+              : "spotify";
+      later(ctx, store.count(who, kind));
+    }
+
+    // Each tester has their own limit; without a sign-in, each address.
     const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    const key = who ? `tester:${who}` : ip;
     const [perIp, overall] = await Promise.all([
-      env.PER_IP.limit({ key: ip }),
+      env.PER_IP.limit({ key }),
       env.GLOBAL.limit({ key: "all" }),
     ]);
     if (!perIp.success || !overall.success) {
@@ -306,7 +427,7 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     if (bundle) return artistBundle(bundle[1], env);
     if (video) return youtubeVideo(video[1], env);
     if (comments) return youtubeComments(comments[1], env);
-    if (ytSearch) return youtubeSearch(url.searchParams.get("q"), env, ip);
+    if (ytSearch) return youtubeSearch(url.searchParams.get("q"), env, key);
     const params = Object.fromEntries(url.searchParams);
     return upstream(spotifyUrl(url.pathname, params), route[1], env);
   };

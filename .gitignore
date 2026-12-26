@@ -23,3 +23,5 @@ worker/node_modules/
 
 # slskd release bundled with the app (scripts/fetch-slskd.mjs)
 desktop/vendor/
+worker/.dev.vars
+worker/report-*.log
