@@ -80,6 +80,15 @@ sign-in. If it doesn't work, use **Let the developer know** under the error.
 "Remove playlist" takes it out of your Spotify library (Spotify has no true
 delete).
 
+### New in 0.7.3
+
+- **Soulseek that won't start:** Settings now says why (and where its log
+  is) instead of "see slskd.log". It no longer fails when another Soulseek
+  program is open on the same computer, and a slow first start on Windows
+  isn't reported as a failure. Sharing is set in the app (Settings →
+  Experimental → Soulseek → Sharing): folders shared in another Soulseek
+  program don't count here.
+
 ### New in 0.7.1
 
 - **Import, reviewed:** importing from another folder now works like
