@@ -767,3 +767,56 @@ def test_a_search_nobody_answered_is_empty_straight_away():
     client = SlskdClient("http://127.0.0.1:5030", "key", http=http, sleep=lambda s: None)
     assert client.results("s1") == []
     assert len(asked) == 1
+
+
+def test_slskd_listens_on_soulseeks_usual_port_unless_its_taken(tmp_path):
+    import socket
+
+    from dj_agent.slskd_runtime import _soulseek_port
+
+    rt, started = _runtime(tmp_path)
+    rt._listen_port = lambda: 50300
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+    assert started[0].kw["env"]["SLSKD_SLSK_LISTEN_PORT"] == "50300"
+
+    # Another Soulseek program has the port: a free one instead.
+    with socket.socket() as s:
+        s.bind(("0.0.0.0", 0))
+        s.listen()
+        taken = s.getsockname()[1]
+        got = _soulseek_port(preferred=taken)
+        assert got != taken and 0 < got < 65536
+
+
+def test_why_slskd_didnt_start_is_read_from_its_log(tmp_path):
+    rt, _ = _runtime(tmp_path)
+    log = tmp_path / "app" / "slskd.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("[10:00:00 FTL] An old failure from another day\n")
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+    assert rt.failure_reason() is None  # nothing new in the log since this start
+    with open(log, "a") as f:
+        f.write("[10:01:00 INF] Starting slskd\n")
+        f.write("[10:01:01 FTL] Failed to start: Address already in use\n")
+        f.write("   at Soulseek.Network.Listener.Start()\n")
+    assert rt.failure_reason() == "Failed to start: Address already in use"
+
+
+def test_a_slow_first_start_stops_being_an_error_once_slskd_answers(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    monkeypatch.setattr(sk, "_slskd_error", "Soulseek didn't start in time")
+    monkeypatch.setattr(sk.slskd, "running", lambda: True)
+    monkeypatch.setattr(sk.slskd, "base_url", "http://127.0.0.1:1")
+
+    class Client:
+        def server(self):
+            return {"isLoggedIn": True}
+
+    monkeypatch.setattr(sk, "_client", lambda: Client())
+    status = TestClient(server.api, base_url="http://127.0.0.1").get("/api/soulseek/status").json()
+    assert status["connected"] is True and status["error"] is None
