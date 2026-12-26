@@ -324,7 +324,15 @@ stops it after ~4s (`/api/soulseek/search/{id}/finish`), the track first
 refuses two searches for the same words at once) and merges its results in. Search words are the first
 artist, title and the version's distinctive words (`search_text`): Soulseek
 needs every word in the file name. Never remove a running search from slskd
-(stop it first: `delete_search` does). Sharing: `PUT /api/soulseek/share`;
+(stop it first: `delete_search` does). "Download set" (a set's page, `SetDownload.tsx`) asks the sidecar
+for the best file for each track not yet got (not IDs, owned, in Staging or
+downloading; each song once): `dj_agent/soulseek_batch.py`, `POST
+/api/soulseek/set-search`, read by id, `DELETE` stops it. Two searches at a
+time, each stopped after ~8s and removed; slskd's "429 Too Many Requests" is
+waited out; a track searched in the last hour reuses `SearchCache`, and every
+search goes into it. Every found track is ticked; "Change" opens the one-track
+search in pick mode (`onPick`: "Use this"), which shows the cached results.
+Nothing downloads until "Download N tracks", one `/api/soulseek/download` each. Sharing: `PUT /api/soulseek/share`;
 many peers refuse people who share nothing, so the app offers to share until
 the user does.
 

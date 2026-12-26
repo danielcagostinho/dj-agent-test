@@ -15,12 +15,16 @@ import {
   Library as LibraryIcon,
   PenLine,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { clock } from "@/lib/clock";
 import { SetPlayerSlot, useSetPlayer } from "@/features/sets/SetPlayer";
 import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
+import {
+  SetDownload,
+  type SetDownloadTrack,
+} from "@/features/soulseek/SetDownload";
 import { BuyMenu } from "@/features/stores/BuyMenu";
 import { openInLibrary } from "@/features/library/openInLibrary";
 import { rekordboxApi } from "@/features/rekordbox/api";
@@ -134,6 +138,12 @@ export function SetDetail({
     setId?: string;
   } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // "Download set": the tracks not yet got, as they were when it opened (its
+  // downloads then change what's left to get).
+  const [downloadingSet, setDownloadingSet] = useState<{
+    tracks: SetDownloadTrack[];
+    leftOut: string[];
+  } | null>(null);
   const tracks = set.tracklist ?? [];
   const [looking, setLooking] = useState(false);
   const [sourceNote, setSourceNote] = useState<string | null>(null);
@@ -191,6 +201,43 @@ export function SetDetail({
     req.then(setStatus).catch(() => setStatus(null));
   };
   useEffect(loadStatus, [set.id, set.tracklist_text]);
+  // The tracks "Download set" looks for: not IDs, not already got or on their
+  // way, each song once; and why the rest are left out.
+  const toDownload = useMemo(() => {
+    const get: SetDownloadTrack[] = [];
+    const seen = new Set<string>();
+    let owned = 0;
+    let staged = 0;
+    let ids = 0;
+    let coming = 0;
+    tracks.forEach((t, i) => {
+      const st = status?.[i];
+      const tr = transferFor(transfers.items, t);
+      if (t.id) ids++;
+      else if (st?.owned) owned++;
+      else if (st?.staged) staged++;
+      else if (tr && (inFlight(tr) || tr.state === "arrived")) coming++;
+      else {
+        const k = [t.artist, t.title, t.version ?? ""].join("|").toLowerCase();
+        if (seen.has(k)) return;
+        seen.add(k);
+        get.push({
+          n: t.n,
+          artist: t.artist,
+          title: t.title,
+          version: t.version ?? "",
+          uri: st?.wish ?? undefined,
+        });
+      }
+    });
+    const leftOut = [
+      owned && `${owned} in your library`,
+      staged && `${staged} in Staging`,
+      coming && `${coming} already downloading`,
+      ids && `${ids} ${ids === 1 ? "ID" : "IDs"}`,
+    ].filter((x): x is string => !!x);
+    return { tracks: get, leftOut };
+  }, [tracks, status, transfers.items]);
   // "Remove from wishlist": every wish from this set, after confirming.
   const [wishCount, setWishCount] = useState(0);
   const [clearing, setClearing] = useState<"ask" | "busy" | null>(null);
@@ -334,6 +381,21 @@ export function SetDetail({
                   }
                 >
                   <PenLine className="h-3.5 w-3.5" /> Edit
+                </Button>
+              )}
+              {features.soulseek && status && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!toDownload.tracks.length}
+                  onClick={() => setDownloadingSet(toDownload)}
+                  title={
+                    toDownload.tracks.length
+                      ? `Find the best file for the ${toDownload.tracks.length} ${toDownload.tracks.length === 1 ? "track" : "tracks"} you don't have, and download the ones you keep ticked`
+                      : "You have every track in this set (or it's on its way)"
+                  }
+                >
+                  <Download className="h-4 w-4" /> Download set
                 </Button>
               )}
               <Button
@@ -686,6 +748,18 @@ export function SetDetail({
           onWatchChange={loadStatus}
           onClose={() => {
             setSlsk(null);
+            loadStatus();
+          }}
+        />
+      )}
+      {downloadingSet && (
+        <SetDownload
+          tracks={downloadingSet.tracks}
+          leftOut={downloadingSet.leftOut}
+          setId={preview ? undefined : set.id}
+          setTitle={set.title}
+          onClose={() => {
+            setDownloadingSet(null);
             loadStatus();
           }}
         />

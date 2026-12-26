@@ -25,6 +25,7 @@ from dj_agent.downloads import DownloadLog, ProgressWatch, TabDownloads, file_na
 from dj_agent.library import _parse_filename
 from dj_agent.metadata import lookup
 from dj_agent.slskd_runtime import SlskdRuntime
+from dj_agent.soulseek_batch import SetSearch, SetSearches
 from dj_agent.soulseek_watch import (
     FoundStore,
     SearchCache,
@@ -568,3 +569,46 @@ def soulseek_search(req: WantIn) -> dict:
         raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail="Soulseek isn't answering") from exc
+
+
+# "Download set": the best file for each of a set's tracks (dj_agent/soulseek_batch.py).
+set_searches = SetSearches()
+
+
+class SetSearchIn(BaseModel):
+    tracks: list[WantIn]
+
+
+@router.post("/api/soulseek/set-search")
+def soulseek_set_search(req: SetSearchIn) -> dict:
+    """Start finding the best file for each track, in the background; the
+    window reads how it's going by its id. Searches only: nothing downloads."""
+    _soulseek_on()
+    job = SetSearch(
+        [t.model_dump() for t in req.tracks],
+        client=lambda: _watch_client(),
+        ranking=_ranking,
+        cache=search_cache,
+        found=soulseek_found,
+    )
+    return {"id": set_searches.add(job)}
+
+
+@router.get("/api/soulseek/set-search/{job_id}")
+def soulseek_set_search_state(job_id: str) -> dict:
+    """Each track's state (waiting / searching / done / failed / cancelled),
+    with its best file once found, in the order asked."""
+    _soulseek_on()
+    job = set_searches.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no such search")
+    return job.state()
+
+
+@router.delete("/api/soulseek/set-search/{job_id}", status_code=204)
+def soulseek_set_search_cancel(job_id: str) -> Response:
+    """Stop it: tracks not yet searched aren't."""
+    _soulseek_on()
+    if not set_searches.cancel(job_id):
+        raise HTTPException(status_code=404, detail="no such search")
+    return Response(status_code=204)

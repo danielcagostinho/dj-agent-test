@@ -166,6 +166,9 @@ def test_there_is_no_way_to_write_to_the_users_files():
         ("DELETE", "/api/soulseek/transfers/{download_id}"),
         # Cancels a download in the app's slskd (nothing reaches the user's files).
         ("POST", "/api/soulseek/transfers/{download_id}/cancel"),
+        # Finds the best file for each of a set's tracks (searches only).
+        ("POST", "/api/soulseek/set-search"),
+        ("DELETE", "/api/soulseek/set-search/{job_id}"),  # stops that
     }
 
 

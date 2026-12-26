@@ -63,6 +63,15 @@ export interface DownloadWant {
   replacing?: { id: string; username: string; filename: string };
 }
 
+/** One track of a "Download set" search: its best file once found. */
+export interface SetSearchTrack {
+  state: "waiting" | "searching" | "done" | "failed" | "cancelled";
+  /** The file to get (null: nobody online has this track in a good format). */
+  best?: SoulseekResult | null;
+  /** Files found that are this track. */
+  count?: number;
+}
+
 /** A download started in the app, followed into Staging and the library. */
 export interface Transfer {
   id: string;
@@ -183,6 +192,26 @@ export const soulseekApi = {
       set_id: want.setId ?? null,
       replaces: want.replacing?.id ?? null,
     }),
+  /** Find the best file for each track, in the background (searches only). */
+  setSearch: (tracks: DownloadWant[]) =>
+    slskdJSON<{ id: string }>("POST", "/api/soulseek/set-search", {
+      tracks: tracks.map((t) => ({
+        artist: t.artist,
+        title: t.title,
+        version: t.version,
+        uri: t.uri ?? "",
+      })),
+    }).then((r) => r.id),
+  setSearchState: (id: string) =>
+    slskdJSON<{ done: boolean; tracks: SetSearchTrack[] }>(
+      "GET",
+      `/api/soulseek/set-search/${encodeURIComponent(id)}`,
+    ),
+  stopSetSearch: (id: string) =>
+    slskdJSON<unknown>(
+      "DELETE",
+      `/api/soulseek/set-search/${encodeURIComponent(id)}`,
+    ),
   /** The last hour's search for this track, if any (shown instead of a new one). */
   cached: (want: DownloadWant) =>
     slskdJSON<{ results: SoulseekResult[] | null; at: number | null }>(

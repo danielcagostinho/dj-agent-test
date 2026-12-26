@@ -34,9 +34,16 @@ export function SoulseekSearch({
   want,
   watched: initiallyWatched = false,
   onWatchChange,
+  onPick,
+  chosen,
   onClose,
 }: {
   want: DownloadWant;
+  /** Choosing a file for "Download set" instead of downloading it here:
+   *  each result offers "Use this", which hands it back and closes. */
+  onPick?: (r: SoulseekResult) => void;
+  /** The file chosen so far (marked "Chosen"). */
+  chosen?: { username: string; filename: string } | null;
   /** Whether this wish is watched (checked on Soulseek daily). */
   watched?: boolean;
   onWatchChange?: () => void;
@@ -222,6 +229,15 @@ export function SoulseekSearch({
   const best = matches.find((r) => !isStuckFile(r));
   const others = results?.filter((r) => !r.match) ?? [];
 
+  const isChosen = (r: SoulseekResult) =>
+    !!chosen &&
+    r.username === chosen.username &&
+    r.filename === chosen.filename;
+  const pick = (r: SoulseekResult) => {
+    onPick?.(r);
+    onClose();
+  };
+
   const row = (r: SoulseekResult) => {
     const key = `${r.username}|${r.filename}`;
     const state = queued[key];
@@ -242,6 +258,9 @@ export function SoulseekSearch({
             className="truncate text-xs text-muted-foreground"
             title={r.filename}
           >
+            {isChosen(r) && (
+              <span className={tagClass("emerald", "mr-1.5")}>Chosen</span>
+            )}
             {isStuckFile(r) && (
               <span
                 className={tagClass("amber", "mr-1.5")}
@@ -285,7 +304,21 @@ export function SoulseekSearch({
         <span className="w-32 shrink-0 text-right text-xs text-muted-foreground">
           {r.free_slot ? "Free slot" : `Queue ${r.queue}`} · {r.speed_kbs} KB/s
         </span>
-        {state === "queued" ? (
+        {onPick ? (
+          <Button
+            size="sm"
+            variant={isChosen(r) ? "outline" : "ghost"}
+            className="h-8 shrink-0"
+            onClick={() => pick(r)}
+            title={
+              r.match
+                ? "Download this file with the rest of the set"
+                : "Not recognised as this track: use it anyway"
+            }
+          >
+            {isChosen(r) ? "Chosen" : "Use this"}
+          </Button>
+        ) : state === "queued" ? (
           <button
             className="flex h-8 w-9 shrink-0 items-center justify-center rounded-md text-emerald-300 hover:bg-accent"
             title="Downloading: see it in Downloads"
@@ -329,7 +362,9 @@ export function SoulseekSearch({
     >
       <div className="flex items-start justify-between gap-4 p-6 pb-3">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold">Find on Soulseek</h2>
+          <h2 className="text-lg font-semibold">
+            {onPick ? "Choose a file" : "Find on Soulseek"}
+          </h2>
           <p className="truncate text-sm text-muted-foreground">
             {want.artist} – {want.title}
             {want.version ? ` (${want.version})` : ""}
@@ -390,6 +425,8 @@ export function SoulseekSearch({
                 r={best}
                 state={queued[`${best.username}|${best.filename}`]}
                 onDownload={() => void download(best)}
+                onPick={onPick ? () => pick(best) : undefined}
+                chosen={isChosen(best)}
               />
             )}
             <div className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">
@@ -462,8 +499,9 @@ export function SoulseekSearch({
       )}
       <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-3">
         <p className="text-xs text-muted-foreground">
-          Downloads land in your Staging folder (just the file), to check in
-          Downloads.
+          {onPick
+            ? "The file you choose is downloaded with the rest of the set."
+            : "Downloads land in your Staging folder (just the file), to check in Downloads."}
         </p>
         <div className="flex shrink-0 gap-2">
           {addedToWishlist && (
@@ -551,10 +589,15 @@ function Recommended({
   r,
   state,
   onDownload,
+  onPick,
+  chosen,
 }: {
   r: SoulseekResult;
   state?: "busy" | "queued" | "failed";
   onDownload: () => void;
+  /** Choosing for "Download set": "Use this" instead of downloading. */
+  onPick?: () => void;
+  chosen?: boolean;
 }) {
   return (
     <div className="mx-2 mt-2 flex items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.07] p-3">
@@ -569,24 +612,35 @@ function Recommended({
           {why(r)} · {r.username}
         </div>
       </div>
-      <Button
-        size="sm"
-        onClick={onDownload}
-        disabled={state === "busy" || state === "queued"}
-      >
-        {state === "busy" ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : state === "queued" ? (
-          <Check className="h-4 w-4" />
-        ) : (
-          <Download className="h-4 w-4" />
-        )}
-        {state === "queued"
-          ? "Downloading"
-          : state === "failed"
-            ? "Try again"
-            : "Download"}
-      </Button>
+      {onPick ? (
+        <Button
+          size="sm"
+          variant={chosen ? "outline" : "default"}
+          onClick={onPick}
+        >
+          {chosen ? <Check className="h-4 w-4" /> : null}
+          {chosen ? "Chosen" : "Use this"}
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          onClick={onDownload}
+          disabled={state === "busy" || state === "queued"}
+        >
+          {state === "busy" ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : state === "queued" ? (
+            <Check className="h-4 w-4" />
+          ) : (
+            <Download className="h-4 w-4" />
+          )}
+          {state === "queued"
+            ? "Downloading"
+            : state === "failed"
+              ? "Try again"
+              : "Download"}
+        </Button>
+      )}
     </div>
   );
 }

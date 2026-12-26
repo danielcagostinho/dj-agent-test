@@ -1,0 +1,302 @@
+"""Finding the best file for every track of a set at once."""
+
+from __future__ import annotations
+
+import threading
+
+from dj_agent.soulseek_batch import SetSearch, SetSearches
+from dj_agent.soulseek_watch import FoundStore, SearchCache
+
+GLUE = {"artist": "Bicep", "title": "Glue", "version": ""}
+APRICOTS = {"artist": "Bicep", "title": "Apricots", "version": ""}
+NOWHERE = {"artist": "Nobody", "title": "Nothing Here", "version": ""}
+
+
+def _peer(name, files, *, free=True, speed=1_000_000):
+    return {
+        "username": name,
+        "hasFreeUploadSlot": free,
+        "uploadSpeed": speed,
+        "files": [{"filename": f, "size": 30_000_000, "bitRate": b} for f, b in files],
+    }
+
+
+class Client:
+    """slskd with a few peers: every search finishes straight away."""
+
+    def __init__(self, by_words: dict[str, list[dict]]):
+        self.by_words = by_words
+        self.searched: list[str] = []
+        self.deleted: list[str] = []
+        self._lock = threading.Lock()
+
+    def start_search(self, want):
+        from dj_agent.soulseek import search_text
+
+        words = search_text(want)
+        with self._lock:
+            self.searched.append(words)
+        return words
+
+    def search_state(self, sid):
+        return {"isComplete": True, "responseCount": len(self.by_words.get(sid, []))}
+
+    def stop_search(self, sid):
+        pass
+
+    def results(self, sid, timeout=30.0):
+        return self.by_words.get(sid, [])
+
+    def delete_search(self, sid):
+        self.deleted.append(sid)
+
+
+PEERS = {
+    "Bicep Glue": [
+        _peer("slow", [("Bicep - Glue.mp3", 320)], free=False, speed=100),
+        _peer("fast", [("Music\\Bicep - Glue.flac", None), ("Music\\Bicep - Lido.flac", None)]),
+    ],
+    "Bicep Apricots": [_peer("someone", [("Bicep - Apricots.mp3", 320)])],
+    "Nobody Nothing Here": [_peer("other", [("Nobody - Something Else.flac", None)])],
+}
+
+
+def _run(tracks, client, tmp_path, **kw):
+    job = SetSearch(
+        tracks,
+        client=lambda: client,
+        ranking=lambda: {"prefer": "lossless", "extended": False},
+        cache=kw.pop("cache", SearchCache()),
+        found=FoundStore(tmp_path / "found.json"),
+        sleep=lambda s: None,
+        **kw,
+    )
+    job.run()
+    return job.state()
+
+
+def test_each_track_gets_its_best_file(tmp_path):
+    client = Client(PEERS)
+    state = _run([GLUE, APRICOTS, NOWHERE], client, tmp_path)
+
+    assert state["done"] is True
+    glue, apricots, nowhere = state["tracks"]
+    assert glue["state"] == "done"
+    assert (glue["best"]["username"], glue["best"]["name"]) == ("fast", "Bicep - Glue.flac")
+    assert glue["count"] == 2  # the FLAC and the MP3 are the track; Lido isn't
+    assert apricots["best"]["name"] == "Bicep - Apricots.mp3"
+    # Something answered, but not this track: no pick.
+    assert nowhere["state"] == "done" and nowhere["best"] is None and nowhere["count"] == 0
+    # Every search is removed from slskd afterwards.
+    assert sorted(client.deleted) == sorted(client.searched)
+
+
+def test_the_same_track_twice_is_searched_once(tmp_path):
+    client = Client(PEERS)
+    state = _run([GLUE, dict(GLUE)], client, tmp_path)
+    assert client.searched == ["Bicep Glue"]  # slskd refuses the same words twice at once
+    assert [t["best"]["name"] for t in state["tracks"]] == ["Bicep - Glue.flac"] * 2
+
+
+def test_a_search_from_the_last_hour_is_used_again(tmp_path):
+    cache = SearchCache()
+    client = Client(PEERS)
+    _run([GLUE], client, tmp_path, cache=cache)
+    again = Client(PEERS)
+    state = _run([GLUE], again, tmp_path, cache=cache)
+    assert again.searched == []
+    assert state["tracks"][0]["best"]["name"] == "Bicep - Glue.flac"
+
+
+def test_results_are_kept_for_choosing_another(tmp_path):
+    """The window's "Change" opens the one-track search, which shows the kept
+    results without searching again."""
+    cache = SearchCache()
+    _run([GLUE], Client(PEERS), tmp_path, cache=cache)
+    import time
+
+    results, _ = cache.get(GLUE, time.time())
+    assert {r["name"] for r in results} == {
+        "Bicep - Glue.mp3",
+        "Bicep - Glue.flac",
+        "Bicep - Lido.flac",
+    }
+
+
+def test_a_search_that_fails_marks_only_that_track(tmp_path):
+    class Broken(Client):
+        def start_search(self, want):
+            if want["title"] == "Apricots":
+                raise RuntimeError("slskd said no")
+            return super().start_search(want)
+
+    state = _run([GLUE, APRICOTS], Broken(PEERS), tmp_path)
+    assert state["tracks"][0]["state"] == "done"
+    assert state["tracks"][1]["state"] == "failed"
+    assert state["done"] is True
+
+
+def test_soulseek_not_running_fails_the_rest(tmp_path):
+    job = SetSearch(
+        [GLUE, APRICOTS],
+        client=lambda: None,
+        ranking=lambda: {},
+        cache=SearchCache(),
+        found=FoundStore(tmp_path / "found.json"),
+        sleep=lambda s: None,
+    )
+    job.run()
+    assert [t["state"] for t in job.state()["tracks"]] == ["failed", "failed"]
+
+
+def test_a_cancelled_search_stops_before_the_next_track(tmp_path):
+    client = Client(PEERS)
+    job = SetSearch(
+        [GLUE, APRICOTS, NOWHERE],
+        client=lambda: client,
+        ranking=lambda: {},
+        cache=SearchCache(),
+        found=FoundStore(tmp_path / "found.json"),
+        sleep=lambda s: None,
+        workers=1,
+    )
+    job.cancel()
+    job.run()
+    assert client.searched == []
+    assert job.state()["done"] is True
+    assert {t["state"] for t in job.state()["tracks"]} == {"cancelled"}
+
+
+def test_a_slow_search_is_stopped_after_a_few_seconds(tmp_path):
+    clock = {"t": 0.0}
+
+    stopped: list[str] = []
+
+    class Slow(Client):
+        def search_state(self, sid):
+            return {"isComplete": False, "responseCount": 3}
+
+        def stop_search(self, sid):
+            stopped.append(sid)
+
+    client = Slow(PEERS)
+
+    def sleep(s):
+        clock["t"] += s
+
+    job = SetSearch(
+        [GLUE],
+        client=lambda: client,
+        ranking=lambda: {},
+        cache=SearchCache(),
+        found=FoundStore(tmp_path / "found.json"),
+        sleep=sleep,
+        clock=lambda: clock["t"],
+    )
+    job.run()
+    assert stopped == ["Bicep Glue"]
+    assert 8.0 <= clock["t"] <= 9.0
+    assert job.state()["tracks"][0]["best"]["name"] == "Bicep - Glue.flac"
+
+
+def test_a_wishs_other_names_count(tmp_path):
+    found = FoundStore(tmp_path / "found.json")
+    found.downloading(
+        "wish:1", "x", "Bicep - Glue (Live).flac", 0.0, picked_other=True
+    )  # learnt: "Glue (Live)" is this wish
+    client = Client({"Bicep Glue": [_peer("x", [("Bicep - Glue (Live).flac", None)])]})
+    job = SetSearch(
+        [{**GLUE, "uri": "wish:1"}],
+        client=lambda: client,
+        ranking=lambda: {},
+        cache=SearchCache(),
+        found=found,
+        sleep=lambda s: None,
+    )
+    job.run()
+    assert job.state()["tracks"][0]["best"]["name"] == "Bicep - Glue (Live).flac"
+
+
+def test_searches_are_kept_by_id_a_few_at_a_time():
+    made = []
+
+    class Job:
+        def __init__(self, n):
+            self.n = n
+            made.append(self)
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            self.cancelled = True
+
+    jobs = SetSearches(keep=2)
+    a = jobs.add(Job(1))
+    b = jobs.add(Job(2))
+    c = jobs.add(Job(3))
+    assert jobs.get(a) is None and getattr(made[0], "cancelled", False)
+    assert jobs.get(b).n == 2 and jobs.get(c).n == 3
+    assert jobs.cancel(c) is True and made[2].cancelled
+    assert jobs.cancel("nope") is False
+
+
+def test_the_window_starts_and_reads_a_set_search(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from api import soulseek_routes as sk
+    from dj_agent import soulseek_batch
+    from dj_agent.config import Config
+
+    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    monkeypatch.setattr(sk, "_watch_client", lambda: Client(PEERS))
+    monkeypatch.setattr(sk, "search_cache", SearchCache())
+    monkeypatch.setattr(soulseek_batch.SetSearch, "start", soulseek_batch.SetSearch.run)
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    job = client.post("/api/soulseek/set-search", json={"tracks": [GLUE, NOWHERE]}).json()["id"]
+    state = client.get(f"/api/soulseek/set-search/{job}").json()
+    assert state["done"] is True
+    assert state["tracks"][0]["best"]["name"] == "Bicep - Glue.flac"
+    assert state["tracks"][1]["best"] is None
+    assert client.delete(f"/api/soulseek/set-search/{job}").status_code == 204
+    assert client.get("/api/soulseek/set-search/nope").status_code == 404
+
+
+def test_set_search_needs_soulseek_on(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    monkeypatch.setattr(server, "load_config", lambda: Config())
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    assert client.post("/api/soulseek/set-search", json={"tracks": [GLUE]}).status_code == 404
+
+
+def test_soulseek_saying_too_many_searches_waits_and_tries_again(tmp_path):
+    import urllib.error
+
+    waits: list[float] = []
+
+    class Busy(Client):
+        refusals = 0
+
+        def start_search(self, want):
+            if Busy.refusals < 3:
+                Busy.refusals += 1
+                raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+            return super().start_search(want)
+
+    job = SetSearch(
+        [GLUE],
+        client=lambda: Busy(PEERS),
+        ranking=lambda: {},
+        cache=SearchCache(),
+        found=FoundStore(tmp_path / "found.json"),
+        sleep=waits.append,
+    )
+    job.run()
+    assert job.state()["tracks"][0]["best"]["name"] == "Bicep - Glue.flac"
+    assert len(waits) >= 3 and all(w > 0 for w in waits)
