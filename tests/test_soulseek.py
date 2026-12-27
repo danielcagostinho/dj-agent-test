@@ -44,7 +44,13 @@ def _runtime(tmp_path):
         started.append(FakeProc(args, **kw))
         return started[-1]
 
-    rt = SlskdRuntime(tmp_path / "app", binary_dir=exe_dir, popen=popen, port=lambda: 51234)
+    rt = SlskdRuntime(
+        tmp_path / "app",
+        binary_dir=exe_dir,
+        popen=popen,
+        port=lambda: 51234,
+        copies=lambda exe: [],  # never look at (or stop) the machine's real processes
+    )
     return rt, started
 
 
@@ -820,3 +826,70 @@ def test_a_slow_first_start_stops_being_an_error_once_slskd_answers(monkeypatch)
     monkeypatch.setattr(sk, "_client", lambda: Client())
     status = TestClient(server.api, base_url="http://127.0.0.1").get("/api/soulseek/status").json()
     assert status["connected"] is True and status["error"] is None
+
+
+def test_slskd_keeps_its_data_in_the_apps_folder_under_its_own_name(tmp_path):
+    rt, started = _runtime(tmp_path)
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+    env = started[0].kw["env"]
+    # Not slskd's default folder or instance, which a slskd the user runs
+    # themselves also uses ("An instance of slskd is already running").
+    assert env["SLSKD_APP_DIR"] == str(tmp_path / "app")
+    assert env["SLSKD_INSTANCE_NAME"] == "dj-agent-test"
+
+
+def test_copies_of_the_apps_slskd_left_running_are_stopped_first(tmp_path, monkeypatch):
+    from dj_agent import slskd_runtime
+
+    killed = []
+    monkeypatch.setattr(slskd_runtime, "_kill", killed.append)
+    rt, started = _runtime(tmp_path)
+    rt._copies = lambda exe: [111, 222]
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+    assert killed == [111, 222]
+    assert started  # then it starts
+
+
+def test_another_copy_running_is_given_as_the_reason(tmp_path):
+    rt, _ = _runtime(tmp_path)
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+    with open(tmp_path / "app" / "slskd.log", "a") as f:
+        f.write("An instance of slskd is already running\n")
+    assert "already running" in rt.failure_reason()
+
+
+def test_a_name_and_password_soulseek_turns_down_is_noticed(tmp_path):
+    rt, _ = _runtime(tmp_path)
+    rt.start(username="a", password="b", downloads=str(tmp_path / "s"))
+    log = tmp_path / "app" / "slskd.log"
+    assert rt.login_rejected() is False
+    with open(log, "a") as f:
+        f.write(
+            "[15:27:13 ERR] Failed to reconnect: The server rejected login attempt: INVALIDPASS\n"
+        )
+    assert rt.login_rejected() is True
+    with open(log, "a") as f:
+        f.write("[15:28:00 INF] Logged in to the Soulseek server as a\n")
+    assert rt.login_rejected() is False
+
+
+def test_settings_say_when_soulseek_turns_down_the_sign_in(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import server
+    from dj_agent.config import Config
+
+    monkeypatch.setattr(server, "load_config", lambda: Config(features={"soulseek": True}))
+    monkeypatch.setattr(sk, "_slskd_error", None)
+    monkeypatch.setattr(sk.slskd, "running", lambda: True)
+    monkeypatch.setattr(sk.slskd, "base_url", "http://127.0.0.1:1")
+    monkeypatch.setattr(sk.slskd, "login_rejected", lambda: True)
+
+    class Client:
+        def server(self):
+            return {"isLoggedIn": False}
+
+    monkeypatch.setattr(sk, "_client", lambda: Client())
+    status = TestClient(server.api, base_url="http://127.0.0.1").get("/api/soulseek/status").json()
+    assert status["connected"] is False
+    assert "turned down" in status["error"]

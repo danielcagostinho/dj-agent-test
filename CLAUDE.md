@@ -270,7 +270,14 @@ sidecar starts it with the user's Soulseek sign-in (Settings, `slskd.json`, mode
 600, passed by environment, never argv), on 127.0.0.1, a free port, fresh API
 key and web login each launch; downloads to Staging; shares nothing unless the
 user ticks sharing. It stops with the sidecar (Windows: `taskkill /T` on the
-tree); a pid file clears a copy left by a crash. The window's Soulseek page is
+tree); a pid file clears a copy left by a crash, and any other process running the app's
+own slskd executable is stopped before a start (`_copies`; a failed launch used to
+overwrite the pid file and orphan the old copy). slskd runs with `SLSKD_APP_DIR`
+(the app's `slskd/` folder) and `SLSKD_INSTANCE_NAME=dj-agent-test`: slskd's
+defaults are shared with any slskd the user runs, and two instances with one name
+refuse to start ("An instance of slskd is already running"). Settings says when
+Soulseek turns down the name and password (`INVALIDPASS` in this launch's log,
+`login_rejected`). The window's Soulseek page is
 slskd's own web app in a `WebContentsView` (`open-soulseek`), signed in by the
 main process with a token from `/api/soulseek/web`, kept on slskd's address. A
 wishlist row's Soulseek button starts the search and opens it there.

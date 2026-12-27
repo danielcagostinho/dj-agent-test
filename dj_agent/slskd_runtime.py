@@ -83,6 +83,40 @@ def _is_ours(pid: int) -> bool:
     return "slskd" in out.lower()
 
 
+def _copies(exe: Path) -> list[int]:
+    """Processes running this slskd executable (the app's own bundled copy):
+    ones a crash or an older launch left behind."""
+    target = str(exe).lower()
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    "Get-CimInstance Win32_Process -Filter \"Name='slskd.exe'\" | "
+                    'ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)" }',
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                creationflags=0x08000000,  # no console window
+            ).stdout
+            rows = [line.split("|", 1) for line in out.splitlines() if "|" in line]
+        else:
+            out = subprocess.run(
+                ["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5
+            ).stdout
+            rows = [line.strip().split(None, 1) for line in out.splitlines() if line.strip()]
+    except (OSError, subprocess.SubprocessError):
+        return []
+    pids = []
+    for row in rows:
+        if len(row) == 2 and row[0].strip().isdigit() and row[1].strip().lower().startswith(target):
+            pids.append(int(row[0]))
+    return [p for p in pids if p != os.getpid()]
+
+
 def _kill(pid: int) -> None:
     try:
         if sys.platform == "win32":
@@ -107,12 +141,14 @@ class SlskdRuntime:
         port: Callable[[], int] = _free_port,
         ready: Callable[[str, str], bool] | None = None,
         listen_port: Callable[[], int] = _soulseek_port,
+        copies: Callable[[Path], list[int]] = _copies,
     ):
         self.app_dir = Path(app_dir)
         self.binary_dir = binary_dir
         self._popen = popen
         self._port = port
         self._listen_port = listen_port
+        self._copies = copies
         self._ready = ready or _answers
         self._log_from = 0  # where this launch's lines start in slskd.log
         self.proc = None
@@ -149,12 +185,20 @@ class SlskdRuntime:
         (self.app_dir / "incomplete").mkdir(parents=True, exist_ok=True)
         Path(downloads).mkdir(parents=True, exist_ok=True)  # slskd needs both to exist
         self.clear_stale()
+        # Any other copy of the app's slskd still running (its pid file was
+        # lost, e.g. overwritten by a launch that failed because of it).
+        for pid in self._copies(Path(exe_dir) / EXE):
+            _kill(pid)
         port = self._port()
         self.api_key = secrets.token_urlsafe(32)
         self.web_login = ("dj-agent", secrets.token_urlsafe(24))
         env = {
             **os.environ,
-            "APP_DIR": str(self.app_dir),
+            # The app's own folder and name, not slskd's defaults: a slskd the
+            # user runs themselves uses those, and two copies with one name
+            # refuse to run together ("An instance of slskd is already running").
+            "SLSKD_APP_DIR": str(self.app_dir),
+            "SLSKD_INSTANCE_NAME": "dj-agent-test",
             "SLSKD_HTTP_IP_ADDRESS": "127.0.0.1",
             "SLSKD_HTTP_PORT": str(port),
             "SLSKD_NO_HTTPS": "true",
@@ -194,21 +238,32 @@ class SlskdRuntime:
     def log_path(self) -> Path:
         return self.app_dir / "slskd.log"
 
-    def failure_reason(self) -> str | None:
-        """The last fatal or error line slskd logged since this start, without
-        its time stamp; None if it logged none."""
+    def _new_log(self) -> str:
+        """What slskd has logged since this start."""
         try:
             with open(self.log_path, "rb") as f:
                 f.seek(self._log_from)
-                text = f.read().decode("utf-8", "replace")
+                return f.read().decode("utf-8", "replace")
         except OSError:
-            return None
+            return ""
+
+    def failure_reason(self) -> str | None:
+        """The last fatal or error line slskd logged since this start, without
+        its time stamp; None if it logged none."""
         found = None
-        for line in text.splitlines():
+        for line in self._new_log().splitlines():
             m = re.match(r"\[[\d:.]+ (?:FTL|ERR)\]\s*(.+)", line.strip())
             if m:
                 found = m.group(1).strip()
+            elif "already running" in line:
+                found = line.strip()
         return found[:240] if found else None
+
+    def login_rejected(self) -> bool:
+        """Soulseek turned down the name and password since this start (and
+        hasn't let them in since)."""
+        text = self._new_log()
+        return text.rfind("INVALIDPASS") > text.rfind("Logged in to the Soulseek server")
 
     def wait_ready(self, timeout: float = 30.0) -> bool:
         deadline = time.monotonic() + timeout

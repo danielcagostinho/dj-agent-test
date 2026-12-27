@@ -250,6 +250,14 @@ def soulseek_status() -> dict:
     global _slskd_error
     if _slskd_error and server_state is not None:
         _slskd_error = None  # a slow start that came up after all
+    connected = bool(server_state and server_state.get("isLoggedIn"))
+    error = _slskd_error
+    if not error and not connected and slskd.running() and slskd.login_rejected():
+        error = (
+            "Soulseek turned down this name and password. If you've used Soulseek "
+            "before, check the password; if not, the name is someone else's: "
+            "sign out and pick another."
+        )
     return {
         "signed_in_as": s.get("username"),
         # The shared folder (None: sharing nothing; some peers then refuse).
@@ -261,8 +269,8 @@ def soulseek_status() -> dict:
         # Users whose files are never offered.
         "blocked": sorted(s.get("blocked") or []),
         "running": slskd.running(),
-        "connected": bool(server_state and server_state.get("isLoggedIn")),
-        "error": _slskd_error,
+        "connected": connected,
+        "error": error,
     }
 
 
