@@ -1,14 +1,10 @@
-import { useFeatures } from "@/lib/useFeatures";
 import { ExperimentalSettings } from "@/features/soulseek/Soulseek";
 import { ArrowRight, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AccountSettings } from "@/features/account/AccountSettings";
-import { ReportProblem } from "@/features/feedback/ReportProblem";
 import { RekordboxSettings } from "@/features/rekordbox/RekordboxSettings";
-import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { useSpotify } from "@/features/spotify/useSpotify";
 import { useStoredState } from "@/lib/useStoredState";
 import { cn } from "@/lib/utils";
 
@@ -41,52 +37,11 @@ function PathRow({
   );
 }
 
-function SpotifySettings() {
-  const sp = useSpotify();
-  return (
-    <div className="mt-8 space-y-2">
-      <label className="block text-xs text-muted-foreground">Spotify</label>
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card p-4 text-sm">
-        <span className="flex items-center gap-3 text-muted-foreground">
-          <SpotifyIcon className="h-5 w-5" />
-          {sp.connected
-            ? `Connected as ${sp.user?.display_name ?? "your account"}.`
-            : sp.waiting
-              ? "Waiting for you to approve in your browser…"
-              : "Not connected. Connect to see and edit your playlists."}
-        </span>
-        {sp.connected ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void sp.disconnect()}
-          >
-            Disconnect
-          </Button>
-        ) : sp.waiting ? (
-          <Button variant="ghost" size="sm" onClick={sp.cancel}>
-            Cancel
-          </Button>
-        ) : (
-          <Button variant="outline" size="sm" onClick={() => void sp.connect()}>
-            Connect
-          </Button>
-        )}
-      </div>
-      {sp.error && <p className="text-sm text-red-300">{sp.error}</p>}
-      {sp.problem && !sp.waiting && !sp.connected && (
-        <ReportProblem problem={sp.problem} />
-      )}
-    </div>
-  );
-}
-
 const TABS = [
   "account",
   "folders",
   "privacy",
   "rekordbox",
-  "spotify",
   "experimental",
 ] as const;
 type Tab = (typeof TABS)[number];
@@ -95,18 +50,16 @@ const TAB_LABEL: Record<Tab, string> = {
   folders: "Folders",
   privacy: "Privacy",
   rekordbox: "Rekordbox",
-  spotify: "Spotify",
   experimental: "Experimental",
 };
 
 export function SettingsView({ onDone }: { onDone?: () => void }) {
-  const { features } = useFeatures();
   const [chosen, setTab] = useStoredState<Tab>(
     "dj-settings-tab",
     "folders",
     TABS,
   );
-  const tabs = TABS.filter((t) => t !== "spotify" || features.spotify);
+  const tabs = TABS;
   const tab = tabs.includes(chosen) ? chosen : "folders";
   const [library, setLibrary] = useState<string | null>(null);
   const [staging, setStaging] = useState<string | null>(null);
@@ -239,7 +192,6 @@ export function SettingsView({ onDone }: { onDone?: () => void }) {
         )}
         {tab === "account" && <AccountSettings />}
         {tab === "rekordbox" && <RekordboxSettings />}
-        {tab === "spotify" && <SpotifySettings />}
         {tab === "experimental" && <ExperimentalSettings />}
         {err && <p className="mt-4 text-sm text-red-300">{err}</p>}
       </div>

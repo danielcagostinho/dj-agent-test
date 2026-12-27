@@ -52,9 +52,9 @@ def _post_json(method: str, url: str, headers: dict, body) -> dict:
 
 
 def proxy_base() -> str:
-    from dj_agent.spotify import PROXY_URL
+    from dj_agent.catalogue import PROXY_BASE
 
-    return PROXY_URL.rstrip("/").removesuffix("/v1")
+    return PROXY_BASE
 
 
 class Account:

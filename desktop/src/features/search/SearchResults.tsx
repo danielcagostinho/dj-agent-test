@@ -4,10 +4,10 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   type ArtistRef,
-  type SpotifyArtist,
-  type SpotifyTrack,
-} from "@/features/spotify/api";
-import { TrackRow, WishButton } from "@/features/search/SpotifyParts";
+  type CatalogueArtist,
+  type CatalogueTrack,
+} from "@/features/catalogue/api";
+import { TrackRow, WishButton } from "@/features/search/TrackParts";
 import { prefetchArtist } from "@/features/search/Artist";
 import { useWishlist } from "@/features/wishlist/useWishlist";
 import type { useTrackSearch } from "@/features/search/useTrackSearch";
@@ -15,7 +15,7 @@ import type { useTrackSearch } from "@/features/search/useTrackSearch";
 // ---- as-you-type preview ---------------------------------------------------------
 
 // Prefetch an artist's page only when the pointer rests on them, not when it
-// just passes over: every prefetch spends Spotify requests.
+// just passes over: every prefetch spends catalogue requests.
 let hoverTimer: number | undefined;
 function hoverArtist(id: string) {
   window.clearTimeout(hoverTimer);
@@ -31,9 +31,9 @@ export function SearchPreview({
   onArtist,
   onShowAll,
 }: {
-  preview: { artists: SpotifyArtist[]; tracks: SpotifyTrack[] } | null;
+  preview: { artists: CatalogueArtist[]; tracks: CatalogueTrack[] } | null;
   loading: boolean;
-  onArtist: (a: SpotifyArtist | ArtistRef) => void;
+  onArtist: (a: CatalogueArtist | ArtistRef) => void;
   onShowAll: () => void;
 }) {
   const wishes = useWishlist();

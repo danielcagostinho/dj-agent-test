@@ -1,13 +1,13 @@
-"""Metadata for library tracks, found on Spotify and confirmed by the user.
+"""Metadata for library tracks, found in the catalogue (Deezer) and confirmed by the user.
 
-For each file, search Spotify for the same cut (artist, title, version). If that
+For each file, search the catalogue for the same cut (artist, title, version). If that
 cut isn't there and the file is a remix or edit, fall back to the original
 release and say so; never pass another cut off as the one the user has. Results
 wait in a review queue until the user accepts or rejects them.
 
 Kept in the app's own data (`metadata.json`), keyed by the file's path relative
 to the library folder. Files are never touched. A full scan is resumable,
-paced for Spotify's rate limit, and never overwrites a confirmed match.
+paced for the catalogue's rate limit, and never overwrites a confirmed match.
 """
 
 from __future__ import annotations
@@ -19,15 +19,15 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from dj_agent.catalogue import RateLimited
 from dj_agent.config import DEFAULT_CONFIG_PATH
 from dj_agent.match import _contains, _version, normalize
-from dj_agent.spotify import RateLimited
 
 DEFAULT_METADATA_PATH = Path(DEFAULT_CONFIG_PATH).parent / "metadata.json"
 KEEP_CANDIDATES = 5
-# Fields the user can set by hand; shown in preference to Spotify's.
+# Fields the user can set by hand; shown in preference to the catalogue's.
 EDITABLE = ("album", "release_date", "label", "genre")
-PAUSE_BETWEEN_TRACKS = 0.5  # seconds: be gentle with the shared Spotify quota
+PAUSE_BETWEEN_TRACKS = 0.5  # seconds: be gentle with the catalogue
 MAX_RATE_LIMIT_RETRIES = 3
 
 
@@ -109,7 +109,7 @@ class MetadataStore:
 
     def edit(self, key: str, fields: dict) -> dict:
         """Set the user's own values for a track's details. A blank value clears
-        that field (falls back to Spotify's). Unknown fields are ignored."""
+        that field (falls back to the catalogue's). Unknown fields are ignored."""
         with self._lock:
             entry = dict(self._tracks.get(key) or {})
             edits = dict(entry.get("edits") or {})
@@ -159,7 +159,7 @@ def _search(search: Callable[[str], list[dict]], query: str, sleep) -> list[dict
 
 
 def lookup(row: dict, search: Callable[[str], list[dict]], *, sleep=time.sleep) -> dict:
-    """Look one library file up on Spotify. Returns its review entry (without
+    """Look one library file up in the catalogue. Returns its review entry (without
     the timestamp)."""
     artist, title, version = row.get("artist", ""), row.get("title", ""), row.get("version", "")
     seen: dict[str, dict] = {}
@@ -202,7 +202,7 @@ def scan(
     on_progress: Callable[[dict], None] = lambda p: None,
 ) -> None:
     """Look up every library file not yet looked at (`mode="missing"`) or every
-    file not confirmed (`mode="all"`) on Spotify, then fill in genres (by ISRC)
+    file not confirmed (`mode="all"`) in the catalogue, then fill in genres (by ISRC)
     for any match that doesn't have them yet, including earlier matches. Saves
     after each file, so a stopped or crashed scan resumes where it left off."""
 

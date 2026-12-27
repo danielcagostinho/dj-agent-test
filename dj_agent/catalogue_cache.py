@@ -1,16 +1,12 @@
-"""On-disk cache of Spotify catalogue answers (search, artists, releases).
-
-Every Spotify request spends the developer account's shared quota, so public
-catalogue answers are kept for a while and reused, across restarts. Personal
-data (the user's profile and playlists) is never cached: it changes at any
-time and isn't ours to keep. Stored in the app's own folder as SQLite.
+"""On-disk cache of catalogue answers (Deezer search, artists, releases;
+YouTube searches), kept a while and reused across restarts, so repeats cost no
+requests. Stored in the app's own folder as SQLite.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
-import re
 import sqlite3
 import threading
 import time
@@ -19,29 +15,12 @@ from pathlib import Path
 
 from dj_agent.config import DEFAULT_CONFIG_PATH
 
-DEFAULT_CACHE_PATH = Path(DEFAULT_CONFIG_PATH).parent / "spotify_cache.sqlite"
+DEFAULT_CACHE_PATH = Path(DEFAULT_CONFIG_PATH).parent / "catalogue_cache.sqlite"
 
-_ID = r"[A-Za-z0-9]+"
-# (path pattern, seconds to keep). Anything else isn't cached.
-_TTLS = [
-    (re.compile(r"^/search(\?|$)"), 86_400),  # tracklist lookups repeat it a lot
-    (re.compile(rf"^/artists/{_ID}/albums(\?|$)"), 6 * 3600),
-    (re.compile(rf"^/artists/{_ID}(\?|$)"), 86_400),
-    (re.compile(rf"^/albums/{_ID}(/tracks)?(\?|$)"), 86_400),
-    (re.compile(rf"^/dj/artist/{_ID}$"), 86_400),  # the proxy's whole-artist-page bundle
-]
 MAX_ROWS = 5000  # keep the file small: oldest entries go first
 
 
-def ttl_for(path: str) -> int | None:
-    """How long to keep the answer for this API path (after /v1), or None."""
-    for pattern, ttl in _TTLS:
-        if pattern.match(path):
-            return ttl
-    return None
-
-
-class SpotifyCache:
+class CatalogueCache:
     def __init__(
         self, path: str | Path = DEFAULT_CACHE_PATH, *, clock: Callable[[], float] = time.time
     ):

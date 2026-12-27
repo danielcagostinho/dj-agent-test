@@ -4,9 +4,9 @@
 import { Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import { message } from "@/features/search/Playlists";
-import { TrackRow, WishButton } from "@/features/search/SpotifyParts";
-import { type SpotifyTrack, spotify } from "@/features/spotify/api";
+import { catalogueMessage as message } from "@/features/catalogue/api";
+import { TrackRow, WishButton } from "@/features/search/TrackParts";
+import { type CatalogueTrack, catalogue } from "@/features/catalogue/api";
 import { useWishlist } from "@/features/wishlist/useWishlist";
 
 export function RemixesDialog({
@@ -20,12 +20,12 @@ export function RemixesDialog({
   version: string;
   onClose: () => void;
 }) {
-  const [tracks, setTracks] = useState<SpotifyTrack[] | null>(null);
+  const [tracks, setTracks] = useState<CatalogueTrack[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wishes = useWishlist();
   useEffect(() => {
     let live = true;
-    spotify
+    catalogue
       .remixes(artist, title, version)
       .then((t) => live && setTracks(t))
       .catch((e) => live && setError(message(e)));

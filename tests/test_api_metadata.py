@@ -35,14 +35,6 @@ class FakeSpotify:
         return "Label"
 
 
-class FakeAuth:
-    def __init__(self, connected=True):
-        self._c = connected
-
-    def connected(self):
-        return self._c
-
-
 def _wire(monkeypatch, tmp_path, connected=True):
     lib = tmp_path / "lib"
     (lib / "Techno").mkdir(parents=True)
@@ -51,8 +43,6 @@ def _wire(monkeypatch, tmp_path, connected=True):
     store = MetadataStore(tmp_path / "metadata.json")
     monkeypatch.setattr(server, "load_config", lambda: Config(library_path=str(lib)))
     monkeypatch.setattr(server, "metadata_store", store)
-    monkeypatch.setattr(shared, "spotify_auth", FakeAuth(connected))
-    monkeypatch.setattr(shared, "spotify_client", lambda: FakeSpotify())
     monkeypatch.setattr(shared, "catalogue", FakeSpotify())  # lookups are Deezer's
     monkeypatch.setattr(server.metadata_scanner, "pause", 0)
     monkeypatch.setattr(server.musicbrainz, "genres_for_isrc", lambda isrc: ["Techno"])

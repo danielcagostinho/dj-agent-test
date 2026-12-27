@@ -1,15 +1,21 @@
 // Library metadata: the stored lookups, the background scan and the actions
 // on them (the review UI is in Metadata.tsx).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type MetadataEntry, type MetadataStatus, type ScanState, metadata } from "@/features/library/api";
-import { SpotifyApiError, spotifyLimitText } from "@/features/spotify/api";
+import {
+  type MetadataEntry,
+  type MetadataStatus,
+  type ScanState,
+  metadata,
+} from "@/features/library/api";
+import {
+  CatalogueApiError,
+  catalogueLimitText,
+} from "@/features/catalogue/api";
 import { usePolling } from "@/lib/usePolling";
 
 export function errorText(e: unknown): string {
-  if (e instanceof SpotifyApiError) {
-    if (e.code === "not_connected")
-      return "Connect Spotify first (Settings or the Spotify tab).";
-    const limit = spotifyLimitText(e);
+  if (e instanceof CatalogueApiError) {
+    const limit = catalogueLimitText(e);
     if (limit) return limit;
     return e.message;
   }

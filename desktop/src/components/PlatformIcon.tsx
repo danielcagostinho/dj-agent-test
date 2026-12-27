@@ -6,8 +6,8 @@ const ICONS = {
   soundcloud: { label: "SoundCloud", icon: siSoundcloud },
 } as const;
 
-/** The YouTube or SoundCloud logo, unmodified and in its brand colour (as
-    with the Spotify icon; simple-icons is build-time only). */
+/** The YouTube or SoundCloud logo, unmodified and in its brand colour (simple-icons
+    is build-time only). */
 export function PlatformIcon({
   platform,
   className,

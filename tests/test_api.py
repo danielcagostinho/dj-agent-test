@@ -120,16 +120,14 @@ def test_there_is_no_way_to_write_to_the_users_files():
     # The app only reads the user's music, with one exception: importing copies
     # files into the library (never moving, deleting or overwriting). Every other
     # non-GET route writes the app's own files (settings, history, caches).
-    # Spotify routes write to the user's Spotify account and metadata routes to the
-    # app's own metadata.json / wishlist.json / sets.json; none touch the user's files.
+    # Metadata, wishlist and sets routes write the app's own metadata.json /
+    # wishlist.json / sets.json; none touch the user's files.
     writes = {
         (method, route.path)
         for route in _all_routes(server.api.routes)
         for method in getattr(route, "methods", set())
         if method not in {"GET", "HEAD"}
-        and not route.path.startswith(
-            ("/api/spotify/", "/api/metadata", "/api/wishlist", "/api/sets")
-        )
+        and not route.path.startswith(("/api/metadata", "/api/wishlist", "/api/sets"))
     }
     assert (
         writes
@@ -143,10 +141,8 @@ def test_there_is_no_way_to_write_to_the_users_files():
             # Playlists for Rekordbox to import: the app's own file (never Rekordbox's).
             ("POST", "/api/rekordbox/import"),
             ("PUT", "/api/rekordbox/sets/{set_id}"),
-            ("PUT", "/api/settings/hidden-playlists"),
             ("POST", "/api/settings/onboarding"),
             ("POST", "/api/history/played"),
-            ("POST", "/api/feedback/reserve"),
             ("POST", "/api/quality/scan"),
             ("POST", "/api/quality/scan/stop"),
             ("POST", "/api/import/preview"),
@@ -172,6 +168,7 @@ def test_there_is_no_way_to_write_to_the_users_files():
             ("POST", "/api/soulseek/set-search"),
             ("PUT", "/api/soulseek/blocked"),
             ("POST", "/api/account/sign-in"),  # the app's own account.json only
+            ("POST", "/api/spotify/forget"),  # deletes the app's old Spotify sign-in file
             ("DELETE", "/api/account"),  # forgets the sign-in
             (
                 "POST",

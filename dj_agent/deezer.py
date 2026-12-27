@@ -3,11 +3,10 @@ releases, labels and genres, for every lookup the app makes (search, tracklist
 matching, the metadata scan, Import).
 
 No key and no account: each user's app asks Deezer directly, so every user has
-their own allowance (about 50 requests per 5 seconds) instead of sharing the
-developer's Spotify quota. Answers come back in the same shapes as
-`dj_agent.spotify` (tracks, releases, artist and album pages), with
-`uri: "deezer:track:<id>"`, Deezer links, and `source: "deezer"`. Spotify stays
-for the user's own playlists. Answers are kept on disk (`SpotifyCache`).
+their own allowance (about 50 requests per 5 seconds) instead of sharing one
+quota. Answers are the app's track, release, artist and album shapes, with
+`uri: "deezer:track:<id>"`, Deezer links, and `source: "deezer"`. Answers are
+kept on disk (`CatalogueCache`).
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
-from dj_agent.spotify import RateLimited, SpotifyError, parse_title
+from dj_agent.catalogue import CatalogueError, RateLimited, parse_title
 
 API = "https://api.deezer.com"
 PAGE = 25
@@ -32,7 +31,7 @@ CACHE_FOR = {
     "/album": 86_400,
     "/track": 86_400,
 }
-# Deezer's release kinds → the app's groups (as Spotify's album_group).
+# Deezer's release kinds → the app's groups (album, single, appears_on).
 _GROUPS = {"album": "album", "single": "single", "ep": "single", "compile": "compilation"}
 
 
@@ -140,9 +139,9 @@ class DeezerClient:
             try:
                 data = self._http(url) or {}
             except urllib.error.HTTPError as exc:
-                raise SpotifyError(f"Deezer answered {exc.code}", status=502) from exc
+                raise CatalogueError(f"Deezer answered {exc.code}", status=502) from exc
             except (OSError, ValueError) as exc:
-                raise SpotifyError("couldn't reach Deezer", status=502) from exc
+                raise CatalogueError("couldn't reach Deezer", status=502) from exc
             err = data.get("error") if isinstance(data, dict) else None
             if not err:
                 break
@@ -152,8 +151,8 @@ class DeezerClient:
                     continue
                 raise RateLimited(int(QUOTA_WAIT))
             if err.get("code") == 800:  # "no data": e.g. an unknown id
-                raise SpotifyError("not found on Deezer", status=404)
-            raise SpotifyError(f"Deezer: {err.get('message') or 'error'}", status=502)
+                raise CatalogueError("not found on Deezer", status=404)
+            raise CatalogueError(f"Deezer: {err.get('message') or 'error'}", status=502)
         if ttl and self._cache:
             self._cache.put(url, data, ttl)
         return data
@@ -206,7 +205,7 @@ class DeezerClient:
         }
 
     def artist_tracks(self, artist_id: str, name: str = "", count: int = 20) -> list[dict]:
-        """The artist's top tracks (Deezer has them; Spotify's are blocked)."""
+        """The artist's top tracks."""
         page = self._get(f"/artist/{artist_id}/top", limit=count)
         return [_track(t) for t in page.get("data") or []]
 

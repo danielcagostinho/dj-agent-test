@@ -1,8 +1,8 @@
 """The wishlist: tracks the user wants and doesn't have yet.
 
-Added from Spotify (for now, from playlist tracks). Kept in the app's own
+Added from the catalogue (Deezer). Kept in the app's own
 wishlist.json, newest first. A wish is a specific cut: the same artist, title
-and version is one wish even if Spotify has it under several IDs (single,
+and version is one wish even if the catalogue has it under several IDs (single,
 album, compilation); a different version is a different wish.
 
 Arrivals: `check` looks for each wish in the staging and library folders (by
@@ -12,7 +12,7 @@ filename, strict versions, as `dj_agent.match`). A match becomes the wish's
 
 IDs: unidentified tracks from a pasted tracklist (`kind: "id"`) are kept with
 the tracklist's link and their place in the set, so the user can go back and
-see if they've been identified. They have no Spotify track and never match.
+see if they've been identified. They have no catalogue track and never match.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from dj_agent.match import LibraryIndex, _version, normalize, same_artists
 
 DEFAULT_WISHLIST_PATH = Path(DEFAULT_CONFIG_PATH).parent / "wishlist.json"
 
-# What a wish keeps from a Spotify track ("owned" is a library fact, not stored).
+# What a wish keeps from a catalogue track ("owned" is a library fact, not stored).
 _FIELDS = ("uri", "id", "artist", "artists", "title", "version", "album", "image", "url")
 
 
@@ -64,8 +64,8 @@ def _id_uri(source: dict, line: dict) -> str:
 
 def _merge_duplicates(items: list[dict]) -> bool:
     """Collapse wishes for the same song (title and version, a shared credited
-    artist): e.g. one added as written and one from Spotify, saved before
-    duplicates were caught across credits. Keeps the Spotify one (its cover and
+    artist): e.g. one added as written and one from the catalogue, saved before
+    duplicates were caught across credits. Keeps the catalogue one (its cover and
     link) with the earliest date and any review already given. In place;
     returns whether anything merged."""
     from dj_agent.match import same_artists
@@ -136,7 +136,7 @@ class WishlistStore:
             return sorted(self._items, key=lambda i: i.get("added_at", 0), reverse=True)
 
     def add(self, track: dict, *, source: dict | None = None, now: float | None = None):
-        """Add a Spotify track. Returns (the wish, whether it was new)."""
+        """Add a catalogue track. Returns (the wish, whether it was new)."""
         with self._lock:
             ident = _identity(track)
             for item in self._items:
@@ -183,7 +183,7 @@ class WishlistStore:
     def add_many(
         self, tracks: list[dict], *, source: dict | None = None, now: float | None = None
     ) -> int:
-        """Add several Spotify tracks (e.g. picks from a pasted tracklist) in one
+        """Add several catalogue tracks (e.g. picks from a pasted tracklist) in one
         save. Returns how many were new."""
         stamp = time.time() if now is None else now
         with self._lock:
@@ -212,8 +212,8 @@ class WishlistStore:
     def add_remixes(
         self, remixes: list[dict], *, source: dict | None = None, now: float | None = None
     ) -> int:
-        """Wish for remixes Spotify only has the original of: each is the
-        original's Spotify details (artists, artwork, album, link) with the
+        """Wish for remixes the catalogue only has the original of: each is the
+        original's catalogue details (artists, artwork, album, link) with the
         remix's version, `kind: "remix"`. The original itself isn't wished for;
         the remix is what's matched when its file turns up."""
         stamp = time.time() if now is None else now
@@ -247,7 +247,7 @@ class WishlistStore:
     def add_unmatched(
         self, lines: list[dict], *, source: dict | None = None, now: float | None = None
     ) -> int:
-        """Wish for tracks Spotify doesn't have, as written (artist, title,
+        """Wish for tracks the catalogue doesn't have, as written (artist, title,
         version): `kind: "manual"`. They match files like any other wish."""
         from dj_agent.suggestions import split_artists
 

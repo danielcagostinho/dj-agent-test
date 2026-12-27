@@ -11,15 +11,15 @@ import {
   metadata,
 } from "@/features/library/api";
 import {
-  type SpotifyTrack,
-  openInSpotify,
-  spotify,
-} from "@/features/spotify/api";
+  type CatalogueTrack,
+  openTrackLink,
+  catalogue,
+} from "@/features/catalogue/api";
 import { cn } from "@/lib/utils";
 import { errorText, type Metadata } from "@/features/library/useMetadata";
 import { Dialog } from "@/components/ui/dialog";
 
-type Track = Omit<SpotifyTrack, "owned">;
+type Track = Omit<CatalogueTrack, "owned">;
 
 const TABS: { id: MetadataStatus; label: string }[] = [
   { id: "suggested", label: "To review" },
@@ -96,7 +96,7 @@ function ManualSearch({
     setBusy(true);
     setErr(null);
     try {
-      setHits(await spotify.search(q.trim()));
+      setHits(await catalogue.search(q.trim()));
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -231,7 +231,7 @@ function Row({
           <button
             className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
             onClick={() =>
-              openInSpotify(entry.spotify!.uri, entry.spotify!.url)
+              openTrackLink(entry.spotify!.uri, entry.spotify!.url)
             }
           >
             <ServiceIcon uri={entry.spotify.uri} className="h-3 w-3" /> Open in{" "}

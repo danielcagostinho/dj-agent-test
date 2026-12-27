@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from api import shared
 from api import soulseek_routes as sk
+from dj_agent.catalogue import RateLimited
 from dj_agent.config import (
     load_config,
 )
@@ -22,9 +23,6 @@ from dj_agent.library import (
 )
 from dj_agent.match import LibraryIndex, normalize
 from dj_agent.metadata import lookup
-from dj_agent.spotify import (
-    RateLimited,
-)
 from dj_agent.suggestions import split_artists
 from dj_agent.tracklist import find_url, parse_tracklist, tracklist_title
 from dj_agent.wishlist import find_in_catalogue
@@ -203,7 +201,7 @@ class WishIn(BaseModel):
 @router.post("/api/wishlist")
 def wishlist_add(req: WishIn) -> JSONResponse:
     if not _is_catalogue_track(req.track):
-        raise HTTPException(status_code=400, detail="a wish needs a Deezer or Spotify track")
+        raise HTTPException(status_code=400, detail="a wish needs a Deezer track")
     item, added = shared.wishlist.add(req.track, source=req.source)
     return JSONResponse({"item": item, "added": added}, status_code=201 if added else 200)
 
@@ -221,8 +219,8 @@ def _is_catalogue_track(t: dict) -> bool:
 class BulkWishIn(BaseModel):
     tracks: list[dict] = []
     ids: list[dict] = []  # unidentified tracks: kept only with the tracklist's link
-    unmatched: list[dict] = []  # tracks Spotify doesn't have, kept as written
-    # Remixes Spotify only has the original of: {track: the original, version}.
+    unmatched: list[dict] = []  # tracks the catalogue doesn't have, kept as written
+    # Remixes the catalogue only has the original of: {track: the original, version}.
     remixes: list[dict] = []
     source: dict | None = None
 
@@ -235,7 +233,7 @@ def wishlist_add_many(req: BulkWishIn) -> dict:
     if not (req.tracks or req.ids or req.unmatched or req.remixes) or not all(
         _is_catalogue_track(t) for t in req.tracks
     ):
-        raise HTTPException(status_code=400, detail="every wish needs a Deezer or Spotify track")
+        raise HTTPException(status_code=400, detail="every wish needs a Deezer track")
     if not all(
         (u.get("artist") or "").strip() and (u.get("title") or "").strip() for u in req.unmatched
     ):
@@ -266,7 +264,7 @@ class TracklistIn(BaseModel):
 def wishlist_tracklist_parse(req: TracklistIn) -> dict:
     """The tracks in a pasted tracklist, the first web link in it (often the
     tracklist's own page) and the set's name if the paste starts with one.
-    Reads the text only; no Spotify calls."""
+    Reads the text only; no catalogue calls."""
     text = req.text[:100_000]
     return {
         "tracks": parse_tracklist(text),
@@ -279,9 +277,6 @@ class TracklistLineIn(BaseModel):
     artist: str
     title: str
     version: str = ""
-    # "spotify" when the matches go into a Spotify playlist (they need Spotify
-    # ids); otherwise the catalogue (Deezer).
-    service: str = "deezer"
 
 
 class _LongWait(Exception):
@@ -291,11 +286,11 @@ class _LongWait(Exception):
 
 @router.post("/api/wishlist/tracklist/match")
 def wishlist_tracklist_match(req: TracklistLineIn) -> dict:
-    """One tracklist line looked up on Spotify (the exact cut, else the
+    """One tracklist line looked up in the catalogue (the exact cut, else the
     original), and whether it's already owned or wished for. The window calls
-    this line by line, so a long Spotify wait goes back to it as a 429 rather
-    than holding the request."""
-    client = shared.public_client() if req.service == "spotify" else shared.catalogue
+    this line by line, so a long wait goes back to it as a 429 rather than
+    holding the request."""
+    client = shared.catalogue
 
     def search(q: str) -> list[dict]:
         try:

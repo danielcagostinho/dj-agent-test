@@ -10,8 +10,9 @@ contextBridge.exposeInMainWorld("djAgent", {
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   // Rekordbox's exported collection XML (Settings → Rekordbox).
   pickRekordboxXml: () => ipcRenderer.invoke("pick-rekordbox-xml"),
-  // Opens a Spotify link in the Spotify app if installed, else the web player.
-  openSpotify: (uri, url) => ipcRenderer.invoke("open-spotify", uri, url),
+  // Opens a catalogue page (Deezer; an older wish's Spotify link in the
+  // Spotify app if installed, else its web player).
+  openLink: (uri, url) => ipcRenderer.invoke("open-link", uri, url),
   // 1001Tracklists inside the window (signed in once, kept): search results
   // for a query, a page of the site, or where it was left. The panel tells
   // the app where to draw it, drives its back/forward/reload, and hears its

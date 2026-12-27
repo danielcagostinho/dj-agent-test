@@ -3,8 +3,8 @@ match for a library file, the review store, and the resumable full scan."""
 
 from __future__ import annotations
 
+from dj_agent.catalogue import RateLimited
 from dj_agent.metadata import MetadataStore, best_match, scan
-from dj_agent.spotify import RateLimited
 
 T0 = 1_700_000_000.0
 

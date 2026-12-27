@@ -322,21 +322,6 @@ def test_the_api_matches_one_tracklist_line_on_spotify(monkeypatch, tmp_path):
     assert (res["owned"], res["wished"]) == (False, False)
 
 
-def test_lines_for_a_spotify_playlist_are_matched_on_spotify(monkeypatch, tmp_path):
-    client = _client(monkeypatch, tmp_path)
-    spotify = FakeSearch([_track(uri="spotify:track:9")])
-    monkeypatch.setattr(shared, "public_client", lambda: spotify)
-    monkeypatch.setattr(shared, "catalogue", FakeSearch([]))
-    monkeypatch.setattr(server, "load_config", lambda: Config())
-
-    res = client.post(
-        "/api/wishlist/tracklist/match",
-        json={"artist": "Bicep", "title": "Glue", "service": "spotify"},
-    ).json()
-
-    assert res["match"]["uri"] == "spotify:track:9"
-
-
 def test_a_tracklist_line_already_owned_or_wished_says_so(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     lib = tmp_path / "lib"
@@ -354,7 +339,7 @@ def test_a_tracklist_line_already_owned_or_wished_says_so(monkeypatch, tmp_path)
 
 
 def test_a_long_spotify_wait_is_passed_to_the_window_not_slept(monkeypatch, tmp_path):
-    from dj_agent.spotify import RateLimited
+    from dj_agent.catalogue import RateLimited
 
     class Busy:
         def search_tracks(self, q, offset=0):

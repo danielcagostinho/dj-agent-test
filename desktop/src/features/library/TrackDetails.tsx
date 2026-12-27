@@ -38,7 +38,7 @@ export function TrackDetails({
   onClose,
 }: {
   row: LibraryRow;
-  /** Album / year / genre / label, from the file or its Spotify match. */
+  /** Album / year / genre / label, from the file or its catalogue match. */
   extra: { album?: string; year?: string; genre?: string; label?: string };
   quality?: QualityReport;
   playing: boolean;

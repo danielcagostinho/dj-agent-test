@@ -3,7 +3,8 @@ import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { cn } from "@/lib/utils";
 
 /** Which service a track (or release, artist) came from, by its uri: the
- *  catalogue is Deezer's; playlists are Spotify's. */
+ *  catalogue is Deezer's; wishes saved before the app dropped Spotify can
+ *  still be Spotify tracks. */
 export type Service = "deezer" | "spotify";
 export const serviceOf = (uri?: string | null): Service =>
   uri?.startsWith("deezer:") ? "deezer" : "spotify";

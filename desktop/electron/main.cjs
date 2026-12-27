@@ -206,8 +206,10 @@ ipcMain.on("api-token", (event) => {
   event.returnValue = fromApp(event) ? API_TOKEN : "";
 });
 
-// "Open in Spotify": the Spotify desktop app if it's installed (it registers
-// spotify: links), else the web player. Only well-formed Spotify links pass.
+// Opening a catalogue page: Deezer's site. Wishes saved before the app dropped
+// Spotify can still carry a Spotify link: the Spotify desktop app if it's
+// installed (it registers spotify: links), else its web player. Only
+// well-formed Deezer and Spotify links pass.
 const SPOTIFY_URI =
   /^spotify:(track|album|playlist|artist):[A-Za-z0-9]{10,40}$/;
 const SPOTIFY_WEB =
@@ -580,7 +582,7 @@ ipcMain.handle("read-clipboard", (event) =>
   fromApp(event) ? clipboard.readText().slice(0, 100_000) : "",
 );
 
-ipcMain.handle("open-spotify", async (event, uri, url) => {
+ipcMain.handle("open-link", async (event, uri, url) => {
   if (!fromApp(event)) return false;
   const appInstalled =
     SPOTIFY_URI.test(uri ?? "") &&
@@ -593,7 +595,6 @@ ipcMain.handle("open-spotify", async (event, uri, url) => {
       /* fall through to the web player */
     }
   }
-  // Tracks, releases and artists found on Deezer (the app's catalogue).
   if (SPOTIFY_WEB.test(url ?? "") || DEEZER_WEB.test(url ?? "")) {
     await shell.openExternal(url);
     return "web";

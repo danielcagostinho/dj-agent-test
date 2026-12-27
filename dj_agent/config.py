@@ -28,9 +28,6 @@ class Config:
     history_enabled: bool = False  # local play/add history; off until the user opts in
     # Onboarding step ids the user has been through, so an upgrade shows only new ones.
     onboarding_completed: list[str] = field(default_factory=list)
-    # Spotify playlist ids the user hid from the app (e.g. a Christmas playlist).
-    # Only the app's own view: nothing changes on Spotify.
-    hidden_playlists: list[str] = field(default_factory=list)
     # Feature flags for unfinished or optional features (e.g. "soulseek"):
     # off unless turned on in Settings → Experimental.
     features: dict[str, bool] = field(default_factory=dict)
@@ -57,7 +54,6 @@ class Config:
             "staging_path": self.staging_path,
             "history_enabled": self.history_enabled,
             "onboarding_completed": list(self.onboarding_completed),
-            "hidden_playlists": list(self.hidden_playlists),
             "features": dict(self.features),
             "preferred_format": self.preferred_format,
             "prefer_extended": self.prefer_extended,
@@ -79,7 +75,6 @@ class Config:
             staging_path=d.get("staging_path"),
             history_enabled=bool(d.get("history_enabled", False)),
             onboarding_completed=[str(s) for s in completed],
-            hidden_playlists=[str(p) for p in d.get("hidden_playlists") or []],
             features={str(k): bool(v) for k, v in (d.get("features") or {}).items()},
             preferred_format=(
                 d["preferred_format"]
@@ -153,20 +148,7 @@ def complete_onboarding_steps(
     return config
 
 
-def set_playlist_hidden(
-    playlist_id: str, hidden: bool, *, config_path: str | Path = DEFAULT_CONFIG_PATH
-) -> Config:
-    """Hide a Spotify playlist from the app, or show it again."""
-    config = load_config(config_path)
-    ids = [p for p in config.hidden_playlists if p != playlist_id]
-    if hidden:
-        ids.append(playlist_id)
-    config.hidden_playlists = ids
-    save_config(config, config_path)
-    return config
-
-
-FEATURES = {"search", "soulseek", "spotify", "stores"}  # the flags that exist (all off by default)
+FEATURES = {"search", "soulseek", "stores"}  # the flags that exist (all off by default)
 
 
 def set_rekordbox_xml(path: str | None, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:

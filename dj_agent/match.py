@@ -1,5 +1,5 @@
 """Does the library already have this track? Matching streaming-service tracks
-(e.g. a Spotify playlist) against the files in the library folder.
+(e.g. catalogue search results) against the files in the library folder.
 
 Identity is (artist, title, version), and versions are strict: a remix is a
 different track and never matches another cut. Allowances: "Original Mix"

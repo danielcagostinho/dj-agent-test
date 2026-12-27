@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Check, Heart, ListMusic, Plus } from "lucide-react";
 import { Fragment } from "react";
-import type { ArtistRef, SpotifyTrack } from "@/features/spotify/api";
+import type { ArtistRef, CatalogueTrack } from "@/features/catalogue/api";
 import { cn } from "@/lib/utils";
 
-// Pieces shared by the Spotify tab, the search preview and artist/release pages.
+// Pieces shared by Search, the search preview and artist/release pages.
 
 export function Cover({
   src,
@@ -41,7 +41,7 @@ function ArtistLinks({
   track,
   onArtist,
 }: {
-  track: Pick<SpotifyTrack, "artist" | "artist_refs">;
+  track: Pick<CatalogueTrack, "artist" | "artist_refs">;
   onArtist?: (a: ArtistRef) => void;
 }) {
   const refs = track.artist_refs ?? [];
@@ -109,7 +109,7 @@ export function TrackRow({
   onArtist,
   hideArt,
 }: {
-  t: SpotifyTrack;
+  t: CatalogueTrack;
   /** Leave out the cover (e.g. on a release page, where every track shares it). */
   hideArt?: boolean;
   action?: React.ReactNode;

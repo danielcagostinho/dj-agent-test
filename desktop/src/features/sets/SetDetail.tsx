@@ -19,7 +19,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { clock } from "@/lib/clock";
 import { SetPlayerSlot, useSetPlayer } from "@/features/sets/SetPlayer";
-import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
 import {
   SetDownload,
@@ -41,7 +40,6 @@ import {
 } from "@/features/sets/api";
 import { isTracklistsUrl, open1001 } from "@/features/tracklists/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
-import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 import { TracklistEditor } from "@/features/sets/TracklistEditor";
 import {
@@ -87,8 +85,6 @@ export function SetDetail({
   // saved as the user's own.
   const [editing, setEditing] = useState<"edit" | "new" | null>(null);
   const [importing, setImporting] = useState(false);
-  const [makingPlaylist, setMakingPlaylist] = useState(false);
-  const sp = useSpotify();
   const { features } = useFeatures();
   const [added, setAdded] = useState<number | null>(null);
   // Sent to Rekordbox: a playlist of its owned tracks in the app's file for
@@ -191,7 +187,7 @@ export function SetDetail({
     );
   }
   // Which tracks are already in the library or on the wishlist (by name; no
-  // Spotify calls). Refreshed when the library changes.
+  // catalogue calls). Refreshed when the library changes.
   const [status, setStatus] = useState<TrackStatus[] | null>(null);
   const loadStatus = () => {
     if (!tracks.length) return setStatus(null);
@@ -425,15 +421,6 @@ export function SetDetail({
                             : window.open(set.tracklist_url!, "_blank"),
                       }
                     : null,
-                  features.spotify && {
-                    label: "Make Spotify playlist",
-                    icon: <SpotifyIcon />,
-                    disabled: !sp.connected,
-                    title: sp.connected
-                      ? "Make a Spotify playlist of this set's tracks, in order"
-                      : "Connect Spotify (Settings) to make playlists",
-                    onSelect: () => setMakingPlaylist(true),
-                  },
                   !preview && {
                     label: inRekordbox
                       ? "Stop sending to Rekordbox"
@@ -762,23 +749,6 @@ export function SetDetail({
             setDownloadingSet(null);
             loadStatus();
           }}
-        />
-      )}
-      {makingPlaylist && set.tracklist_text && (
-        <TracklistImport
-          initial={{ text: set.tracklist_text, name: set.title }}
-          playlist={{
-            name: set.title,
-            description: [
-              `Tracks from ${set.title} (${PLATFORM[set.platform]}): ${set.url}`,
-              set.tracklist_url && `Tracklist: ${set.tracklist_url}`,
-              "Made with dj-agent-test.",
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          }}
-          onClose={() => setMakingPlaylist(false)}
-          onAdded={() => {}}
         />
       )}
     </div>

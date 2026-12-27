@@ -39,8 +39,7 @@ function setup({ requireLogin = false } = {}) {
   const limits = [];
   const pending = [];
   const env = {
-    SPOTIFY_CLIENT_ID: "cid",
-    SPOTIFY_CLIENT_SECRET: "secret",
+    YOUTUBE_API_KEY: "yt-key",
     SESSION_SECRET: "session-secret",
     DB: db,
     REQUIRE_LOGIN: requireLogin ? "true" : "false",
@@ -54,10 +53,7 @@ function setup({ requireLogin = false } = {}) {
       match: async (key) => store.get(key.url)?.clone(),
       put: async (key, res) => void store.set(key.url, res),
     },
-    fetch: async (url) =>
-      url.startsWith("https://accounts.spotify.com")
-        ? Response.json({ access_token: "t", expires_in: 3600 })
-        : Response.json({ ok: true }),
+    fetch: async () => Response.json({ items: [{ snippet: { title: "T", description: "" } }] }),
   });
   const ctx = { waitUntil: (p) => pending.push(p) };
   const call = async (request) => {
@@ -140,7 +136,7 @@ test("a disabled tester can't sign in, and their token stops working", async () 
   // A fresh proxy (a new isolate): no cached row.
   const fresh = setup();
   await addTester(fresh.db, "alex", "pw", { disabled: 1 });
-  const res = await fresh.call(get("/v1/search?q=bicep&type=track", body.token));
+  const res = await fresh.call(get("/yt/video/dQw4w9WgXcQ", body.token));
   assert.equal(res.status, 401);
   assert.equal((await res.json()).error.reason, "LOGIN");
 });
@@ -149,23 +145,23 @@ test("a password reset ends earlier sign-ins", async () => {
   const { db, call } = setup();
   await addTester(db, "alex", "pw", { gen: 2 });
   const old = await signToken("session-secret", "alex", 1);
-  assert.equal((await call(get("/v1/search?q=a&type=track", old))).status, 401);
+  assert.equal((await call(get("/yt/video/dQw4w9WgXcQ", old))).status, 401);
 });
 
 test("with REQUIRE_LOGIN, nothing is answered without signing in", async () => {
   const { db, call } = setup({ requireLogin: true });
   await addTester(db, "alex", "kite-1234-moss-5678");
-  const res = await call(get("/v1/search?q=bicep&type=track"));
+  const res = await call(get("/yt/video/dQw4w9WgXcQ"));
   assert.equal(res.status, 401);
   assert.equal((await res.json()).error.reason, "LOGIN");
 
   const { body } = await signIn(call);
-  assert.equal((await call(get("/v1/search?q=bicep&type=track", body.token))).status, 200);
+  assert.equal((await call(get("/yt/video/dQw4w9WgXcQ", body.token))).status, 200);
 });
 
 test("without REQUIRE_LOGIN, older app versions still work", async () => {
   const { call, limits } = setup();
-  assert.equal((await call(get("/v1/search?q=bicep&type=track"))).status, 200);
+  assert.equal((await call(get("/yt/video/dQw4w9WgXcQ"))).status, 200);
   assert.deepEqual(limits, ["1.2.3.4"]); // limited by address
 });
 
@@ -173,15 +169,16 @@ test("each tester's requests are counted per day by kind, and limited per tester
   const { db, call, limits } = setup();
   await addTester(db, "alex", "kite-1234-moss-5678");
   const { body } = await signIn(call);
-  await call(get("/v1/search?q=bicep&type=track", body.token));
-  await call(get("/v1/search?q=glue&type=track", body.token));
+  await call(get("/yt/video/dQw4w9WgXcQ", body.token));
+  await call(get("/yt/comments/dQw4w9WgXcQ", body.token));
   await call(get("/yt/search?q=boiler+room", body.token));
   const rows = db.raw.prepare("SELECT day, kind, count FROM usage ORDER BY kind").all();
   assert.deepEqual(
     rows.map((r) => ({ ...r })),
     [
-      { day: "2026-12-26", kind: "spotify", count: 2 },
+      { day: "2026-12-26", kind: "yt-comments", count: 1 },
       { day: "2026-12-26", kind: "yt-search", count: 1 },
+      { day: "2026-12-26", kind: "yt-video", count: 1 },
     ],
   );
   assert.ok(limits.every((k) => k === "tester:alex"));

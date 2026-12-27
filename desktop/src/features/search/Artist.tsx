@@ -1,32 +1,39 @@
 import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
 import { ArrowLeft, Disc3, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Cover, TrackRow, WishButton } from "@/features/search/SpotifyParts";
+import { Cover, TrackRow, WishButton } from "@/features/search/TrackParts";
 import { Button } from "@/components/ui/button";
-import { type ArtistRef, type SpotifyRelease, type SpotifyTrack, openInSpotify, spotify, spotifyLimitText } from "@/features/spotify/api";
+import {
+  type ArtistRef,
+  type CatalogueRelease,
+  type CatalogueTrack,
+  openTrackLink,
+  catalogue,
+  catalogueLimitText,
+} from "@/features/catalogue/api";
 import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
 
 // Pages are cached for the session: a prolific artist's releases take several
-// requests (Spotify returns 10 per page), so going back and forth is free.
-type ArtistData = Awaited<ReturnType<typeof spotify.artist>>;
+// requests (10 per page), so going back and forth is free.
+type ArtistData = Awaited<ReturnType<typeof catalogue.artist>>;
 const artistCache = new Map<string, ArtistData>();
 const albumCache = new Map<
   string,
-  { album: SpotifyRelease; tracks: SpotifyTrack[] }
+  { album: CatalogueRelease; tracks: CatalogueTrack[] }
 >();
 // "Appears on" is often half an artist's releases: loaded only when asked for.
-const appearsCache = new Map<string, SpotifyRelease[]>();
+const appearsCache = new Map<string, CatalogueRelease[]>();
 // The full discography, once asked for ("Show all"): pages cost quota.
-const fullCache = new Map<string, SpotifyRelease[]>();
-const popularCache = new Map<string, SpotifyTrack[]>();
+const fullCache = new Map<string, CatalogueRelease[]>();
+const popularCache = new Map<string, CatalogueTrack[]>();
 const loadingArtists = new Set<string>();
 
 /** Start loading an artist's page before it's opened (e.g. on hover). */
 export function prefetchArtist(id: string) {
   if (artistCache.has(id) || loadingArtists.has(id)) return;
   loadingArtists.add(id);
-  spotify
+  catalogue
     .artist(id)
     .then((d) => artistCache.set(id, d))
     .catch(() => {})
@@ -34,7 +41,7 @@ export function prefetchArtist(id: string) {
 }
 
 function errorText(e: unknown) {
-  return spotifyLimitText(e) ?? (e instanceof Error ? e.message : String(e));
+  return catalogueLimitText(e) ?? (e instanceof Error ? e.message : String(e));
 }
 
 function Retry({ err, onRetry }: { err: string; onRetry: () => void }) {
@@ -124,7 +131,7 @@ const TYPE_LABEL: Record<string, string> = {
   compilation: "Compilation",
 };
 
-/** The artist's popular songs, Spotify-style: numbered, 5 shown, "See more". */
+/** The artist's popular songs: numbered, 5 shown, "See more". */
 function Popular({
   artistId,
   name,
@@ -134,7 +141,7 @@ function Popular({
   name: string | undefined;
   onArtist: (a: ArtistRef) => void;
 }) {
-  const [tracks, setTracks] = useState<SpotifyTrack[] | null>(
+  const [tracks, setTracks] = useState<CatalogueTrack[] | null>(
     () => popularCache.get(artistId) ?? null,
   );
   const [err, setErr] = useState<string | null>(null);
@@ -144,7 +151,7 @@ function Popular({
   useEffect(() => {
     if (tracks || !name) return;
     let live = true;
-    spotify
+    catalogue
       .artistTracks(artistId, name)
       .then((t) => {
         popularCache.set(artistId, t);
@@ -244,13 +251,13 @@ export function ArtistPage({
   /** What's already known (e.g. from the search preview), shown at once. */
   initial?: { name?: string; image?: string | null };
   onBack: () => void;
-  onRelease: (r: SpotifyRelease) => void;
+  onRelease: (r: CatalogueRelease) => void;
 }) {
   const { data, err, retry } = useCached(artistCache, id, (i) =>
-    spotify.artist(i),
+    catalogue.artist(i),
   );
   const [filter, setFilter] = useState<Filter>("all");
-  const [appears, setAppears] = useState<SpotifyRelease[] | null>(
+  const [appears, setAppears] = useState<CatalogueRelease[] | null>(
     () => appearsCache.get(id) ?? null,
   );
   const [appearsErr, setAppearsErr] = useState<string | null>(null);
@@ -258,7 +265,7 @@ export function ArtistPage({
   useEffect(() => {
     if (filter !== "appears_on" || appears) return;
     let live = true;
-    spotify
+    catalogue
       .artistReleases(id, "appears_on")
       .then((r) => {
         appearsCache.set(id, r);
@@ -273,7 +280,7 @@ export function ArtistPage({
   const name = data?.artist.name ?? initial?.name;
   const image = data?.artist.image ?? initial?.image ?? null;
 
-  const [full, setFull] = useState<SpotifyRelease[] | null>(
+  const [full, setFull] = useState<CatalogueRelease[] | null>(
     () => fullCache.get(id) ?? null,
   );
   const [loadingAll, setLoadingAll] = useState(false);
@@ -283,7 +290,7 @@ export function ArtistPage({
     setLoadingAll(true);
     setAllErr(null);
     try {
-      const r = await spotify.artistReleases(id, "album,single");
+      const r = await catalogue.artistReleases(id, "album,single");
       fullCache.set(id, r);
       setFull(r);
     } catch (e) {
@@ -351,7 +358,7 @@ export function ArtistPage({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => openInSpotify(data?.artist.uri, url)}
+              onClick={() => openTrackLink(data?.artist.uri, url)}
             >
               <ServiceIcon uri={data?.artist.uri} /> Open in{" "}
               {SERVICE_NAME[serviceOf(data?.artist.uri)]}
@@ -389,8 +396,8 @@ export function ArtistPage({
             )}
             {filter !== "appears_on" && data?.releases_unavailable && (
               <p className="mb-3 text-sm text-amber-300">
-                Spotify is limiting release lists right now. They’ll show up
-                again later; the rest of the page works.
+                Release lists are limited right now. They’ll show up again
+                later; the rest of the page works.
               </p>
             )}
             {releases?.length === 0 && !data?.releases_unavailable && (
@@ -464,7 +471,7 @@ export function AlbumPage({
   onBack: () => void;
   onArtist: (a: ArtistRef) => void;
 }) {
-  const { data, err, retry } = useCached(albumCache, id, spotify.album);
+  const { data, err, retry } = useCached(albumCache, id, catalogue.album);
   const wishes = useWishlist();
   const album = data?.album;
   const owned = data?.tracks.filter((t) => t.owned).length ?? 0;
@@ -531,7 +538,7 @@ export function AlbumPage({
                   variant="outline"
                   size="sm"
                   className="mt-4"
-                  onClick={() => openInSpotify(album.uri, album.url)}
+                  onClick={() => openTrackLink(album.uri, album.url)}
                 >
                   <ServiceIcon uri={album.uri} /> Open in{" "}
                   {SERVICE_NAME[serviceOf(album.uri)]}

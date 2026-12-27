@@ -1,16 +1,20 @@
 // Searching the catalogue: the full search and the as-you-type preview.
 import { useEffect, useRef, useState } from "react";
-import { type SpotifyArtist, type SpotifyTrack, spotify } from "@/features/spotify/api";
-import { message } from "@/features/search/Playlists";
+import {
+  type CatalogueArtist,
+  type CatalogueTrack,
+  catalogue,
+} from "@/features/catalogue/api";
+import { catalogueMessage as message } from "@/features/catalogue/api";
 
 // The last search survives switching sections and views.
-let lastSearch: { q: string; results: SpotifyTrack[]; more: boolean } | null =
+let lastSearch: { q: string; results: CatalogueTrack[]; more: boolean } | null =
   null;
 
-/** Spotify track search: query, paged results (10 per call, up to 100). */
+/** Track search (Deezer): query, paged results (10 per call, up to 100). */
 export function useTrackSearch() {
   const [q, setQ] = useState(lastSearch?.q ?? "");
-  const [results, setResults] = useState<SpotifyTrack[] | null>(
+  const [results, setResults] = useState<CatalogueTrack[] | null>(
     lastSearch?.results ?? null,
   );
   const [more, setMore] = useState(lastSearch?.more ?? false);
@@ -24,7 +28,7 @@ export function useTrackSearch() {
     setBusy(true);
     setErr(null);
     try {
-      const page = await spotify.search(query, offset);
+      const page = await catalogue.search(query, offset);
       const next = offset ? [...(results ?? []), ...page] : page;
       const hasMore = page.length === 10 && next.length < 100;
       searched.current = query;
@@ -44,15 +48,15 @@ export function useTrackSearch() {
 const PREVIEW_DEBOUNCE_MS = 250;
 const previewCache = new Map<
   string,
-  { artists: SpotifyArtist[]; tracks: SpotifyTrack[] }
+  { artists: CatalogueArtist[]; tracks: CatalogueTrack[] }
 >();
 
 /** Top artists + tracks for what's typed, fetched after a short pause. Cached
     per query; answers to older keystrokes are dropped. */
 export function usePreview(q: string, enabled: boolean) {
   const [preview, setPreview] = useState<{
-    artists: SpotifyArtist[];
-    tracks: SpotifyTrack[];
+    artists: CatalogueArtist[];
+    tracks: CatalogueTrack[];
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const latest = useRef("");
@@ -74,7 +78,7 @@ export function usePreview(q: string, enabled: boolean) {
     setLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const p = await spotify.preview(query);
+        const p = await catalogue.preview(query);
         previewCache.set(query.toLowerCase(), p);
         if (latest.current === query) setPreview(p);
       } catch {

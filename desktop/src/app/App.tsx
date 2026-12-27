@@ -24,7 +24,7 @@ import {
 } from "@/features/settings/Onboarding";
 import { SetsView } from "@/features/sets/Sets";
 import { SettingsView } from "@/features/settings/Settings";
-import { SpotifyView } from "@/features/search/Search";
+import { SearchView } from "@/features/search/Search";
 import { WishlistView } from "@/features/wishlist/Wishlist";
 import { StagingView } from "@/features/staging/Staging";
 import { readStored, writeStored } from "@/lib/stored";
@@ -34,7 +34,7 @@ import { TransfersContext } from "@/features/soulseek/transfers";
 import { OPEN_DOWNLOADS } from "@/features/soulseek/api";
 
 const VIEWS: ViewId[] = [
-  "spotify",
+  "search",
   "sets",
   "wishlist",
   "library",
@@ -44,13 +44,12 @@ const VIEWS: ViewId[] = [
 
 export default function App() {
   const [view, setView] = useState<ViewId | null>(null);
-  // The Search/Spotify page only exists with one of its flags: on it when the
-  // flags turn off (or restored from before), go to the Library.
+  // The Search page only exists with its flag: on it when the flag turns off
+  // (or restored from before), go to the Library.
   const { features, loaded: featuresLoaded } = useFeatures();
-  const searchPage = !!(features.spotify || features.search);
+  const searchPage = !!features.search;
   useEffect(() => {
-    if (featuresLoaded && view === "spotify" && !searchPage)
-      pushView("library");
+    if (featuresLoaded && view === "search" && !searchPage) pushView("library");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featuresLoaded, view, searchPage]);
   const [libraryQuery, setLibraryQuery] = useState("");
@@ -169,10 +168,7 @@ export default function App() {
         if (account && !account.signed_in) done.delete("account");
         setPending(
           ONBOARDING_STEPS.filter(
-            (id) =>
-              // Spotify sign-in is behind its feature flag (off for now).
-              !(id === "spotify" && !s.features?.spotify) &&
-              (!done.has(id) || (id === "library" && !s.library_path)),
+            (id) => !done.has(id) || (id === "library" && !s.library_path),
           ),
         );
         if (!s.library_path) return pushView("library");
@@ -251,7 +247,7 @@ export default function App() {
               {view === "staging" && (
                 <StagingView onOpenSettings={() => pushView("settings")} />
               )}
-              {view === "spotify" && <SpotifyView />}
+              {view === "search" && <SearchView />}
               {view === "sets" && <SetsView />}
               {view === "soulseek" && (
                 <SoulseekView

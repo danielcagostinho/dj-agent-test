@@ -1,41 +1,25 @@
-// Spotify search proxy for dj-agent-test.
+// The proxy for dj-agent-test (a Cloudflare Worker).
 //
-// Lets the desktop app search Spotify and browse artists and releases without
-// the user connecting their own Spotify account. It holds the app's client
-// secret (a Cloudflare secret, never in the app) and uses app-only tokens
-// (client credentials), so the 5-user allowlist doesn't apply.
-//
-// Only public, read-only catalogue endpoints are forwarded, plus one composed
-// route (/dj/artist/{id}) that gathers a whole artist page in one request, and
-// /yt/video/{id}: a YouTube video's description (for a saved set's chapters),
-// /yt/comments/{id}: its top comments (where tracklists often are),
-// and /yt/search: finding YouTube videos to save as sets. The YouTube Data API
-// key is also a Cloudflare secret.
-// Rate-limited per tester (or IP) and overall; answers are cached at the edge
-// so repeats cost no Spotify quota (and one tester's lookup serves everyone's);
-// if Spotify reports the quota is used up, calls stop until it resets.
+// Holds the YouTube Data API key (a Cloudflare secret, never in the app) and
+// answers: /yt/video/{id} (a video's description, for a saved set's
+// chapters), /yt/comments/{id} (its top comments, where tracklists often are)
+// and /yt/search (finding sets to save). Rate-limited per tester (or address)
+// and overall; answers are cached at the edge, so a repeat costs no YouTube
+// allowance, and searching pauses when YouTube says the day's allowance is
+// used up.
 //
 // Testers sign in with an account the developer made (POST /auth/login → a
 // token the app sends as "Authorization: Bearer …"); with REQUIRE_LOGIN
 // "true" nothing else is answered without one. Each tester's requests are
 // counted per day by kind (not what they searched), and they can send problem
 // reports with the app's logs (POST /report). See src/testers.mjs.
+//
+// (The Worker's name still says "spotify": it began as a Spotify search proxy,
+// and renaming it would change the address older app versions use.)
 
 import { USERNAME, hashPassword, readToken, sameText, signToken } from "./auth.mjs";
 import { REPORTS_PER_DAY, testerStore } from "./testers.mjs";
 
-const SPOTIFY = "https://api.spotify.com";
-const TOKEN_URL = "https://accounts.spotify.com/api/token";
-const ID = "[A-Za-z0-9]{10,40}";
-
-// Allowed /v1 paths, and how long (seconds) to cache their answers.
-const ROUTES = [
-  [new RegExp(`^/v1/search$`), 600],
-  [new RegExp(`^/v1/artists/${ID}$`), 86_400],
-  [new RegExp(`^/v1/artists/${ID}/albums$`), 21_600],
-  [new RegExp(`^/v1/albums/${ID}$`), 86_400],
-];
-const ARTIST_BUNDLE = new RegExp(`^/dj/artist/(${ID})$`);
 // A YouTube video's title and description (where its chapters are), for a
 // saved set's tracklist. Needs YOUTUBE_API_KEY (a Cloudflare secret).
 const YT_VIDEO = /^\/yt\/video\/([A-Za-z0-9_-]{11})$/;
@@ -58,8 +42,7 @@ const unescape = (s) =>
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
-const BUNDLE_TTL = 86_400;
-const MAX_PAGE = 10; // Spotify's page limit for these endpoints on this tier
+const VIDEO_TTL = 86_400; // a video's details and comments are kept a day
 const LIMITED_FOR = 60; // seconds a rate-limited client is told to wait
 const TESTER_TTL = 60_000; // a tester's row is re-read after this (a disable takes effect)
 const TOUCH_EVERY = 600_000; // "last seen" is written at most this often per tester
@@ -71,115 +54,9 @@ const json = (body, status = 200, headers = {}) =>
 const refuse = (status, reason, message, headers = {}) =>
   json({ error: { status, reason, message } }, status, headers);
 
-/** A Spotify URL with sorted parameters, so equivalent requests share a cache entry. */
-function spotifyUrl(path, params = {}) {
-  const q = new URLSearchParams(params);
-  const limit = q.get("limit");
-  if (limit && Number(limit) > MAX_PAGE) q.set("limit", String(MAX_PAGE));
-  q.sort();
-  const s = q.toString();
-  return `${SPOTIFY}${path}${s ? `?${s}` : ""}`;
-}
-
 export function createProxy({ fetch, cache, now = Date.now }) {
-  let token = null; // { value, expiresAt }
-  let pausedUntil = 0; // set when Spotify says the quota is exhausted
-
-  async function appToken(env, force = false) {
-    if (!force && token && token.expiresAt - 60_000 > now()) return token.value;
-    const res = await fetch(TOKEN_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${btoa(`${env.SPOTIFY_CLIENT_ID}:${env.SPOTIFY_CLIENT_SECRET}`)}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: "grant_type=client_credentials",
-    });
-    if (!res.ok) throw new Error(`token request failed: ${res.status}`);
-    const t = await res.json();
-    token = { value: t.access_token, expiresAt: now() + (t.expires_in ?? 3600) * 1000 };
-    return token.value;
-  }
-
   const cacheGet = (url) => cache.match(new Request(url));
   const cachePut = (url, res) => cache.put(new Request(url), res);
-
-  /** One Spotify GET: from cache if possible; 429s become refusals. */
-  async function upstream(target, ttl, env) {
-    const hit = await cacheGet(target);
-    if (hit) return hit;
-
-    if (now() < pausedUntil) {
-      const wait = Math.ceil((pausedUntil - now()) / 1000);
-      return refuse(429, "QUOTA_EXCEEDED", "Spotify quota used up", { "Retry-After": String(wait) });
-    }
-
-    let res;
-    for (const force of [false, true]) {
-      const auth = `Bearer ${await appToken(env, force)}`;
-      res = await fetch(target, { headers: { Authorization: auth } });
-      if (res.status !== 401) break; // a rejected token: refresh once and retry
-    }
-
-    if (res.status === 429) {
-      const retry = Number(res.headers.get("Retry-After")) || LIMITED_FOR;
-      const body = await res.json().catch(() => ({}));
-      const reason = body?.error?.reason;
-      if (reason === "QUOTA_EXCEEDED") pausedUntil = now() + retry * 1000;
-      return refuse(429, reason ?? "SPOTIFY_RATE_LIMIT", "Spotify rate limit", {
-        "Retry-After": String(retry),
-      });
-    }
-
-    const body = await res.text();
-    const out = new Response(body, {
-      status: res.status,
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": res.ok ? `public, max-age=${ttl}` : "no-store",
-      },
-    });
-    if (res.ok) await cachePut(target, out.clone());
-    return out;
-  }
-
-  /** An artist page in one go: the artist, their first page of albums and
-      singles, and three pages of their songs from search (for "Popular"). */
-  async function artistBundle(id, env) {
-    const key = `${SPOTIFY}/dj/artist/${id}`;
-    const hit = await cacheGet(key);
-    if (hit) return hit;
-
-    const artistRes = await upstream(spotifyUrl(`/v1/artists/${id}`), 86_400, env);
-    if (!artistRes.ok) return artistRes;
-    const artist = await artistRes.json();
-
-    const searches = [0, 10, 20].map((offset) => {
-      const params = { q: `artist:"${artist.name}"`, type: "track", limit: "10" };
-      if (offset) params.offset = String(offset);
-      return upstream(spotifyUrl("/v1/search", params), 3600, env);
-    });
-    const releases = upstream(
-      spotifyUrl(`/v1/artists/${id}/albums`, { include_groups: "album,single", limit: "10" }),
-      21_600,
-      env,
-    );
-    const [relRes, ...searchRes] = await Promise.all([releases, ...searches]);
-    const failedSearch = searchRes.find((r) => !r.ok);
-    if (failedSearch) return failedSearch; // e.g. a rate limit: pass it on
-
-    const pages = await Promise.all(searchRes.map((r) => r.json()));
-    // Releases have their own Spotify budget; if they're unavailable, the page
-    // can still show the artist and Popular. Partial answers aren't cached.
-    const rel = relRes.ok ? await relRes.json() : null;
-    const out = json(
-      { artist, releases: rel, searches: pages },
-      200,
-      rel ? { "Cache-Control": `public, max-age=${BUNDLE_TTL}` } : {},
-    );
-    if (rel) await cachePut(key, out.clone());
-    return out;
-  }
 
   async function youtubeVideo(id, env) {
     if (!env.YOUTUBE_API_KEY) return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
@@ -198,7 +75,7 @@ export function createProxy({ fetch, cache, now = Date.now }) {
         description: snippet.description ?? "",
       },
       200,
-      { "Cache-Control": `public, max-age=${BUNDLE_TTL}` },
+      { "Cache-Control": `public, max-age=${VIDEO_TTL}` },
     );
     await cachePut(key, out.clone());
     return out;
@@ -224,7 +101,7 @@ export function createProxy({ fetch, cache, now = Date.now }) {
         return refuse(502, "YOUTUBE", `YouTube answered ${res.status}`);
       }
     }
-    const out = json({ items }, 200, { "Cache-Control": `public, max-age=${BUNDLE_TTL}` });
+    const out = json({ items }, 200, { "Cache-Control": `public, max-age=${VIDEO_TTL}` });
     await cachePut(key, out.clone());
     return out;
   }
@@ -379,13 +256,11 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     }
     if (request.method !== "GET") return refuse(405, "METHOD", "only GET is allowed");
 
-    const bundle = url.pathname.match(ARTIST_BUNDLE);
     const video = url.pathname.match(YT_VIDEO);
     const ytSearch = url.pathname === "/yt/search";
     const comments = url.pathname.match(YT_COMMENTS);
-    const route = ROUTES.find(([re]) => re.test(url.pathname));
-    if (!route && !bundle && !video && !ytSearch && !comments) {
-      return refuse(404, "NOT_ALLOWED", "not a public catalogue endpoint");
+    if (!video && !ytSearch && !comments) {
+      return refuse(404, "NOT_ALLOWED", "not one of the proxy's endpoints");
     }
     // Not a secret (the app is open source): it only keeps out casual scripts.
     if (!request.headers.get("X-DJ-Agent-Client")) {
@@ -399,15 +274,7 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     }
     if (who) {
       seen(store, who, request, ctx);
-      const kind = bundle
-        ? "artist"
-        : video
-          ? "yt-video"
-          : comments
-            ? "yt-comments"
-            : ytSearch
-              ? "yt-search"
-              : "spotify";
+      const kind = video ? "yt-video" : comments ? "yt-comments" : "yt-search";
       later(ctx, store.count(who, kind));
     }
 
@@ -424,11 +291,8 @@ export function createProxy({ fetch, cache, now = Date.now }) {
       });
     }
 
-    if (bundle) return artistBundle(bundle[1], env);
     if (video) return youtubeVideo(video[1], env);
     if (comments) return youtubeComments(comments[1], env);
-    if (ytSearch) return youtubeSearch(url.searchParams.get("q"), env, key);
-    const params = Object.fromEntries(url.searchParams);
-    return upstream(spotifyUrl(url.pathname, params), route[1], env);
+    return youtubeSearch(url.searchParams.get("q"), env, key);
   };
 }

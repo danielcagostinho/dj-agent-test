@@ -1,5 +1,5 @@
 // The staging feature's calls to the sidecar (the shared helpers are in lib/http.ts).
-import { SpotifyTrack } from "@/features/spotify/api";
+import { CatalogueTrack } from "@/features/catalogue/api";
 import { API_BASE, AUTH, getJSON } from "@/lib/http";
 
 // ---- Staging: check, tag and approve a download ---------------------------------------
@@ -13,7 +13,7 @@ export interface StagingDetails {
 
 /** A download's track on Deezer, with its release's label, year and genres. */
 export interface StagingMatch {
-  match: SpotifyTrack | null;
+  match: CatalogueTrack | null;
   kind: "exact" | "original" | null;
   label: string | null;
   year: string;
@@ -40,7 +40,7 @@ export const stagingApi = {
     genre: string;
     album: string;
     year: string;
-    match: SpotifyTrack | null;
+    match: CatalogueTrack | null;
     match_kind: string;
   }) => {
     const res = await fetch(`${API_BASE}/api/staging/approve`, {

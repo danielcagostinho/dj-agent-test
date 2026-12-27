@@ -411,7 +411,7 @@ def test_youtube_search_goes_through_the_proxy():
 
 
 def test_the_api_searches_youtube_and_remembers_the_answer(monkeypatch, tmp_path):
-    from dj_agent.spotify_cache import SpotifyCache
+    from dj_agent.catalogue_cache import CatalogueCache
 
     calls = []
 
@@ -420,7 +420,7 @@ def test_the_api_searches_youtube_and_remembers_the_answer(monkeypatch, tmp_path
         return [{"id": "dQw4w9WgXcQ", "title": "Bicep", "channel": "BR", "image": None}]
 
     monkeypatch.setattr(sets_routes, "search_youtube", search)
-    monkeypatch.setattr(shared, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(shared, "catalogue_cache", CatalogueCache(tmp_path / "c.sqlite"))
     client = TestClient(server.api, base_url="http://127.0.0.1")
 
     first = client.get("/api/sets/search", params={"q": "Bicep  Boiler Room"}).json()
@@ -432,9 +432,9 @@ def test_the_api_searches_youtube_and_remembers_the_answer(monkeypatch, tmp_path
 
 
 def test_searches_kept_from_when_youtube_gave_ten_results_are_asked_again(monkeypatch, tmp_path):
-    from dj_agent.spotify_cache import SpotifyCache
+    from dj_agent.catalogue_cache import CatalogueCache
 
-    cache = SpotifyCache(tmp_path / "c.sqlite")
+    cache = CatalogueCache(tmp_path / "c.sqlite")
     cache.put("/yt/search?q=bicep", {"items": [{"id": "old", "title": "Old"}]}, 86_400)
     monkeypatch.setattr(shared, "catalogue_cache", cache)
     monkeypatch.setattr(
@@ -447,14 +447,14 @@ def test_searches_kept_from_when_youtube_gave_ten_results_are_asked_again(monkey
 
 
 def test_a_busy_youtube_search_says_so(monkeypatch, tmp_path):
+    from dj_agent.catalogue_cache import CatalogueCache
     from dj_agent.sets import SearchBusy
-    from dj_agent.spotify_cache import SpotifyCache
 
     def busy(q):
         raise SearchBusy(3600)
 
     monkeypatch.setattr(sets_routes, "search_youtube", busy)
-    monkeypatch.setattr(shared, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(shared, "catalogue_cache", CatalogueCache(tmp_path / "c.sqlite"))
     res = TestClient(server.api, base_url="http://127.0.0.1").get(
         "/api/sets/search", params={"q": "x"}
     )
@@ -463,13 +463,13 @@ def test_a_busy_youtube_search_says_so(monkeypatch, tmp_path):
 
 
 def test_search_says_when_its_not_available_rather_than_unreachable(monkeypatch, tmp_path):
-    from dj_agent.spotify_cache import SpotifyCache
+    from dj_agent.catalogue_cache import CatalogueCache
 
     def not_there(q):
         raise LookupError("not found")
 
     monkeypatch.setattr(sets_routes, "search_youtube", not_there)
-    monkeypatch.setattr(shared, "catalogue_cache", SpotifyCache(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(shared, "catalogue_cache", CatalogueCache(tmp_path / "c.sqlite"))
     res = TestClient(server.api, base_url="http://127.0.0.1").get(
         "/api/sets/search", params={"q": "john summit"}
     )

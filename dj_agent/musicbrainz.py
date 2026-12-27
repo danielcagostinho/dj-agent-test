@@ -1,4 +1,4 @@
-"""Genres from MusicBrainz, looked up by ISRC (which Spotify gives us).
+"""Genres from MusicBrainz, looked up by ISRC (which the catalogue gives us).
 
 ISRC -> recording (its own genres, voted on by MusicBrainz editors); if the
 recording has none, the artist's genres. Spotify no longer shares genres with

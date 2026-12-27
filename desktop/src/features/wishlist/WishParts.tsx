@@ -4,7 +4,7 @@ import { SERVICE_NAME, ServiceIcon, serviceOf } from "@/components/ServiceIcon";
 import { Check, Eye, Pause, Play } from "lucide-react";
 import { usePlayer } from "@/features/player/PlayerProvider";
 import { Button } from "@/components/ui/button";
-import { openInSpotify } from "@/features/spotify/api";
+import { openTrackLink } from "@/features/catalogue/api";
 import { type WishItem } from "@/features/wishlist/api";
 import { type LibraryRow } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -54,7 +54,7 @@ export function TrackName({ i }: { i: WishItem }) {
   );
 }
 
-/** A wished-for track that turned up: the Spotify track beside the file that
+/** A wished-for track that turned up: the catalogue track beside the file that
  *  matched it, to play and confirm (or not). */
 export function ArrivalCard({
   i,
@@ -77,10 +77,10 @@ export function ArrivalCard({
         <div className="min-w-0 flex-1">
           <TrackName i={i} />
         </div>
-        {/* Wishes added as written have no Spotify or Deezer page to open. */}
+        {/* Wishes added as written have no catalogue page to open. */}
         {i.url && i.kind !== "manual" && (
           <button
-            onClick={() => openInSpotify(i.uri, i.url)}
+            onClick={() => openTrackLink(i.uri, i.url)}
             title={`Hear it on ${SERVICE_NAME[serviceOf(i.uri)]}`}
             className="shrink-0 rounded p-1.5 hover:bg-accent"
           >

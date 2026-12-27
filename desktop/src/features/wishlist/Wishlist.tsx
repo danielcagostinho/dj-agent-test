@@ -6,7 +6,19 @@ import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
 import { BuyMenu } from "@/features/stores/BuyMenu";
 import { WishlistLookup } from "@/features/wishlist/WishlistLookup";
 import { useFeatures } from "@/lib/useFeatures";
-import { Download, Eye, ChevronLeft, ChevronRight, ExternalLink, Heart, HelpCircle, ListPlus, Radio, Play, X } from "lucide-react";
+import {
+  Download,
+  Eye,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Heart,
+  HelpCircle,
+  ListPlus,
+  Radio,
+  Play,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { TracklistImport } from "@/features/wishlist/TracklistImport";
 import { Button } from "@/components/ui/button";
@@ -16,14 +28,24 @@ import { Select } from "@/components/ui/select";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { setsApi } from "@/features/sets/api";
 import { soulseekApi } from "@/features/soulseek/api";
-import { openInSpotify } from "@/features/spotify/api";
+import { openTrackLink } from "@/features/catalogue/api";
 import { isTracklistsUrl, open1001 } from "@/features/tracklists/api";
-import { type WishItem, awaitingReview, wishlistApi } from "@/features/wishlist/api";
+import {
+  type WishItem,
+  awaitingReview,
+  wishlistApi,
+} from "@/features/wishlist/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { useWishlist } from "@/features/wishlist/useWishlist";
 import { cn } from "@/lib/utils";
 import { WatchingReport } from "@/features/wishlist/WatchingReport";
-import { FOLDER, Cover, TrackName, ArrivalCard, WishTags } from "@/features/wishlist/WishParts";
+import {
+  FOLDER,
+  Cover,
+  TrackName,
+  ArrivalCard,
+  WishTags,
+} from "@/features/wishlist/WishParts";
 import { useStoredFlag } from "@/lib/useStoredState";
 
 function addedOn(ts: number): string {
@@ -33,7 +55,6 @@ function addedOn(ts: number): string {
     year: "numeric",
   });
 }
-
 
 /** A tracklist page: 1001Tracklists ones in the app (signed in), others in
  *  the browser. */
@@ -102,19 +123,19 @@ export function WishlistView({
     (i) =>
       (!activeSet || !!i.in_sets?.some((s) => s.id === activeSet)) &&
       (!words.length ||
-      words.every((wd) =>
-        [
-          i.artist,
-          i.title,
-          i.version,
-          i.source.playlist_name,
-          i.source.tracklist,
-          i.source.release_name,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(wd),
-      )),
+        words.every((wd) =>
+          [
+            i.artist,
+            i.title,
+            i.version,
+            i.source.playlist_name,
+            i.source.tracklist,
+            i.source.release_name,
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(wd),
+        )),
   );
   const review = items?.filter(awaitingReview) ?? [];
   const wanted =
@@ -154,9 +175,7 @@ export function WishlistView({
     openGroups ? openGroups.has(key) : key === setGroups[0]?.key;
   const toggleGroup = (key: string) =>
     setOpenGroups((cur) => {
-      const next = new Set(
-        cur ?? (setGroups[0] ? [setGroups[0].key] : []),
-      );
+      const next = new Set(cur ?? (setGroups[0] ? [setGroups[0].key] : []));
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
@@ -313,7 +332,7 @@ export function WishlistView({
                   ? `Hear the original on ${SERVICE_NAME[serviceOf(i.original_uri ?? i.uri)]}`
                   : `Open in ${SERVICE_NAME[serviceOf(i.uri)]}`,
               icon: <ServiceIcon uri={i.original_uri ?? i.uri} />,
-              onSelect: () => openInSpotify(i.original_uri ?? i.uri, i.url),
+              onSelect: () => openTrackLink(i.original_uri ?? i.uri, i.url),
             },
             !done &&
               features.soulseek &&
@@ -486,8 +505,8 @@ export function WishlistView({
             <Heart className="h-8 w-8" />
             <div>Nothing here yet.</div>
             <div className="text-sm">
-              In the Spotify tab, use <b>+ Wishlist</b> on tracks you don’t
-              have, in a playlist or in Search. Or paste a set’s tracklist.
+              Use <b>+ Wishlist</b> on tracks you don’t have, or add a set’s
+              tracklist (Sets, or paste one here).
             </div>
           </div>
         )}
@@ -721,4 +740,3 @@ export function WishlistView({
     </div>
   );
 }
-

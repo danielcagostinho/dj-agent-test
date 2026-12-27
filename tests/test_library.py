@@ -195,8 +195,8 @@ def test_a_spotify_style_version_after_a_dash_is_read_as_the_version():
 
 
 def test_a_bare_featured_credit_at_the_end_of_a_title_is_dropped():
+    from dj_agent.catalogue import parse_title
     from dj_agent.library import _parse_filename
-    from dj_agent.spotify import parse_title
 
     t = _parse_filename("Dixon, Trikk, Tri_xon - MAD_NESS feat. Umar Bin Hassan of The Last Poets")
     assert t.title == "MAD_NESS"

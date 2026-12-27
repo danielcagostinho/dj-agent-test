@@ -8,18 +8,14 @@ import {
   History,
   Inbox,
   Library,
-  Loader2,
   ShieldCheck,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type AccountStatus, accountApi } from "@/features/account/api";
 import { SignInForm } from "@/features/account/SignIn";
-import { ReportProblem } from "@/features/feedback/ReportProblem";
-import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { Button } from "@/components/ui/button";
 import { type DownloadFormat, api } from "@/lib/api";
 import { DownloadPrefsFields } from "@/features/settings/DownloadPrefs";
-import { useSpotify } from "@/features/spotify/useSpotify";
 import { cn } from "@/lib/utils";
 
 /** Every onboarding step, in order. A step's id is recorded once the user gets
@@ -31,7 +27,6 @@ export const ONBOARDING_STEPS = [
   "staging",
   "downloads",
   "privacy",
-  "spotify",
 ] as const;
 export type StepId = (typeof ONBOARDING_STEPS)[number];
 type FlowStep = StepId | "done";
@@ -43,7 +38,6 @@ const LABELS: Record<FlowStep, string> = {
   staging: "Staging",
   downloads: "Downloads",
   privacy: "Privacy",
-  spotify: "Spotify",
   done: "Done",
 };
 
@@ -166,75 +160,6 @@ function FolderPicker({
       </div>
       {value && <TrackCount path={value} emptyHint={emptyHint} />}
     </div>
-  );
-}
-
-/** Optional: connect Spotify. Signing in happens in the browser. */
-function SpotifyStep({
-  onBack,
-  onNext,
-  canGoBack,
-}: {
-  onBack: () => void;
-  onNext: () => void;
-  canGoBack: boolean;
-}) {
-  const sp = useSpotify();
-  return (
-    <section className="space-y-6">
-      <div className="flex items-center gap-3">
-        <SpotifyIcon className="h-7 w-7" />
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Connect Spotify?
-        </h1>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Optional. See your Spotify playlists in the app, which tracks you
-        already have, and add or remove tracks. You sign in on Spotify’s site in
-        your browser; the app never sees your password. You can connect or
-        disconnect any time in Settings.
-      </p>
-      <div className="rounded-lg border border-border bg-card p-4 text-sm">
-        {sp.connected ? (
-          <p className="flex items-center gap-2 text-emerald-300">
-            <Check className="h-4 w-4" /> Connected as {sp.user?.display_name}
-          </p>
-        ) : sp.waiting ? (
-          <p className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Waiting for you to
-            approve in your browser…
-          </p>
-        ) : (
-          <Button variant="outline" onClick={() => void sp.connect()}>
-            <SpotifyIcon /> Connect Spotify
-          </Button>
-        )}
-        {sp.error && <p className="mt-2 text-red-300">{sp.error}</p>}
-        {sp.problem && !sp.waiting && !sp.connected && (
-          <div className="mt-3">
-            <ReportProblem problem={sp.problem} />
-          </div>
-        )}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        This test build can connect a limited number of Spotify accounts. If
-        yours isn’t on the list, Spotify will refuse the sign-in; just skip this
-        step.
-      </p>
-      <div className="flex justify-between">
-        <Button
-          variant="ghost"
-          className="-ml-4"
-          onClick={onBack}
-          disabled={!canGoBack}
-        >
-          <ArrowLeft className="h-4 w-4" /> Back
-        </Button>
-        <Button variant={sp.connected ? "default" : "ghost"} onClick={onNext}>
-          {sp.connected ? "Next" : "Skip"} <ArrowRight className="h-4 w-4" />
-        </Button>
-      </div>
-    </section>
   );
 }
 
@@ -558,10 +483,6 @@ export function OnboardingView({
                 </Button>
               </div>
             </section>
-          )}
-
-          {cur === "spotify" && (
-            <SpotifyStep onBack={back} onNext={next} canGoBack={step > 0} />
           )}
 
           {cur === "done" && (

@@ -25,6 +25,12 @@ export const accountApi = {
   signIn: (username: string, password: string) =>
     call<AccountStatus>("POST", "/api/account/sign-in", { username, password }),
   signOut: () => call<AccountStatus>("DELETE", "/api/account"),
+  /** Whether the app still has a Spotify sign-in saved from before it dropped
+   *  Spotify, and forgetting it. */
+  spotifyLeftover: () =>
+    getJSON<{ connected: boolean }>("/api/spotify/leftover"),
+  forgetSpotify: () =>
+    call<{ connected: boolean }>("POST", "/api/spotify/forget"),
   /** `logs`: attach the ends of the app's and Soulseek's logs. */
   report: (problem: string, note: string, logs: boolean) =>
     call<{ id: number | null }>("POST", "/api/report", { problem, note, logs }),

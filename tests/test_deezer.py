@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
+from dj_agent.catalogue import RateLimited
 from dj_agent.deezer import DeezerClient
-from dj_agent.spotify import RateLimited
 
 TRACK = {
     "id": 4417905121,
@@ -143,9 +143,9 @@ def test_deezers_quota_answer_is_waited_out_then_reported():
 
 
 def test_answers_are_kept_on_disk(tmp_path):
-    from dj_agent.spotify_cache import SpotifyCache
+    from dj_agent.catalogue_cache import CatalogueCache
 
-    cache = SpotifyCache(tmp_path / "c.sqlite")
+    cache = CatalogueCache(tmp_path / "c.sqlite")
     client, http = _client({"/search?": {"data": [TRACK]}}, cache=cache)
     client.search_tracks("glue")
     client.search_tracks("glue")

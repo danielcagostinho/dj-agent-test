@@ -133,35 +133,6 @@ def _signed_in(tmp_path):
     return a
 
 
-def test_proxy_searches_carry_the_sign_in(tmp_path):
-    from dj_agent.spotify import SpotifyClient
-    from tests.test_spotify import FakeHttp, _track
-
-    _signed_in(tmp_path)
-    http = FakeHttp()
-    http.on("GET", "/v1/search", body={"tracks": {"items": [_track(1)]}})
-    SpotifyClient(None, http=http, api_base="https://proxy.example/v1").search_tracks("bicep")
-    assert http.calls[0]["headers"]["Authorization"] == "Bearer tok"
-
-
-def test_a_refused_sign_in_on_a_search_asks_to_sign_in_again(tmp_path):
-    from dj_agent.spotify import SpotifyClient, SpotifyError
-    from tests.test_spotify import FakeHttp
-
-    a = _signed_in(tmp_path)
-    http = FakeHttp()
-    http.on(
-        "GET",
-        "/v1/search",
-        status=401,
-        body={"error": {"status": 401, "reason": "LOGIN", "message": "sign in again"}},
-    )
-    with pytest.raises(SpotifyError) as err:
-        SpotifyClient(None, http=http, api_base="https://proxy.example/v1").search_tracks("x")
-    assert "Sign in" in str(err.value)
-    assert a.status()["expired"] is True
-
-
 def test_youtube_lookups_carry_the_sign_in(tmp_path, monkeypatch):
     import io
 

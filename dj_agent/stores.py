@@ -14,8 +14,8 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
+from dj_agent.catalogue import parse_title
 from dj_agent.match import _version, normalize, same_artists
-from dj_agent.spotify import parse_title
 
 _ITUNES_SEARCH = "https://itunes.apple.com/search"
 

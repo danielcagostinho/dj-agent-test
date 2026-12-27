@@ -1,6 +1,6 @@
 """Reading pasted tracklists: a DJ set's track list, in the forms people copy
 them in (1001Tracklists, YouTube descriptions, notes), as (artist, title,
-version) to look up on Spotify.
+version) to look up in the catalogue.
 
 One track per line, "Artist - Title (Version)" (any dash). Numbering ("01.",
 "2)", "#3", or a bare "01 " when the whole list is numbered), timestamps,

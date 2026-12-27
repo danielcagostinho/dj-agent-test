@@ -14,7 +14,6 @@ import {
   Settings,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SpotifyIcon } from "@/components/SpotifyIcon";
 import { keepsDownloads } from "@/features/soulseek/keepsDownloads";
 import { api } from "@/lib/api";
 import { useFeatures } from "@/lib/useFeatures";
@@ -22,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { usePolling } from "@/lib/usePolling";
 
 export type ViewId =
-  | "spotify"
+  | "search"
   | "sets"
   | "wishlist"
   | "soulseek"
@@ -36,13 +35,13 @@ type NavItem = {
   icon: React.ComponentType<{ className?: string }>;
 };
 
-// The nav follows the music's path: tracks are found (Spotify playlists), new
+// The nav follows the music's path: tracks are found (search, sets), new
 // downloads land in Staging, then move into the Library.
 const GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Discover",
     items: [
-      { id: "spotify", label: "Spotify", icon: SpotifyIcon },
+      { id: "search", label: "Search", icon: Search },
       { id: "sets", label: "Sets", icon: Radio },
       { id: "wishlist", label: "Wishlist", icon: Heart },
     ],
@@ -87,21 +86,12 @@ export function Sidebar({
   const aside = useRef<HTMLElement>(null);
   // Soulseek (a feature flag) goes in Discover when it's on.
   const { features } = useFeatures();
-  // Spotify (a feature flag, off for now): without it the page is Search,
-  // itself behind the "search" flag; with neither, there's no page.
-  const withSpotify = GROUPS.map((g) => ({
+  // Search is behind the "search" flag: without it, there's no page.
+  const withSearch = GROUPS.map((g) => ({
     ...g,
-    items: g.items
-      .filter(
-        (it) => it.id !== "spotify" || features.spotify || features.search,
-      )
-      .map((it) =>
-        it.id === "spotify" && !features.spotify
-          ? { ...it, label: "Search", icon: Search }
-          : it,
-      ),
+    items: g.items.filter((it) => it.id !== "search" || features.search),
   }));
-  const groups = withSpotify.map((g) =>
+  const groups = withSearch.map((g) =>
     g.label === "Discover" && features.soulseek
       ? {
           ...g,

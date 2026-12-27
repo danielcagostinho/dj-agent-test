@@ -19,8 +19,8 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from dj_agent.catalogue import PROXY_BASE
 from dj_agent.config import DEFAULT_CONFIG_PATH
-from dj_agent.spotify import PROXY_URL
 from dj_agent.tracklist import parse_tracklist
 
 DEFAULT_SETS_PATH = Path(DEFAULT_CONFIG_PATH).parent / "sets.json"
@@ -143,7 +143,7 @@ def _proxy_search(url: str) -> dict:
 def search_youtube(query: str, *, http: Callable[[str], dict] = _proxy_search) -> list[dict]:
     """YouTube videos for a search (id, title, channel, image, published), via
     the proxy, which holds the key, caches for a day and limits searches."""
-    base = PROXY_URL.rstrip("/").removesuffix("/v1")
+    base = PROXY_BASE
     q = urllib.parse.urlencode({"q": query})
     return http(f"{base}/yt/search?{q}").get("items") or []
 
@@ -176,7 +176,7 @@ def fetch_youtube_sources(
     only when there are no chapters, "comment" (the top comment with the most
     timestamped tracks: tracklists are often posted or pinned there). Only
     those found."""
-    base = PROXY_URL.rstrip("/").removesuffix("/v1")
+    base = PROXY_BASE
     description = http(f"{base}/yt/video/{video_id}").get("description") or ""
     found = {
         "chapters": "\n".join(_timed_lines(description)),

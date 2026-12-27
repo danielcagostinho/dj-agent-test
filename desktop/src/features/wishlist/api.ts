@@ -1,6 +1,6 @@
 // The wishlist feature's calls to the sidecar (the shared helpers are in lib/http.ts).
 import { SoulseekFind } from "@/features/soulseek/api";
-import { SpotifyTrack, spotifyJSON } from "@/features/spotify/api";
+import { CatalogueTrack, catalogueJSON } from "@/features/catalogue/api";
 import { getJSON, sendJSON } from "@/lib/http";
 
 // ---- Wishlist ----------------------------------------------------------------------
@@ -30,10 +30,10 @@ export interface WishItem {
   got_at?: number;
   /** Soulseek (feature flag): watched daily, and when it was first found. */
   soulseek?: SoulseekFind;
-  /** "id": an unidentified track from a tracklist (no Spotify track; `uri` is
+  /** "id": an unidentified track from a tracklist (no catalogue track; `uri` is
    *  the app's own key), kept with the tracklist's link to check back on.
-   *  "manual": a track Spotify doesn't have, wished for as written.
-   *  "remix": a remix Spotify only has the original of (its details, the
+   *  "manual": a track the catalogue doesn't have, wished for as written.
+   *  "remix": a remix the catalogue only has the original of (its details, the
    *  remix's version; `original_uri` opens the original). */
   kind?: "id" | "manual" | "remix";
   original_uri?: string;
@@ -44,7 +44,7 @@ export interface WishItem {
   from_set?: { id: string; title: string; at: number | null };
   /** The saved sets that play it (or it was added from), A-Z. */
   in_sets?: { id: string; title: string }[];
-  /** Where it was added from, e.g. a Spotify playlist. */
+  /** Where it was added from, e.g. a tracklist. */
   source: {
     playlist_id?: string;
     playlist_name?: string | null;
@@ -67,9 +67,9 @@ export interface TracklistLine {
   id: boolean;
 }
 
-/** A tracklist line looked up on Spotify: the exact cut, else the original. */
+/** A tracklist line looked up on Deezer: the exact cut, else the original. */
 export interface TracklistMatch {
-  match: SpotifyTrack | null;
+  match: CatalogueTrack | null;
   kind: "exact" | "original" | null;
   owned: boolean;
   wished: boolean;
@@ -87,19 +87,19 @@ export const wishlistApi = {
   all: () =>
     getJSON<{ items: WishItem[] }>("/api/wishlist").then((r) => r.items),
   add: (
-    track: Omit<SpotifyTrack, "owned"> & { owned?: boolean },
+    track: Omit<CatalogueTrack, "owned"> & { owned?: boolean },
     source: WishItem["source"],
   ) =>
-    spotifyJSON<{ item: WishItem; added: boolean }>("POST", "/api/wishlist", {
+    catalogueJSON<{ item: WishItem; added: boolean }>("POST", "/api/wishlist", {
       track,
       source,
     }),
   remove: (uri: string) =>
-    spotifyJSON<{ removed: string }>("POST", "/api/wishlist/remove", { uri }),
+    catalogueJSON<{ removed: string }>("POST", "/api/wishlist/remove", { uri }),
   /** Look written wishes (lines not found before) up on Deezer, in the
    *  background: the same cut becomes that track, else the original's cover. */
-  lookup: () => spotifyJSON<WishLookup>("POST", "/api/wishlist/lookup"),
-  lookupState: () => spotifyJSON<WishLookup>("GET", "/api/wishlist/lookup"),
+  lookup: () => catalogueJSON<WishLookup>("POST", "/api/wishlist/lookup"),
+  lookupState: () => catalogueJSON<WishLookup>("GET", "/api/wishlist/lookup"),
   /** The tracks in a pasted tracklist, the first web link in it, and the
    *  set's name if the paste starts with one (as 1001Tracklists copies do). */
   parseTracklist: (text: string) =>
@@ -108,26 +108,24 @@ export const wishlistApi = {
       url: string | null;
       title: string | null;
     }>("POST", "/api/wishlist/tracklist/parse", { text }),
-  /** Look a line up (on Deezer; on Spotify when the matches go into a
-   *  Spotify playlist, which needs Spotify ids). */
-  matchLine: (t: TracklistLine, service: "deezer" | "spotify" = "deezer") =>
-    spotifyJSON<TracklistMatch>("POST", "/api/wishlist/tracklist/match", {
+  /** Look a line up on Deezer. */
+  matchLine: (t: TracklistLine) =>
+    catalogueJSON<TracklistMatch>("POST", "/api/wishlist/tracklist/match", {
       artist: t.artist,
       title: t.title,
       version: t.version,
-      service,
     }),
-  /** Spotify tracks, plus IDs to keep (these need `source.tracklist_url`). */
+  /** Catalogue tracks, plus IDs to keep (these need `source.tracklist_url`). */
   addMany: (
-    tracks: SpotifyTrack[],
+    tracks: CatalogueTrack[],
     source: WishItem["source"],
     ids: TracklistLine[] = [],
-    /** Tracks Spotify doesn't have, kept as written. */
+    /** Tracks the catalogue doesn't have, kept as written. */
     unmatched: TracklistLine[] = [],
-    /** Remixes Spotify only has the original of: the original + the remix. */
-    remixes: { track: SpotifyTrack; version: string }[] = [],
+    /** Remixes the catalogue only has the original of: the original + the remix. */
+    remixes: { track: CatalogueTrack; version: string }[] = [],
   ) =>
-    spotifyJSON<{ added: number }>("POST", "/api/wishlist/bulk", {
+    catalogueJSON<{ added: number }>("POST", "/api/wishlist/bulk", {
       tracks,
       ids,
       unmatched,
@@ -136,10 +134,10 @@ export const wishlistApi = {
     }),
   /** The arrived file is the right track. */
   confirm: (uri: string) =>
-    spotifyJSON<{ item: WishItem }>("POST", "/api/wishlist/confirm", { uri }),
+    catalogueJSON<{ item: WishItem }>("POST", "/api/wishlist/confirm", { uri }),
   /** The arrived file isn't the right track; it won't be matched again. */
   reject: (uri: string) =>
-    spotifyJSON<{ item: WishItem }>("POST", "/api/wishlist/reject", { uri }),
+    catalogueJSON<{ item: WishItem }>("POST", "/api/wishlist/reject", { uri }),
 };
 
 /** A wish whose track has turned up and hasn't been reviewed yet. */

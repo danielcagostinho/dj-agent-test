@@ -1,5 +1,5 @@
 // The library feature's calls to the sidecar (the shared helpers are in lib/http.ts).
-import { type SpotifyTrack, spotifyJSON } from "@/features/spotify/api";
+import { type CatalogueTrack, catalogueJSON } from "@/features/catalogue/api";
 import { API_BASE, AUTH, getJSON, sendJSON } from "@/lib/http";
 import type { StagingDetails } from "@/features/staging/api";
 import type { StagingForm } from "@/features/staging/StagingEditor";
@@ -17,10 +17,10 @@ export interface MetadataEntry {
   status: MetadataStatus;
   /** "exact": the same cut; "original": only the original of a remix/edit was found. */
   match: "exact" | "original" | null;
-  spotify: Omit<SpotifyTrack, "owned"> | null;
-  candidates: Omit<SpotifyTrack, "owned">[];
+  spotify: Omit<CatalogueTrack, "owned"> | null;
+  candidates: Omit<CatalogueTrack, "owned">[];
   checked_at?: number;
-  /** The user's own values, shown in preference to Spotify's. */
+  /** The user's own values, shown in preference to the catalogue's. */
   edits?: MetadataEdits;
   /** Genres from MusicBrainz for the matched recording (by its ISRC). */
   genres?: { isrc: string; names: string[] };
@@ -49,23 +49,26 @@ export const metadata = {
       "/api/metadata",
     ),
   scan: (mode: "missing" | "all") =>
-    spotifyJSON<ScanState>("POST", "/api/metadata/scan", { mode }),
-  stop: () => spotifyJSON<ScanState>("POST", "/api/metadata/scan/stop"),
+    catalogueJSON<ScanState>("POST", "/api/metadata/scan", { mode }),
+  stop: () => catalogueJSON<ScanState>("POST", "/api/metadata/scan/stop"),
   confirm: (
     path: string,
-    choice: { uri?: string; track?: Omit<SpotifyTrack, "owned"> } = {},
+    choice: { uri?: string; track?: Omit<CatalogueTrack, "owned"> } = {},
   ) =>
-    spotifyJSON<MetadataEntry>("POST", "/api/metadata/confirm", {
+    catalogueJSON<MetadataEntry>("POST", "/api/metadata/confirm", {
       path,
       ...choice,
     }),
   reject: (path: string) =>
-    spotifyJSON<MetadataEntry>("POST", "/api/metadata/reject", { path }),
+    catalogueJSON<MetadataEntry>("POST", "/api/metadata/reject", { path }),
   edit: (path: string, fields: MetadataEdits) =>
-    spotifyJSON<MetadataEntry>("POST", "/api/metadata/edit", { path, fields }),
+    catalogueJSON<MetadataEntry>("POST", "/api/metadata/edit", {
+      path,
+      fields,
+    }),
   /** Accept every suggestion that's the same cut (not "original version only"). */
   confirmExact: () =>
-    spotifyJSON<{ confirmed: number }>("POST", "/api/metadata/confirm-exact"),
+    catalogueJSON<{ confirmed: number }>("POST", "/api/metadata/confirm-exact"),
 };
 
 // ---- Quality check -------------------------------------------------------------
@@ -225,9 +228,9 @@ export const importApi = {
     items: {
       path: string;
       rename: string | null;
-      /** Accepted Spotify details: saved as the copy's metadata. */
-      spotify?: SpotifyTrack | null;
-      /** "original": Spotify only has the original of this file's cut. */
+      /** Accepted catalogue details: saved as the copy's metadata. */
+      spotify?: CatalogueTrack | null;
+      /** "original": the catalogue only has the original of this file's cut. */
       spotify_match?: "exact" | "original";
     }[],
     folder: string,

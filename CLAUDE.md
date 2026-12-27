@@ -39,7 +39,7 @@ See README.md for the layout and commands.
   non-GET route; all others write the app's own files.
 - **Frontend layout** (`desktop/src`): by feature. `app/` is the shell (App,
   Sidebar); `features/<name>/` holds one feature's pages, components, hooks and
-  helpers (library, staging, wishlist, sets, soulseek, search, spotify,
+  helpers (library, staging, wishlist, sets, soulseek, search, catalogue, account,
   tracklists, settings, player, feedback); `components/` is only what several
   features share (`ui/` primitives, icons); `lib/` is shared helpers. Calls to
   the sidecar: each feature's in `features/<name>/api.ts`, the core ones (settings,
@@ -66,9 +66,9 @@ See README.md for the layout and commands.
   restarts; the Library lists them first when no column sort is set. Desktop unit
   tests: `npm --prefix desktop test` (`node --test`, plain-TS modules only).
 - **Sidecar layout** (`api/`): `server.py` is the app (security, settings,
-  library, staging, quality, import, Spotify, metadata) and includes the route
+  library, staging, quality, import, catalogue, account, metadata) and includes the route
   groups `sets_routes.py`, `wishlist_routes.py` and `soulseek_routes.py`. What
-  several groups use (the wishlist and sets stores, the Deezer and Spotify
+  several groups use (the wishlist and sets stores, the Deezer
   clients and their cache, the library index) is in `shared.py`; route modules
   never import the server. Tests patch the module that owns a thing; route
   modules read the config through `server.load_config` (tests/conftest.py).
@@ -85,12 +85,12 @@ See README.md for the layout and commands.
   set's name and its short link is found. `n` is the set's own number (a `w/`
   track shares it); IDs (`ID - ID`, `(ID Remix)`) are never de-duplicated. The
   window matches lines one by one (`/api/wishlist/tracklist/match`, `lookup()`),
-  two at a time; long Spotify waits come back as 429s. IDs are kept as
+  two at a time; long catalogue waits come back as 429s. IDs are kept as
   `kind: "id"` wishes only with an http(s) tracklist link to check back on.
 - **Filename convention:** `Artist - Title (Version).ext`. A trailing parenthetical
   is a version only if it reads like one (mix/remix/edit/extended/vip/dub/…);
   other parens stay in the title. `feat.` credits are stripped, bracketed or
-  bare at the end of a title ("Title feat. X"). A Spotify-style
+  bare at the end of a title ("Title feat. X"). A catalogue-style
   dash ending that reads like a version ("Title - X Remix (X Extended Remix)") is
   the version. For "do I have it?" (`LibraryIndex`), owning an extended cut
   covers the shorter one (Extended Mix → original, "X Extended Remix" → "X
@@ -127,36 +127,32 @@ on launch the app shows only the steps not in it (`ONBOARDING_STEPS` in
 there: existing users will see just that step. Never rename or reuse an id. Configs
 from before this was tracked count `welcome`/`library`/`staging` as done.
 
-## Spotify
+## Spotify: removed
 
-`dj_agent/spotify.py`: PKCE sign-in (no secret; Client ID baked in, override with
-`DJ_AGENT_SPOTIFY_CLIENT_ID`), tokens in `~/.dj-agent-test-app/spotify.json`
-(mode 600), and the playlist calls on the **post-February-2026 Web API**:
-`/me/playlists`, `/playlists/{id}/items` (track under `item`), `POST /me/playlists`,
-`DELETE /me/library?uris=spotify:playlist:…` to remove a playlist, search max 10.
-The app is on Spotify's **Personal tier**: the owner plus 5 allowlisted users.
-The browser returns to the sidecar's `/callback`, the only route exempt from the
-launch token (the single-use sign-in `state` guards it). `dj_agent/match.py`
-marks tracks already in the library (strict versions; "Original Mix" = none).
-Users can hide playlists from the app (`Config.hidden_playlists`,
-`PUT /api/settings/hidden-playlists`): the app's own setting, never a Spotify
-change. Anything that removes from Spotify (a playlist, a track from a playlist)
-asks for confirmation first.
+The app no longer uses Spotify (Dec 2026): no sign-in, playlists, Spotify
+search or "Make Spotify playlist", and the Worker has no Spotify routes or
+secret. Older wishes keep their `spotify:track:` uris and links. Someone who
+connected Spotify in an older version still has `spotify.json`: Settings →
+Account offers Disconnect (`POST /api/spotify/forget` deletes it;
+`GET /api/spotify/leftover` says whether it's there) and links to Spotify's
+Manage apps page, since only Spotify can take away the app's access. Library
+metadata and wishlist entries still call their catalogue match `"spotify"`
+(a field name; the data is Deezer's).
 
 ## Metadata, genres, reports
 
-- `dj_agent/metadata.py`: per-file Spotify match (exact cut, else the original
+- `dj_agent/metadata.py`: per-file catalogue (Deezer) match (exact cut, else the original
   of a remix/edit, never another cut), review store keyed by library-relative
   path, user edits (album/release date/label/genre) that survive rescans, and a
   resumable, paced background scan (`MetadataScanner`). Label comes from the
-  Spotify album; Spotify no longer shares genres.
+  catalogue's album; genres from MusicBrainz.
 - `dj_agent/musicbrainz.py`: genres by ISRC (recording, else artist), ~1 req/s,
   identifies the app in its User-Agent, retries "busy". Genres are stored with
   the ISRC they came from.
-- Problem reports: the window posts to Web3Forms (free tier is browser-only)
-  after `POST /api/feedback/reserve` grants a slot (`dj_agent/feedback.py`: 1
-  per 2 min, 3 per day). Settings come from `desktop/.env.production`
-  (`VITE_WEB3FORMS_KEY`, optional `VITE_FEEDBACK_EMAIL`); never hard-code the
+- Problem reports: Settings → Account → Report a problem (signed-in testers):
+  `POST /api/report` sends the note and, if ticked, the ends of
+  `logs/sidecar.log` and `slskd/slskd.log` (`account.collect_logs`) to the
+  Worker, filed under the tester (see the Worker section). Never hard-code the
   developer's email in source.
 
 ## Saved sets
@@ -346,22 +342,17 @@ Every track lookup (search, artist and release pages, tracklist matching, the
 metadata scan, Import) goes to Deezer's public API (`dj_agent/deezer.py`,
 `server.catalogue`, routes `/api/catalogue/*`), asked from each user's own computer: no key, no shared
 quota (about 50 requests / 5 s per user; its "quota" error is waited out).
-Answers use the app's Spotify-shaped track/release dicts with
+Answers use the app's track/release dicts with
 `uri: "deezer:track:<id>"`, Deezer links and `source: "deezer"`, cached on disk
-(`SpotifyCache`, `server.catalogue_cache`). Spotify is only for the user's playlists, and for matching a
-set's tracklist into a Spotify playlist (`service: "spotify"`), which needs
-Spotify ids. Why: Spotify's Personal tier caps an app at 5 users and one shared
+(`CatalogueCache`, `server.catalogue_cache`). Why not Spotify: its Personal tier caps an app at 5 users and one shared
 quota, and its Business tier needs a registered business (Dec 2026). The window
 labels links by service (`ServiceIcon`, `serviceOf(uri)`); wishes take
-`deezer:track:` and `spotify:track:` uris (`_is_catalogue_track`); main.cjs opens only
-well-formed Spotify and Deezer links. Wishes match a track by title, version and
+`deezer:track:` and (older) `spotify:track:` uris (`_is_catalogue_track`); main.cjs
+(`open-link`) opens only well-formed Spotify and Deezer links. Wishes match a track by title, version and
 any shared credited artist.
 
-Spotify itself is behind the `spotify` feature flag (off for now, Settings →
-Experimental): without it the Discover page is "Search" (Deezer), itself
-behind the `search` flag (off: no page in the nav), and the
-playlists, Spotify sign-in (Settings, onboarding step) and "Make playlist" on
-sets are hidden. Deezer covers: main.cjs redirects the window's dzcdn.net image
+The Search page (Deezer) is behind the `search` flag (off: no page in the
+nav). Deezer covers: main.cjs redirects the window's dzcdn.net image
 requests to the sidecar (`/api/cover`, `dj_agent/covers.py`: two at a time,
 refusals retried, kept on disk), since Deezer's image server refuses VPN and
 datacenter addresses. Known covers (wishlist, metadata matches) are saved ahead
@@ -369,27 +360,34 @@ in the background (`prefetch`, at launch and every 30 min, stopping at the
 first refusal), so they still show on a VPN.
 Never dress requests up as Deezer's own site to get round a refusal.
 
-## Search without connecting (worker/)
+## The proxy, tester accounts and reports (worker/)
 
-`worker/` is a Cloudflare Worker (`dj-agent-test-spotify`) that holds the
-Spotify **client secret** (a Cloudflare secret; never in the repo or app) and
-forwards only public catalogue GETs (`/v1/search`, `/v1/artists/{id}`,
-`/v1/artists/{id}/albums`, `/v1/albums/{id}`) with an app-only token. Rate limits:
-60/min per IP, 300/min overall; edge cache 10 min to 1 day; pauses on
-QUOTA_EXCEEDED. Requests need `X-DJ-Agent-Client` and a non-default User-Agent
-(Cloudflare blocks Python's). Tests: `npm --prefix worker test`. Deploy:
-`npx --prefix worker wrangler deploy` (logged in with Workers-only scopes).
+`worker/` is a Cloudflare Worker (named `dj-agent-test-spotify` from its
+Spotify days; renaming changes the address older versions use) holding the
+YouTube key (a Cloudflare secret): `/yt/video`, `/yt/comments`, `/yt/search`.
+Rate limits: 60/min per tester (else per address), 300/min overall; edge cache
+a day; YouTube search 5/min and pauses when the allowance runs out. Requests
+need `X-DJ-Agent-Client` and a non-default User-Agent (Cloudflare blocks
+Python's). Tests: `npm --prefix worker test`. Deploy:
+`npx --prefix worker wrangler deploy`.
 
-In the sidecar, `public_client()` uses the user's own sign-in if connected, else
-the proxy (`spotify.PROXY_URL`, override with `DJ_AGENT_SPOTIFY_PROXY`). Only
-catalogue routes use it; playlists and the metadata scan need a connection.
-`dj_agent/spotify_cache.py` keeps catalogue answers on disk (search 1h, artist
-releases 6h, artists/releases 1 day). Every Spotify request spends the developer
-account's shared quota: artist pages load one page of releases ("Show all" for
-the rest), and new features should cache before they call. Through the proxy an
-artist page is one request: `/dj/artist/{id}` bundles the artist, first releases
-and the Popular searches, cached at the edge for a day (partial answers, e.g.
-releases rate-limited, are `no-store`, which the app's disk cache honours).
+Tester accounts (D1 `dj-agent-testers`, `worker/schema.sql`): the developer
+makes them with `node worker/scripts/testers.mjs add <name>` (prints the
+password once; PBKDF2-hashed). `POST /auth/login` returns an HMAC token
+(`SESSION_SECRET`) carrying the password generation, so a reset or disable
+ends it. The app (`dj_agent/account.py`) keeps the token in `account.json`
+(mode 600, never the password) and sends it on every proxy request; signing in
+is required (onboarding step, asked again at launch when signed out; a 401
+"LOGIN" from the Worker drops the token). `REQUIRE_LOGIN = "true"` in
+wrangler.toml makes the Worker refuse unsigned requests: turn it on once
+testers run a version that signs in. Usage is counted per tester, day and kind
+(`usage`), last seen and app version kept; reports (`POST /report`, 20/day,
+logs ≤ 400k chars kept from the end) in `reports`. Read them with
+`testers.mjs list | usage | reports | report <id>`.
+
+In the sidecar, `catalogue.PROXY_BASE` is the Worker (override with
+`DJ_AGENT_PROXY`). `dj_agent/catalogue_cache.py` keeps catalogue answers on
+disk.
 
 ## Updates
 

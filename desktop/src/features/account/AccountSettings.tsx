@@ -1,6 +1,7 @@
-// Settings → Account: the tester's sign-in, and "Report a problem" (with the
-// app's logs if they agree), sent to the developer under their name.
-import { Check, Loader2, Send } from "lucide-react";
+// Settings → Account: the tester's sign-in, "Report a problem" (with the
+// app's logs if they agree), sent to the developer under their name, and, for
+// anyone who connected Spotify before the app dropped it, a way to disconnect.
+import { Check, ExternalLink, Loader2, Send } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { type AccountStatus, accountApi } from "@/features/account/api";
@@ -46,6 +47,59 @@ export function AccountSettings() {
         )}
       </div>
       {status.signed_in && <ReportForm />}
+      <SpotifyLeftover />
+    </div>
+  );
+}
+
+const SPOTIFY_APPS = "https://www.spotify.com/account/apps/";
+
+/** Shown only if a Spotify sign-in from an earlier version is still saved. */
+function SpotifyLeftover() {
+  const [connected, setConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void accountApi
+      .spotifyLeftover()
+      .then((r) => setConnected(r.connected))
+      .catch(() => {});
+  }, []);
+  if (!connected) return null;
+  async function disconnect() {
+    setBusy(true);
+    try {
+      setConnected((await accountApi.forgetSpotify()).connected);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="text-sm font-medium text-foreground">Spotify</div>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Spotify is no longer part of the app. You connected it before:
+        Disconnect removes the app’s saved Spotify sign-in from this computer.
+        To also remove the app’s access from your Spotify account, open
+        Spotify’s Manage apps page.
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void disconnect()}
+        >
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+          Disconnect Spotify
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => window.open(SPOTIFY_APPS, "_blank")}
+        >
+          <ExternalLink className="h-3.5 w-3.5" /> Open Spotify’s Manage apps
+        </Button>
+      </div>
     </div>
   );
 }

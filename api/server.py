@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hmac
-import html
 import os
 import threading
 import time
@@ -21,7 +20,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from api import sets_routes, shared, wishlist_routes
@@ -31,6 +30,7 @@ from dj_agent import app as dj
 from dj_agent import importer, quality, tags
 from dj_agent import staging as staging_mod
 from dj_agent.analysis import AnalysisCache, AnalysisScanner
+from dj_agent.catalogue import CatalogueError, RateLimited
 from dj_agent.config import (
     DEFAULT_CONFIG_PATH,
     complete_onboarding_steps,
@@ -40,7 +40,6 @@ from dj_agent.config import (
     set_download_prefs,
     set_feature,
     set_history,
-    set_playlist_hidden,
     set_rekordbox_cues,
     set_rekordbox_missing,
     set_rekordbox_set,
@@ -49,7 +48,6 @@ from dj_agent.config import (
 from dj_agent.covers import CoverCache
 from dj_agent.covers import prefetch as prefetch_covers
 from dj_agent.cues import CueCache, clean_prefs, is_acapella, place
-from dj_agent.feedback import FeedbackThrottle
 from dj_agent.library import (
     FilesystemLibrary,
     _parse_filename,
@@ -67,11 +65,6 @@ from dj_agent.rekordbox import (
     write_silence,
 )
 from dj_agent.remixes import find_remixes, shorter_cuts
-from dj_agent.spotify import (
-    NotConnected,
-    RateLimited,
-    SpotifyError,
-)
 from dj_agent.stores import ItunesStore
 from dj_agent.updates import UpdateChecker, is_newer
 
@@ -87,7 +80,6 @@ TOKEN_ENV = "DJ_AGENT_API_TOKEN"
 TOKEN_HEADER = "X-DJ-Agent-Token"
 # DNS rebinding reaches 127.0.0.1 under an attacker's hostname — only answer to ours.
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
-SPOTIFY_CALLBACK = "/callback"
 
 
 # Middleware registered before CORS sits inside it, so CORS stays the outer layer:
@@ -96,9 +88,7 @@ SPOTIFY_CALLBACK = "/callback"
 @api.middleware("http")
 async def require_launch_token(request: Request, call_next):
     expected = os.environ.get(TOKEN_ENV)
-    # Spotify's sign-in sends the browser back here, which can't carry the token;
-    # the sign-in's single-use `state` (checked in the route) protects it instead.
-    if expected and request.url.path != SPOTIFY_CALLBACK:
+    if expected:
         supplied = request.headers.get(TOKEN_HEADER) or request.query_params.get("token") or ""
         if not hmac.compare_digest(supplied.encode(), expected.encode()):
             return JSONResponse({"detail": "missing or invalid token"}, status_code=401)
@@ -201,19 +191,6 @@ def settings_onboarding(progress: OnboardingIn) -> dict:
     """Mark onboarding steps as done, so a later version shows only new ones."""
     complete_onboarding_steps(progress.completed)
     return dj.settings_status()
-
-
-class HiddenPlaylistIn(BaseModel):
-    id: str
-    hidden: bool
-
-
-@api.put("/api/settings/hidden-playlists")
-def settings_hidden_playlists(choice: HiddenPlaylistIn) -> dict:
-    """Hide a Spotify playlist from the app's lists, or show it again. Saved in
-    the app's own config; nothing changes on Spotify."""
-    cfg = set_playlist_hidden(choice.id, choice.hidden)
-    return {"hidden_playlists": cfg.hidden_playlists}
 
 
 update_checker = UpdateChecker()
@@ -1107,26 +1084,20 @@ def audio(path: str) -> FileResponse:
     return FileResponse(str(served), media_type=mime)
 
 
-# ---- Spotify -----------------------------------------------------------------
-# Talks to Spotify on the user's behalf: reads and edits their playlists. Never
-# touches the user's files; "owned" flags come from a filename-only library scan.
-
-# Why the last sign-in didn't work (shown in the app), until a new one starts.
-_signin_problem: dict | None = None
+# ---- Catalogue (Deezer) ----------------------------------------------------------
+# Track lookups; "owned" flags come from a filename-only library scan.
 
 
-@api.exception_handler(SpotifyError)
-async def spotify_error(_: Request, exc: SpotifyError) -> JSONResponse:
-    if isinstance(exc, NotConnected):
-        return JSONResponse({"detail": str(exc), "code": "not_connected"}, status_code=401)
+@api.exception_handler(CatalogueError)
+async def catalogue_error(_: Request, exc: CatalogueError) -> JSONResponse:
     if isinstance(exc, RateLimited):
         return JSONResponse(
             {"detail": str(exc), "code": "quota_exceeded" if exc.quota else "rate_limited"},
             status_code=429,
             headers={"Retry-After": str(exc.retry_after)},
         )
-    status = exc.status if exc.status in (400, 403, 404) else 502
-    return JSONResponse({"detail": str(exc), "code": "spotify_error"}, status_code=status)
+    status = exc.status if exc.status in (400, 401, 403, 404) else 502
+    return JSONResponse({"detail": str(exc), "code": "catalogue_error"}, status_code=status)
 
 
 def _with_owned(tracks: list[dict]) -> list[dict]:
@@ -1134,142 +1105,24 @@ def _with_owned(tracks: list[dict]) -> list[dict]:
     return [{**t, "owned": bool(idx and idx.owns(t))} for t in tracks]
 
 
-def _not_connected(problem: dict | None = None) -> dict:
-    return {
-        "connected": False,
-        "user": None,
-        "public_search": shared.proxy_client() is not None,
-        **(problem or {}),
-    }
+# ---- Spotify, from before: the app no longer uses it ------------------------------
+# Someone who connected Spotify in an older version still has its sign-in saved
+# (spotify.json): the window offers to delete it (and links to Spotify's own
+# page for taking away the app's access, which only Spotify can do).
+
+SPOTIFY_TOKENS = Path(DEFAULT_CONFIG_PATH).parent / "spotify.json"
 
 
-@api.get("/api/spotify/status")
-def spotify_status() -> dict:
-    if not shared.spotify_auth.connected():
-        return _not_connected(_signin_problem)
-    try:
-        return {"connected": True, "user": shared.spotify_client().me(), "public_search": True}
-    except NotConnected:
-        return _not_connected()
-    except SpotifyError as err:
-        if err.status == 403:
-            # Signed in, but Spotify refuses this account: on the Personal tier
-            # that means it isn't on the app's allowlist. Sign out so a retry
-            # after being added starts clean.
-            shared.spotify_auth.disconnect()
-            shared.reset_spotify_client()
-            return _not_connected({"problem": "not_allowed"})
-        raise
+@api.get("/api/spotify/leftover")
+def spotify_leftover() -> dict:
+    return {"connected": SPOTIFY_TOKENS.exists()}
 
 
-@api.post("/api/spotify/connect")
-def spotify_connect(request: Request) -> dict:
-    """Start signing in. The app opens `auth_url` in the browser; Spotify sends the
-    user back to this sidecar's /callback on the same loopback port."""
-    global _signin_problem
-    _signin_problem = None
-    redirect_uri = f"http://127.0.0.1:{request.url.port}{SPOTIFY_CALLBACK}"
-    return {"auth_url": shared.spotify_auth.begin(redirect_uri)}
-
-
-def _callback_page(title: str, message: str, status: int) -> HTMLResponse:
-    body = (
-        "<!doctype html><meta charset='utf-8'><title>dj-agent-test</title>"
-        "<body style='font-family:system-ui;background:#0f0f11;color:#eee;"
-        "display:grid;place-items:center;height:100vh;margin:0'>"
-        f"<div style='text-align:center'><h1>{html.escape(title)}</h1>"
-        f"<p>{html.escape(message)}</p></div>"
-    )
-    return HTMLResponse(body, status_code=status)
-
-
-@api.get(SPOTIFY_CALLBACK)
-def spotify_callback(code: str | None = None, state: str | None = None, error: str | None = None):
-    global _signin_problem
-    if error or not code or not state:
-        reason = (error or "no_code")[:64]
-        _signin_problem = {"problem": "sign_in_failed", "detail": reason}
-        return _callback_page(
-            "Spotify was not connected",
-            "Close this tab and go back to the app: it explains what happened.",
-            400,
-        )
-    try:
-        shared.spotify_auth.complete(code, state)
-    except SpotifyError:
-        _signin_problem = {"problem": "sign_in_failed", "detail": "exchange_failed"}
-        return _callback_page(
-            "Spotify was not connected",
-            "Close this tab and go back to the app: it explains what happened.",
-            400,
-        )
-    shared.reset_spotify_client()
-    return _callback_page(
-        "Spotify connected", "You can close this tab and go back to the app.", 200
-    )
-
-
-@api.post("/api/spotify/disconnect")
-def spotify_disconnect() -> dict:
-    shared.spotify_auth.disconnect()
-    shared.reset_spotify_client()
-    return {"connected": False, "user": None}
-
-
-@api.get("/api/spotify/playlists")
-def spotify_playlists() -> dict:
-    hidden = set(load_config().hidden_playlists)
-    lists = shared.spotify_client().playlists()
-    return {"playlists": [{**p, "hidden": p["id"] in hidden} for p in lists]}
-
-
-class NewPlaylistIn(BaseModel):
-    name: str
-    public: bool = False
-    description: str | None = None
-    uris: list[str] = []  # tracks to start it with, in order (e.g. a set's)
-
-
-@api.post("/api/spotify/playlists")
-def spotify_create_playlist(new: NewPlaylistIn) -> dict:
-    name = new.name.strip()[:100]
-    if not name:
-        raise HTTPException(status_code=400, detail="a playlist needs a name")
-    if any(not u.startswith("spotify:track:") for u in new.uris):
-        raise HTTPException(status_code=400, detail="only Spotify tracks can be added")
-    client = shared.spotify_client()
-    created = client.create_playlist(name, public=new.public, description=new.description)
-    if new.uris:
-        client.add_items(created["id"], new.uris)
-        created = {**created, "total": len(new.uris)}
-    return created
-
-
-@api.delete("/api/spotify/playlists/{playlist_id}", status_code=204)
-def spotify_remove_playlist(playlist_id: str) -> Response:
-    shared.spotify_client().remove_playlist(playlist_id)
-    return Response(status_code=204)
-
-
-@api.get("/api/spotify/playlists/{playlist_id}/items")
-def spotify_playlist_items(playlist_id: str) -> dict:
-    return {"tracks": _with_owned(shared.spotify_client().playlist_items(playlist_id))}
-
-
-class UrisIn(BaseModel):
-    uris: list[str]
-
-
-@api.post("/api/spotify/playlists/{playlist_id}/items", status_code=204)
-def spotify_add_items(playlist_id: str, items: UrisIn) -> Response:
-    shared.spotify_client().add_items(playlist_id, items.uris)
-    return Response(status_code=204)
-
-
-@api.delete("/api/spotify/playlists/{playlist_id}/items", status_code=204)
-def spotify_remove_items(playlist_id: str, items: UrisIn) -> Response:
-    shared.spotify_client().remove_items(playlist_id, items.uris)
-    return Response(status_code=204)
+@api.post("/api/spotify/forget")
+def spotify_forget() -> dict:
+    """Delete the app's saved Spotify sign-in (the app's own file only)."""
+    SPOTIFY_TOKENS.unlink(missing_ok=True)
+    return {"connected": False}
 
 
 @api.get("/api/catalogue/artists/{artist_id}")
@@ -1279,7 +1132,7 @@ def catalogue_artist(artist_id: str, groups: str = "album,single,appears_on") ->
 
 @api.get("/api/catalogue/artists/{artist_id}/tracks")
 def catalogue_artist_tracks(artist_id: str, name: str) -> dict:
-    """The artist's popular songs (search-ranked; Spotify blocks real top tracks)."""
+    """The artist's popular songs (search-ranked)."""
     return {"tracks": _with_owned(shared.catalogue.artist_tracks(artist_id, name, 20))}
 
 
@@ -1301,9 +1154,9 @@ def catalogue_search_preview(q: str) -> dict:
 
 
 @api.get("/api/catalogue/search")
-def catalogue_search(q: str, offset: int = 0, service: str = "deezer") -> dict:
-    """Track search: Deezer, or Spotify for tracks going into a Spotify playlist."""
-    client = shared.public_client() if service == "spotify" else shared.catalogue
+def catalogue_search(q: str, offset: int = 0) -> dict:
+    """Track search (Deezer)."""
+    client = shared.catalogue
     tracks = client.search_tracks(q, offset) if offset else client.search_tracks(q)
     return {"tracks": _with_owned(tracks)}
 
@@ -1449,25 +1302,6 @@ api.include_router(wishlist_routes.router)
 # ---- Saved sets and For you: api/sets_routes.py -------------------------------
 
 api.include_router(sets_routes.router)
-
-
-# ---- Feedback ------------------------------------------------------------------
-# The window sends tester reports to the form service itself (its free tier only
-# takes browser submissions); it must reserve a slot here first.
-
-feedback_throttle = FeedbackThrottle()
-
-
-@api.post("/api/feedback/reserve")
-def feedback_reserve() -> JSONResponse:
-    allowed, wait = feedback_throttle.reserve()
-    if allowed:
-        return JSONResponse({"allowed": True})
-    return JSONResponse(
-        {"allowed": False, "retry_after": wait},
-        status_code=429,
-        headers={"Retry-After": str(wait)},
-    )
 
 
 # ---- Account (worker/ sign-in) and problem reports with logs ------------------

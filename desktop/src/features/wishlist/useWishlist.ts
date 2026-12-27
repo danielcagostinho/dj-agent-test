@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type SpotifyTrack } from "@/features/spotify/api";
+import { type CatalogueTrack } from "@/features/catalogue/api";
 import { type WishItem, wishlistApi } from "@/features/wishlist/api";
 
 // Same cut = same first artist, title and version (mirrors dj_agent/wishlist.py),
-// so a track Spotify lists under another ID still shows as already wished.
+// so a track the catalogue lists under another ID still shows as already wished.
 const norm = (s: string | null | undefined) =>
   (s ?? "")
     .normalize("NFKD")
@@ -46,11 +46,11 @@ export function useWishlist() {
     return m;
   }, [items]);
 
-  /** The wish for this Spotify track (same ID or same cut), if any. */
-  const wishFor = (t: SpotifyTrack) =>
+  /** The wish for this catalogue track (same ID or same cut), if any. */
+  const wishFor = (t: CatalogueTrack) =>
     items?.find((i) => i.uri === t.uri) ?? byIdentity.get(identity(t)) ?? null;
 
-  async function add(t: SpotifyTrack, source: WishItem["source"]) {
+  async function add(t: CatalogueTrack, source: WishItem["source"]) {
     setError(null);
     try {
       const { item } = await wishlistApi.add(t, source);

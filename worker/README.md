@@ -1,20 +1,45 @@
-# dj-agent-test search proxy
+# dj-agent-test proxy
 
-A Cloudflare Worker that lets the desktop app search Spotify, and browse artists
-and releases, without the user connecting their own Spotify account.
+A Cloudflare Worker the desktop app talks to for:
 
-- Holds the Spotify app's **client secret** as a Cloudflare secret and uses
-  app-only (client credentials) tokens. The secret is never in this repo.
-- Forwards only public catalogue GETs: search, artists, an artist's releases,
-  releases. Nothing personal (no profiles or playlists).
-- Rate limits: 60 requests/min per IP, 300/min overall (Cloudflare rate limiting).
-- Caches answers at the edge (search 10 min, artists and releases up to a day).
-- If Spotify reports the quota is used up, stops calling it until it resets.
-- Stores nothing about anyone.
+- **YouTube lookups:** a video's description (a saved set's chapters), its top
+  comments (tracklists are often posted there) and video search (finding sets to
+  save). The YouTube Data API key is a Cloudflare secret; it's never in the app.
+  Answers are cached at the edge, and searching pauses when YouTube says the
+  day's allowance is used up.
+- **Tester accounts:** testers sign in once with an account you make
+  (`scripts/testers.mjs`); the app sends the token with every request. With
+  `REQUIRE_LOGIN = "true"` nothing is answered without one.
+- **Usage and reports:** requests are counted per tester, day and kind (not what
+  they searched), and testers can send problem reports with the app's logs.
 
-```bash
-npm test                                       # node --test, no network
-npx wrangler login --scopes account:read user:read workers:write workers_scripts:write
+Rate-limited per tester (or address) and overall.
+
+The name still says "spotify": the Worker began as a Spotify search proxy, and
+renaming it would change the address older app versions use.
+
+## Set up (once)
+
+```sh
+npx wrangler d1 create dj-agent-testers          # put its id in wrangler.toml
+npx wrangler d1 execute dj-agent-testers --remote --file schema.sql
+npx wrangler secret put YOUTUBE_API_KEY          # paste at the prompt
+npx wrangler secret put SESSION_SECRET           # any long random string
 npx wrangler deploy
-npx wrangler secret put SPOTIFY_CLIENT_SECRET  # paste at the prompt, never on the command line
+```
+
+## Testers
+
+```sh
+node scripts/testers.mjs add <username> [note]   # prints their password once
+node scripts/testers.mjs list                    # last seen, app version, usage
+node scripts/testers.mjs reports                 # problem reports
+node scripts/testers.mjs report <id>             # one report; logs saved to a file
+node scripts/testers.mjs reset|disable|enable <username>
+```
+
+## Tests
+
+```sh
+npm test
 ```

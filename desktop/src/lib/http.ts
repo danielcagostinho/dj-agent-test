@@ -10,7 +10,7 @@ declare global {
       apiToken: string;
       pickFolder?: () => Promise<string | null>;
       pickRekordboxXml?: () => Promise<string | null>;
-      openSpotify?: (
+      openLink?: (
         uri: string | null,
         url: string | null,
       ) => Promise<"app" | "web" | false>;
@@ -46,7 +46,6 @@ declare global {
   }
 }
 
-
 // Outside Electron (the Vite dev server in a browser) talk to the dev sidecar.
 export const API_BASE = window.djAgent?.apiBase ?? "http://127.0.0.1:8766";
 // Per-launch secret the sidecar requires on every request (see api/server.py).
@@ -55,7 +54,6 @@ export const AUTH = { "X-DJ-Agent-Token": API_TOKEN };
 // For <audio>/<img> src URLs, which can't carry headers.
 export const withToken = (url: string) =>
   `${url}&token=${encodeURIComponent(API_TOKEN)}`;
-
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -97,6 +95,5 @@ export async function sendJSON<T>(
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
-
 
 export const enc = encodeURIComponent;

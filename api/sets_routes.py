@@ -274,7 +274,7 @@ def _page_sources(link: dict, details: dict | None = None) -> dict[str, str]:
 @router.get("/api/sets/{set_id}/status")
 def sets_status(set_id: str) -> dict:
     """For each track in a set's tracklist: already in the library, or on the
-    wishlist? By name (as the library's In library marks), no Spotify calls."""
+    wishlist? By name (as the library's In library marks), no catalogue calls."""
     s = next((x for x in shared.sets.all() if x["id"] == set_id), None)
     if not s:
         raise HTTPException(status_code=404, detail="no such set")

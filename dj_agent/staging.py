@@ -15,9 +15,9 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+from dj_agent.catalogue import parse_title
 from dj_agent.importer import _drop_track_number, _free, _inside, tidy_name
 from dj_agent.library import AUDIO_EXTENSIONS, _parse_filename
-from dj_agent.spotify import parse_title
 from dj_agent.tagging import embed_cover, prune_backups, read_full_tags, write_tags
 
 # Promo junk download sites add to names: [FREE DOWNLOAD], (Free DL), [OUT NOW]…
