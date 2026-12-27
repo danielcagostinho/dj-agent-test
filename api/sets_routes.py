@@ -33,7 +33,13 @@ from dj_agent.sets import (
     search_youtube,
     tracklist_from_description,
 )
-from dj_agent.shared_tracklists import fetch_shared, share_tracklist
+from dj_agent.shared_tracklists import (
+    auto_links,
+    fetch_shared,
+    lookup_matches,
+    save_matches,
+    share_tracklist,
+)
 from dj_agent.suggestions import ForYouStore, rank_artists, split_artists
 from dj_agent.tracklist import parse_tracklist
 
@@ -521,6 +527,44 @@ def sets_link(set_id: str, req: LinkIn) -> dict:
     if not s:
         raise HTTPException(status_code=404, detail="no such set")
     _share(set_id)
+    return {"set": s}
+
+
+_matching: set[str] = set()  # sets being matched now
+_matching_lock = threading.Lock()
+
+
+@router.post("/api/sets/{set_id}/auto-link")
+def sets_auto_link(set_id: str) -> dict:
+    """Match the shown tracklist's rows to catalogue tracks: from the cache all
+    testers share first, the rest looked up (exact cuts only) and added to it.
+    Rows linked by hand, or already looked up, are left as they are."""
+    with _matching_lock:
+        busy = set_id in _matching
+        _matching.add(set_id)
+    if busy:  # already being matched (the window asked twice): as it is now
+        s = next((x for x in shared.sets.all() if x["id"] == set_id), None)
+        if not s:
+            raise HTTPException(status_code=404, detail="no such set")
+        return {"set": s}
+    try:
+        rows = shared.sets.unmatched_rows(set_id)
+        found = (
+            auto_links(
+                rows,
+                cached=lookup_matches,
+                search=shared.catalogue.search_tracks,
+                save=save_matches,
+            )
+            if rows
+            else {}
+        )
+        s = shared.sets.set_auto_links(set_id, found)
+    finally:
+        with _matching_lock:
+            _matching.discard(set_id)
+    if not s:
+        raise HTTPException(status_code=404, detail="no such set")
     return {"set": s}
 
 

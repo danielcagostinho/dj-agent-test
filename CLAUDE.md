@@ -407,7 +407,13 @@ which offers other testers' versions (not their names) as sources "shared",
 "shared-2"… (newest first), quietly doing nothing offline. Row links
 (`PUT /api/sets/{id}/links`) are keyed by `row_key` (names, plus the moment
 for IDs); a linked row shows the Deezer track's names and isn't an ID; the
-user's own links win over a shared version's.
+user's own links win over a shared version's. Automatic links: opening a saved
+set POSTs `/api/sets/{id}/auto-link` (`auto_links`: the Worker's global
+`matches` cache by row_key first — `POST /matches/lookup` — the rest looked up
+on Deezer with `metadata.lookup`, exact cuts only, saved back with
+`POST /matches`; never IDs). Stored per set as `auto_links` (None = nothing
+exact), shown with `link_auto`, lowest priority, never shared as the tester's
+own. A tester's hand links go into `matches` as "tester" and beat "auto".
 
 In the sidecar, `catalogue.PROXY_BASE` is the Worker (override with
 `DJ_AGENT_PROXY`). `dj_agent/catalogue_cache.py` keeps catalogue answers on

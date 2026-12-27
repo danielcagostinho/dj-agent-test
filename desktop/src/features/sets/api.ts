@@ -59,6 +59,8 @@ export interface SavedSet {
         key?: string;
         /** Linked to this catalogue track: artist/title/version are its. */
         link?: RowLink;
+        /** The link was matched automatically (not by a tester). */
+        link_auto?: boolean;
       })[]
     | null;
   tracklist_text: string | null;
@@ -218,6 +220,13 @@ export const setsApi = {
       "PUT",
       `/api/sets/${encodeURIComponent(id)}/links`,
       { key, track },
+    ).then((r) => r.set),
+  /** Match the tracklist's rows to catalogue tracks (the cache every tester
+   *  shares first, then Deezer; exact cuts only). */
+  autoLink: (id: string) =>
+    sendJSON<{ set: SavedSet }>(
+      "POST",
+      `/api/sets/${encodeURIComponent(id)}/auto-link`,
     ).then((r) => r.set),
   /** Other testers' versions of the tracklist, offered as sources. */
   shared: (id: string) =>

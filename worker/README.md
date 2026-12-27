@@ -17,6 +17,10 @@ A Cloudflare Worker the desktop app talks to for:
   a Deezer track (`PUT/GET /tracklists/youtube/<id>` or
   `/tracklists/soundcloud/<user>/<track>`), one per tester per set, shown to
   other testers without names. Needs the `tracklists` table from schema.sql.
+- **Shared matches:** tracklist rows matched to a Deezer track, kept for every
+  tester (`POST /matches/lookup`, `POST /matches`), so each track is looked up
+  once. A tester's own links win over the app's automatic ones. Needs the
+  `matches` table from schema.sql.
 - **Forced updates:** `MIN_VERSION` in `wrangler.toml` ("0.8.1") is the oldest
   app version answered. Older apps get 426 for everything (so before 0.8.1 the
   YouTube parts and sign-in stop working); 0.8.1 and newer ask `GET /version` on

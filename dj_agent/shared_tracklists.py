@@ -10,15 +10,17 @@ moment (or its place), so each ID is linked on its own.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 
-from dj_agent.catalogue import PROXY_BASE
+from dj_agent.catalogue import PROXY_BASE, CatalogueError, RateLimited
 from dj_agent.match import normalize
 
+MAX_MATCHES = 200  # rows per lookup in the shared cache
 SHARED_SOURCES = ("shared", "shared-2", "shared-3", "shared-4", "shared-5")
 MAX_LINKS = 500
 _URI = re.compile(r"^deezer:track:\d{1,20}$")
@@ -104,3 +106,63 @@ def share_tracklist(
 ) -> None:
     """This tester's version of a set (replacing theirs; empty text takes it back)."""
     http(_path(platform, key), method="PUT", body={"text": text, "links": links})
+
+
+# ---- Automatic links: rows matched to the catalogue, cached for everyone -----
+
+
+def lookup_matches(keys: list[str], *, http: Callable[..., dict] = _request) -> dict:
+    """What the proxy's cache knows for these row keys: {key: link | None}
+    (None: looked up recently, nothing exact). Unknown keys are left out."""
+    got = http(f"{PROXY_BASE}/matches/lookup", method="POST", body={"keys": keys})
+    out = {}
+    for k, v in (got.get("matches") or {}).items():
+        if v is None:
+            out[k] = None
+        elif link := clean_link(v):
+            out[k] = link
+    return out
+
+
+def save_matches(entries: dict, *, http: Callable[..., dict] = _request) -> None:
+    """Rows this app looked up, for everyone ({key: link | None})."""
+    http(f"{PROXY_BASE}/matches", method="POST", body={"matches": entries})
+
+
+def _no_waiting(seconds: float) -> None:
+    raise RateLimited(int(seconds))
+
+
+def auto_links(
+    rows: list[dict],
+    *,
+    cached: Callable[[list[str]], dict],
+    search: Callable[[str], list[dict]],
+    save: Callable[[dict], None],
+) -> dict[str, dict | None]:
+    """Match a tracklist's rows to catalogue tracks: {key: link | None}. The
+    shared cache first; the rest looked up (only an exact cut counts), and those
+    answers saved to the cache for everyone. IDs aren't matched. The catalogue
+    busy or unreachable: what was found so far."""
+    from dj_agent.metadata import lookup
+
+    wanted = {row_key(r): r for r in rows if not r.get("id") and r.get("artist") and r.get("title")}
+    keys = list(wanted)[:MAX_MATCHES]
+    if not keys:
+        return {}
+    found: dict[str, dict | None] = {}
+    with contextlib.suppress(Exception):  # offline or signed out: look them up here
+        found.update(cached(keys))
+    new: dict[str, dict | None] = {}
+    for k in keys:
+        if k in found:
+            continue
+        try:
+            entry = lookup(wanted[k], search, sleep=_no_waiting)
+        except (RateLimited, CatalogueError):
+            break
+        new[k] = clean_link(entry["spotify"]) if entry["match"] == "exact" else None
+    if new:
+        with contextlib.suppress(Exception):
+            save(new)
+    return {**found, **new}

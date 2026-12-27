@@ -255,6 +255,7 @@ class SetsStore:
                 s["sources_checked"] = bool(s.get("sources_checked"))
                 s.pop("links", None)
                 s.pop("shared_links", None)
+                s.pop("auto_links", None)
                 out.append(s)
             return sorted(out, key=lambda s: (s["favorite"], s.get("added_at", 0)), reverse=True)
 
@@ -265,14 +266,21 @@ class SetsStore:
         shown = (s.get("shared_links") or {}).get(s.get("tracklist_source") or "") or {}
         return {**shown, **(s.get("links") or {})}
 
+    @staticmethod
+    def _auto_for(s: dict) -> dict[str, dict]:
+        return {k: v for k, v in (s.get("auto_links") or {}).items() if v}
+
     def _linked(self, s: dict, rows: list[dict]) -> list[dict]:
         """Each row with its `key`; a linked row shows its catalogue track (and
         is no longer an ID), keeping `line` as the tracklist had it."""
         links = self._links_for(s)
+        auto = self._auto_for(s)
         out = []
         for row in rows:
             row = {**row, "key": row_key(row)}
             link = links.get(row["key"])
+            if not link and not row["id"] and (link := auto.get(row["key"])):
+                row["link_auto"] = True
             if link:
                 row.update(
                     link=link,
@@ -299,6 +307,27 @@ class SetsStore:
                 links[key[:300]] = link
             else:
                 links.pop(key, None)
+            self._save()
+        return self._fresh(set_id)
+
+    def unmatched_rows(self, set_id: str) -> list[dict]:
+        """The shown tracklist's rows not yet matched automatically (nor linked
+        by hand), to look up. IDs aren't matched."""
+        with self._lock:
+            s = self._get(set_id)
+            text = (s or {}).get("tracklist_text")
+            if not text:
+                return []
+            done = {**(s.get("auto_links") or {}), **self._links_for(s)}
+            return [r for r in parse_tracklist(text) if not r["id"] and row_key(r) not in done]
+
+    def set_auto_links(self, set_id: str, found: dict[str, dict | None]) -> dict | None:
+        """Rows matched automatically ({key: link | None}: None looked up, nothing exact)."""
+        with self._lock:
+            s = self._get(set_id)
+            if not s:
+                return None
+            s.setdefault("auto_links", {}).update(found)
             self._save()
         return self._fresh(set_id)
 

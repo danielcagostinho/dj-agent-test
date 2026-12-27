@@ -176,6 +176,23 @@ export function SetDetail({
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set.id]);
+  // Match the shown tracklist's rows to the exact tracks on Deezer (from the
+  // cache every tester shares, then Deezer itself), whenever it changes.
+  const [matching, setMatching] = useState(false);
+  useEffect(() => {
+    if (preview || !set.tracklist_text) return;
+    let stale = false;
+    setMatching(true);
+    setsApi
+      .autoLink(set.id)
+      .then((s) => !stale && onChanged(s))
+      .catch(() => {})
+      .finally(() => !stale && setMatching(false));
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [set.id, set.tracklist_text]);
   // The row being linked to a catalogue track (its index in the tracklist).
   const [linking, setLinking] = useState<number | null>(null);
   // A set whose page hasn't been looked at for its tracklists yet (e.g. saved
@@ -366,6 +383,7 @@ export function SetDetail({
                 {tracks.length} tracks
                 {source && ` · ${SOURCE_LABEL[source]}`}
                 {looking && " · looking again…"}
+                {matching && " · matching on Deezer…"}
               </p>
             )}
           </div>
@@ -637,16 +655,20 @@ export function SetDetail({
                         setLinking(i);
                       }}
                       title={
-                        t.link
-                          ? "Linked to the exact track: change or unlink it"
-                          : "Link to the exact track (shared with other testers)"
+                        t.link_auto
+                          ? "Matched to this track on Deezer automatically: click to check or change it"
+                          : t.link
+                            ? "Linked to the exact track: change or unlink it"
+                            : "Link to the exact track (shared with other testers)"
                       }
                       aria-label={t.link ? "Change link" : "Link to a track"}
                       className={cn(
                         "shrink-0 rounded p-1 hover:bg-accent",
-                        t.link
-                          ? "text-sky-300 hover:text-sky-200"
-                          : "text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100",
+                        t.link_auto
+                          ? "text-sky-300/40 hover:text-sky-200"
+                          : t.link
+                            ? "text-sky-300 hover:text-sky-200"
+                            : "text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100",
                       )}
                     >
                       <Link2 className="h-3.5 w-3.5" />

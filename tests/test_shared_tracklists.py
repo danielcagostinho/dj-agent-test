@@ -151,3 +151,104 @@ def test_fetching_others_quietly_does_nothing_when_it_cant(monkeypatch, tmp_path
     res = client.post(f"/api/sets/{sid}/shared")
     assert res.status_code == 200
     assert res.json()["shared_error"]
+
+
+def _track(uri, artist, title, version=""):
+    name = f"{title} ({version})" if version else title
+    return {
+        "uri": uri,
+        "artist": artist,
+        "artists": [artist],
+        "title": title,
+        "version": version,
+        "name": name,
+        "album": "X",
+        "url": "https://www.deezer.com/track/1",
+        "image": None,
+        "duration_ms": 200_000,
+    }
+
+
+def test_rows_are_matched_from_the_shared_cache_first_then_the_catalogue():
+    rows = [
+        {"artist": "A", "title": "One", "version": "", "id": False, "at": 0, "n": 1},
+        {"artist": "B", "title": "Two", "version": "VIP", "id": False, "at": 60, "n": 2},
+        {"artist": "C", "title": "Three", "version": "", "id": False, "at": 90, "n": 3},
+        {"artist": "ID", "title": "ID", "version": "", "id": True, "at": 120, "n": 4},
+    ]
+    k = [st.row_key(r) for r in rows]
+    asked, searched, saved = [], [], []
+
+    def cached(keys):
+        asked.extend(keys)
+        return {k[0]: LINK}
+
+    def search(q):
+        searched.append(q)
+        if q.startswith("B Two"):
+            return [_track("deezer:track:2", "B", "Two")]  # the original, not the VIP
+        if q.startswith("C Three"):
+            return [_track("deezer:track:3", "C", "Three")]
+        return []
+
+    found = st.auto_links(rows, cached=cached, search=search, save=saved.append)
+
+    assert k[3] not in asked  # IDs aren't matched
+    assert found[k[0]]["uri"] == "deezer:track:123"  # from the cache: no search
+    assert not any(q.startswith("A One") for q in searched)
+    assert found[k[1]] is None  # only an exact cut counts
+    assert found[k[2]]["uri"] == "deezer:track:3"
+    # What was looked up goes to the cache for everyone, including "nothing exact".
+    assert saved == [{k[1]: None, k[2]: found[k[2]]}]
+
+
+def test_matching_stops_quietly_when_the_catalogue_is_busy():
+    from dj_agent.catalogue import RateLimited
+
+    rows = [{"artist": "A", "title": "One", "version": "", "id": False, "at": 0, "n": 1}]
+
+    def busy(q):
+        raise RateLimited(60)
+
+    saved = []
+    found = st.auto_links(rows, cached=lambda keys: {}, search=busy, save=saved.append)
+    assert found == {}
+    assert saved == []
+
+
+def test_automatic_links_come_after_your_own_and_shared_ones(tmp_path):
+    store = SetsStore(tmp_path / "sets.json")
+    s = _set(store)
+    store.set_sources(s["id"], {"chapters": "0:00 A - One\n1:00 B - Two"})
+    rows = store.all()[0]["tracklist"]
+    auto = {rows[0]["key"]: LINK, rows[1]["key"]: None}
+
+    got = store.set_auto_links(s["id"], auto)
+    assert got["tracklist"][0]["link"]["uri"] == "deezer:track:123"
+    assert got["tracklist"][0]["link_auto"] is True
+    assert "link" not in got["tracklist"][1]
+    assert store.unmatched_rows(s["id"]) == []  # both looked up already
+
+    mine = {**LINK, "uri": "deezer:track:7", "title": "One (mine)"}
+    got = store.set_link(s["id"], rows[0]["key"], mine)
+    assert got["tracklist"][0]["link"]["uri"] == "deezer:track:7"
+    assert not got["tracklist"][0].get("link_auto")
+    # Automatic links aren't shared as the tester's own.
+    store.set_link(s["id"], rows[0]["key"], None)
+    assert store.share_payload(s["id"])[3] == {}
+
+
+def test_the_api_matches_a_sets_rows(monkeypatch, tmp_path):
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    monkeypatch.setattr(sets_routes, "fetch_details", lambda link: {"title": "Set"})
+    monkeypatch.setattr(
+        sets_routes, "fetch_youtube_sources", lambda vid, **kw: {"chapters": "0:00 A - One"}
+    )
+    monkeypatch.setattr(sets_routes, "lookup_matches", lambda keys: {k: LINK for k in keys})
+    monkeypatch.setattr(sets_routes, "save_matches", lambda entries: None)
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    sid = client.post("/api/sets", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["set"]["id"]
+
+    got = client.post(f"/api/sets/{sid}/auto-link").json()["set"]
+    assert got["tracklist"][0]["link"]["uri"] == "deezer:track:123"
+    assert got["tracklist"][0]["link_auto"] is True

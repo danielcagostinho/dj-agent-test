@@ -458,3 +458,96 @@ test("shared tracklists need a sign-in, and bad ones are refused", async () => {
   const row = db.raw.prepare("SELECT links FROM tracklists").get();
   assert.deepEqual(Object.keys(JSON.parse(row.links)), ["j"]);
 });
+
+const postAs = (path, body, token) =>
+  new Request(`https://proxy.example${path}`, {
+    method: "POST",
+    headers: {
+      ...CLIENT,
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+test("matches are kept for everyone; a tester's link beats an automatic one", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "pw-a");
+  const token = (await signIn(call, "alex", "pw-a")).body.token;
+
+  let res = await call(
+    postAs(
+      "/matches",
+      { matches: { "a one": LINK, "b two": null, bad: { uri: "x" } } },
+      token,
+    ),
+  );
+  assert.equal(res.status, 200);
+  res = await call(
+    postAs(
+      "/matches/lookup",
+      { keys: ["a one", "b two", "c three", "bad"] },
+      token,
+    ),
+  );
+  const { matches } = await res.json();
+  assert.equal(matches["a one"].uri, "deezer:track:123");
+  assert.equal(matches["b two"], null); // known: nothing exact
+  assert.ok(!("c three" in matches)); // never looked up
+  assert.ok(!("bad" in matches));
+
+  // A tester's own link (shared with a tracklist) is kept over automatic ones.
+  const theirs = { ...LINK, uri: "deezer:track:999" };
+  await call(
+    put(
+      "/tracklists/youtube/dQw4w9WgXcQ",
+      { text: "A - One", links: { "a one": theirs, "id - id#60": LINK } },
+      token,
+    ),
+  );
+  await call(postAs("/matches", { matches: { "a one": LINK } }, token));
+  const after = (
+    await (
+      await call(
+        postAs("/matches/lookup", { keys: ["a one", "id - id#60"] }, token),
+      )
+    ).json()
+  ).matches;
+  assert.equal(after["a one"].uri, "deezer:track:999");
+  assert.ok(!("id - id#60" in after)); // an ID's link belongs to its set, not everywhere
+
+  // A "nothing exact" goes stale after a while, so it's looked up again.
+  db.raw
+    .prepare(
+      "UPDATE matches SET updated_at = '2026-11-01T00:00:00Z' WHERE key = 'b two'",
+    )
+    .run();
+  const later = (
+    await (
+      await call(postAs("/matches/lookup", { keys: ["b two"] }, token))
+    ).json()
+  ).matches;
+  assert.ok(!("b two" in later));
+});
+
+test("matches need a sign-in and are limited in size", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "pw-a");
+  const token = (await signIn(call, "alex", "pw-a")).body.token;
+  assert.equal(
+    (await call(post("/matches/lookup", { keys: ["a"] }))).status,
+    401,
+  );
+  const many = Object.fromEntries(
+    Array.from({ length: 201 }, (_, i) => [`k${i}`, null]),
+  );
+  assert.equal(
+    (await call(postAs("/matches", { matches: many }, token))).status,
+    413,
+  );
+  const keys = Array.from({ length: 201 }, (_, i) => `k${i}`);
+  assert.equal(
+    (await call(postAs("/matches/lookup", { keys }, token))).status,
+    413,
+  );
+});

@@ -9,6 +9,9 @@ export const REPORTS_PER_DAY = 20;
 
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 
+export const NO_MATCH_FOR = 14 * 86_400_000; // "nothing exact" is asked again after this
+const IN_CHUNK = 90; // D1 binds at most 100 parameters per query
+
 export const SHARED_SHOWN = 5; // tracklists a set offers others, newest first
 
 export function testerStore(db, now = Date.now) {
@@ -83,6 +86,43 @@ export function testerStore(db, now = Date.now) {
         updated_at: r.updated_at,
         mine: r.username === username,
       })),
+
+    /** Known matches for row keys: {key: link | null}. A null ("nothing
+     *  exact") older than NO_MATCH_FOR is left out, to be looked up again. */
+    lookupMatches: async (keys) => {
+      const out = {};
+      const stale = new Date(now() - NO_MATCH_FOR).toISOString();
+      for (let i = 0; i < keys.length; i += IN_CHUNK) {
+        const part = keys.slice(i, i + IN_CHUNK);
+        const { results } = await db
+          .prepare(
+            `SELECT key, link, updated_at FROM matches WHERE key IN (${part.map(() => "?").join(",")})`,
+          )
+          .bind(...part)
+          .all();
+        for (const r of results) {
+          if (r.link) out[r.key] = JSON.parse(r.link);
+          else if (r.updated_at >= stale) out[r.key] = null;
+        }
+      }
+      return out;
+    },
+
+    /** Save matches ({key: link | null}); "auto" never replaces a tester's. */
+    putMatches: async (entries, by) => {
+      const statements = Object.entries(entries).map(([key, link]) =>
+        db
+          .prepare(
+            `INSERT INTO matches (key, link, by, updated_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT (key) DO UPDATE SET link = excluded.link, by = excluded.by,
+               updated_at = excluded.updated_at
+             WHERE matches.by != 'tester' OR excluded.by = 'tester'`,
+          )
+          .bind(key, link ? JSON.stringify(link) : null, by, iso()),
+      );
+      if (db.batch) await db.batch(statements);
+      else for (const st of statements) await st.run();
+    },
 
     /** `username`'s tracklist for a set, replacing theirs; empty takes it back. */
     shareTracklist: (platform, key, username, text, links) =>

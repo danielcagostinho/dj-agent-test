@@ -16,7 +16,8 @@
 //
 // Testers' tracklist edits are shared: PUT/GET /tracklists/{youtube/<id> |
 // soundcloud/<user>/<track>}, one per tester per set, shown to others without
-// the username (src/testers.mjs).
+// the username (src/testers.mjs). Rows matched to a catalogue track are kept
+// for everyone: POST /matches/lookup {keys} and POST /matches {matches}.
 //
 // MIN_VERSION ("0.8.1") forces an update: older apps are refused everything
 // (426 UPGRADE), and GET /version tells newer ones, which lock themselves below it.
@@ -84,6 +85,8 @@ function cleanLink(link) {
   }
   return out;
 }
+
+const MAX_MATCHES = 200; // keys per lookup or save
 
 function cleanLinks(links) {
   const out = {};
@@ -378,13 +381,64 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     if (body.text.length > MAX_TRACKLIST)
       return refuse(413, "TOO_BIG", "tracklist too long");
     later(ctx, store.count(who, "tl-share"));
-    await store.shareTracklist(
-      platform,
-      key,
-      who,
-      body.text.trim(),
-      cleanLinks(body.links),
+    const links = cleanLinks(body.links);
+    await store.shareTracklist(platform, key, who, body.text.trim(), links);
+    // A tester's links are the best matches there are: kept for everyone
+    // (not an ID's, which only means something in its set).
+    const general = Object.fromEntries(
+      Object.entries(links).filter(([k]) => !k.includes("#")),
     );
+    if (Object.keys(general).length)
+      later(ctx, store.putMatches(general, "tester"));
+    return json({ ok: true });
+  }
+
+  async function matches(request, env, store, ctx, lookup) {
+    if (request.method !== "POST") return refuse(405, "METHOD", "use POST");
+    if (!request.headers.get("X-DJ-Agent-Client")) {
+      return refuse(403, "CLIENT", "dj-agent-test only");
+    }
+    const who = await whoIs(request, env, store);
+    if (!who || who === "bad")
+      return refuse(401, "LOGIN", "sign in to use shared matches");
+    const [limited, overall] = await Promise.all([
+      env.PER_IP.limit({ key: `tester:${who}` }),
+      env.GLOBAL.limit({ key: "all" }),
+    ]);
+    if (!limited.success || !overall.success) {
+      return refuse(429, "PROXY_RATE_LIMIT", "too many requests; slow down", {
+        "Retry-After": String(LIMITED_FOR),
+      });
+    }
+    seen(store, who, request, ctx);
+    const body = await request.json().catch(() => null);
+    if (lookup) {
+      const keys = Array.isArray(body?.keys)
+        ? body.keys.filter((k) => typeof k === "string" && k.length <= 300)
+        : [];
+      if (keys.length > MAX_MATCHES)
+        return refuse(413, "TOO_BIG", "too many keys");
+      later(ctx, store.count(who, "match-get"));
+      return json({
+        matches: keys.length
+          ? await store.lookupMatches([...new Set(keys)])
+          : {},
+      });
+    }
+    const given =
+      body?.matches && typeof body.matches === "object"
+        ? Object.entries(body.matches)
+        : [];
+    if (given.length > MAX_MATCHES)
+      return refuse(413, "TOO_BIG", "too many matches");
+    const entries = {};
+    for (const [k, v] of given) {
+      if (k.length > 300 || k.includes("#")) continue; // an ID's link belongs to its set
+      if (v === null) entries[k] = null;
+      else if (cleanLink(v)) entries[k] = cleanLink(v);
+    }
+    later(ctx, store.count(who, "match-put"));
+    await store.putMatches(entries, "auto");
     return json({ ok: true });
   }
 
@@ -414,6 +468,16 @@ export function createProxy({ fetch, cache, now = Date.now }) {
       const who = await whoIs(request, env, store);
       if (!who || who === "bad") return refuse(401, "LOGIN", "not signed in");
       return json({ username: who });
+    }
+    if (url.pathname === "/matches" || url.pathname === "/matches/lookup") {
+      if (!store) return refuse(503, "NO_ACCOUNTS", "sharing isn't set up");
+      return matches(
+        request,
+        env,
+        store,
+        ctx,
+        url.pathname === "/matches/lookup",
+      );
     }
     const tl = url.pathname.match(TRACKLIST);
     if (tl) {

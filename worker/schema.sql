@@ -50,3 +50,14 @@ CREATE TABLE IF NOT EXISTS tracklists (
   updated_at  TEXT NOT NULL,
   PRIMARY KEY (platform, set_key, username)
 );
+
+-- Tracklist rows matched to a catalogue track, for every tester: keyed by the
+-- row's names (dj_agent/shared_tracklists.row_key), so a track is looked up
+-- once. link NULL: looked up, nothing exact (asked again after a while). "by":
+-- "auto" (the app's match) or "tester" (a tester linked it; never replaced by auto).
+CREATE TABLE IF NOT EXISTS matches (
+  key         TEXT PRIMARY KEY,
+  link        TEXT,
+  by          TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
