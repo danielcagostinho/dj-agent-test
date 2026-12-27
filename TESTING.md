@@ -68,6 +68,13 @@ password Daniel sent you. You stay signed in on that computer.
 Supported formats: MP3, FLAC, WAV, AIFF. Filenames are expected to look like
 `Artist - Title (Version).mp3`; tell us about files that come out wrong.
 
+### New in 0.8.1
+
+- **Required updates:** when a version is too old to keep using, the app says
+  **Update required**. On Windows it downloads the update and offers
+  **Restart to update**; on a Mac, click **Download the update** and install it
+  as before. Your library, sets and settings stay as they are.
+
 ### New in 0.8
 
 - **Sign in once** with the username and password you were sent (setup asks).
