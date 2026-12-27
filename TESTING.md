@@ -68,6 +68,14 @@ password Daniel sent you. You stay signed in on that computer.
 Supported formats: MP3, FLAC, WAV, AIFF. Filenames are expected to look like
 `Artist - Title (Version).mp3`; tell us about files that come out wrong.
 
+### New in 0.8.3
+
+- **Tracks are matched to Deezer automatically** when a saved set's
+  tracklist loads ("matching on Deezer…" while it works). Matched rows show a
+  faint link icon: click it to check or change the match. Only the exact
+  version counts, and IDs are left for you. Matches are shared, so a track
+  another tester's set already found shows up straight away.
+
 ### New in 0.8.2
 
 - **Shared tracklists:** when you edit a set's tracklist, other testers see
