@@ -334,7 +334,9 @@ from a search result's Ban button, a failed or stuck download's "Block user",
 or Settings): `drop_blocked` leaves their files out of every search, the
 kept searches, Download set and the daily check. Sharing: `PUT /api/soulseek/share`;
 many peers refuse people who share nothing, so the app offers to share until
-the user does.
+the user does. Settings → Soulseek's **Show log** reveals `slskd/slskd.log` in
+Finder / File Explorer (main.cjs `show-log`: only the app's two logs, by name,
+never a path from the window).
 
 ## Deezer: the catalogue
 

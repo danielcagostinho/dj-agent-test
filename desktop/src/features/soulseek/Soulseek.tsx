@@ -1,4 +1,4 @@
-import { Loader2, RotateCw, X } from "lucide-react";
+import { FileText, Loader2, RotateCw, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,15 +130,27 @@ export function ExperimentalSettings() {
           <div className="mt-4 space-y-2 pl-7">
             {status?.signed_in_as ? (
               <div className="flex items-center justify-between gap-3">
-                <p className="text-sm text-muted-foreground">{state}</p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void signOut()}
-                >
-                  Sign out
-                </Button>
+                <p className="min-w-0 text-sm text-muted-foreground">{state}</p>
+                <div className="flex shrink-0 gap-2">
+                  {window.djAgent?.showLog && (
+                    <Button
+                      size="sm"
+                      variant={status.error ? "outline" : "ghost"}
+                      onClick={() => void window.djAgent?.showLog?.("soulseek")}
+                      title="Show Soulseek's log file in your file browser (useful if it won't start or downloads fail)"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> Show log
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void signOut()}
+                  >
+                    Sign out
+                  </Button>
+                </div>
               </div>
             ) : (
               <form onSubmit={signIn} className="space-y-2">

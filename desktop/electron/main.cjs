@@ -576,6 +576,26 @@ ipcMain.handle("trash-library-file", (event, filePath) =>
   fromApp(event) ? trashInside(filePath, "library_path") : false,
 );
 
+// Show one of the app's own logs in Finder / File Explorer (Settings →
+// Soulseek, a "didn't start" message, Report a problem). Only these two files,
+// chosen here: the window can't name a path.
+const APP_DIR = path.join(os.homedir(), ".dj-agent-test-app");
+const LOGS = {
+  soulseek: path.join(APP_DIR, "slskd", "slskd.log"),
+  app: path.join(APP_DIR, "logs", "sidecar.log"),
+};
+ipcMain.handle("show-log", async (event, which) => {
+  if (!fromApp(event) || !Object.hasOwn(LOGS, which)) return false;
+  const file = LOGS[which];
+  if (fs.existsSync(file)) {
+    shell.showItemInFolder(file);
+    return true;
+  }
+  const dir = path.dirname(file);
+  if (!fs.existsSync(dir)) return false;
+  return (await shell.openPath(dir)) === "";
+});
+
 // What's on the clipboard, for "Paste from clipboard" after copying a
 // tracklist (text only; read only when the user clicks).
 ipcMain.handle("read-clipboard", (event) =>

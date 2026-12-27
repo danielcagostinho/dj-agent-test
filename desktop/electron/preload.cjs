@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("djAgent", {
   // Per-launch secret the sidecar requires on every request.
   apiToken: ipcRenderer.sendSync("api-token"),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
+  // Show the Soulseek ("soulseek") or app ("app") log in Finder / File Explorer.
+  showLog: (which) => ipcRenderer.invoke("show-log", which),
   // Rekordbox's exported collection XML (Settings → Rekordbox).
   pickRekordboxXml: () => ipcRenderer.invoke("pick-rekordbox-xml"),
   // Opens a catalogue page (Deezer; an older wish's Spotify link in the

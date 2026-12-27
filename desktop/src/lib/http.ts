@@ -9,6 +9,7 @@ declare global {
       apiBase: string;
       apiToken: string;
       pickFolder?: () => Promise<string | null>;
+      showLog?: (which: "soulseek" | "app") => Promise<boolean>;
       pickRekordboxXml?: () => Promise<string | null>;
       openLink?: (
         uri: string | null,
