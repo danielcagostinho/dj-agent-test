@@ -2,10 +2,21 @@
 // many tracks it has (or that there's none, or that it hasn't been looked for).
 import { ExternalLink, Loader2, PenLine, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
-import type { SavedSet, TracklistSource } from "@/features/sets/api";
+import type {
+  SavedSet,
+  SharedSource,
+  TracklistSource,
+} from "@/features/sets/api";
 import { cn } from "@/lib/utils";
 
 const PAGE_SOURCES: TracklistSource[] = ["chapters", "description", "comment"];
+const SHARED: SharedSource[] = [
+  "shared",
+  "shared-2",
+  "shared-3",
+  "shared-4",
+  "shared-5",
+];
 
 export const SOURCE_LABEL: Record<TracklistSource, string> = {
   "1001": "1001Tracklists",
@@ -13,6 +24,11 @@ export const SOURCE_LABEL: Record<TracklistSource, string> = {
   description: "Description",
   comment: "Comment",
   custom: "Your own",
+  shared: "Shared",
+  "shared-2": "Shared 2",
+  "shared-3": "Shared 3",
+  "shared-4": "Shared 4",
+  "shared-5": "Shared 5",
 };
 
 /** Tracks in a stored tracklist's text (one per line). */
@@ -50,6 +66,11 @@ export function TracklistSources({
     description: `the ${site} description`,
     comment: "the top comment",
     custom: "your own",
+    shared: "another tester (the newest)",
+    "shared-2": "another tester",
+    "shared-3": "another tester",
+    "shared-4": "another tester",
+    "shared-5": "another tester",
   };
 
   const options: TracklistSource[] = [
@@ -59,6 +80,8 @@ export function TracklistSources({
     // A comment is only worth offering when one had a tracklist.
     ...(found.comment ? (["comment"] as const) : []),
     "custom",
+    // Other testers' versions, only those there are.
+    ...SHARED.filter((k) => found[k]),
   ];
 
   function option(source: TracklistSource) {

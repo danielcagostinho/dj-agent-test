@@ -6,7 +6,8 @@
 const ITERATIONS = 100_000; // the most Workers' Web Crypto allows
 const enc = new TextEncoder();
 
-const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const hex = (buf) =>
+  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 const b64url = (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -29,8 +30,26 @@ export function newSalt() {
 /** A readable random password for a new tester, e.g. "kite-4821-moss-0392". */
 export function newPassword() {
   const words = [
-    "kite", "moss", "reef", "dune", "fern", "glow", "hush", "jade", "loom", "mint",
-    "nova", "opal", "pine", "quay", "rush", "sage", "tide", "vale", "wren", "zest",
+    "kite",
+    "moss",
+    "reef",
+    "dune",
+    "fern",
+    "glow",
+    "hush",
+    "jade",
+    "loom",
+    "mint",
+    "nova",
+    "opal",
+    "pine",
+    "quay",
+    "rush",
+    "sage",
+    "tide",
+    "vale",
+    "wren",
+    "zest",
   ];
   const r = crypto.getRandomValues(new Uint32Array(4));
   const num = (x) => String(x % 10_000).padStart(4, "0");
@@ -38,11 +57,20 @@ export function newPassword() {
 }
 
 export async function hashPassword(password, salt) {
-  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, [
-    "deriveBits",
-  ]);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: ITERATIONS },
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: enc.encode(salt),
+      iterations: ITERATIONS,
+    },
     key,
     256,
   );
@@ -51,7 +79,8 @@ export async function hashPassword(password, salt) {
 
 /** Compare two strings without returning early (no timing hints). */
 export function sameText(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length)
+    return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;

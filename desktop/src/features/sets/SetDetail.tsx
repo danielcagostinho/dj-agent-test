@@ -13,6 +13,7 @@ import {
   X,
   Download,
   Library as LibraryIcon,
+  Link2,
   PenLine,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -42,6 +43,7 @@ import { isTracklistsUrl, open1001 } from "@/features/tracklists/api";
 import { useFolderChanges } from "@/lib/useFolderChanges";
 import { cn } from "@/lib/utils";
 import { TracklistEditor } from "@/features/sets/TracklistEditor";
+import { LinkTrack } from "@/features/sets/LinkTrack";
 import {
   DownloadChip,
   inFlight,
@@ -164,6 +166,18 @@ export function SetDetail({
       setSourceNote(e instanceof Error ? e.message : String(e));
     }
   }
+  // Other testers' versions of this set's tracklist, as sources (quietly:
+  // offline or signed out, the set stays as it is).
+  useEffect(() => {
+    if (preview) return;
+    setsApi
+      .shared(set.id)
+      .then((r) => !r.shared_error && onChanged(r.set))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [set.id]);
+  // The row being linked to a catalogue track (its index in the tracklist).
+  const [linking, setLinking] = useState<number | null>(null);
   // A set whose page hasn't been looked at for its tracklists yet (e.g. saved
   // by an older version): look now, once.
   useEffect(() => {
@@ -196,7 +210,9 @@ export function SetDetail({
       : setsApi.status(set.id);
     req.then(setStatus).catch(() => setStatus(null));
   };
-  useEffect(loadStatus, [set.id, set.tracklist_text]);
+  // Linking a row changes which track it is, so its status too.
+  const linkedUris = tracks.map((t) => t.link?.uri ?? "").join();
+  useEffect(loadStatus, [set.id, set.tracklist_text, linkedUris]);
   // The tracks "Download set" looks for: not IDs, not already got or on their
   // way, each song once; and why the rest are left out.
   const toDownload = useMemo(() => {
@@ -597,7 +613,14 @@ export function SetDetail({
                           : ""}
                     </span>
                   )}
-                  <span className="min-w-0 flex-1 truncate">
+                  <span
+                    className="min-w-0 flex-1 truncate"
+                    title={
+                      t.link
+                        ? `Linked to ${t.link.name} by ${t.link.artist}${t.link.album ? ` (${t.link.album})` : ""}. The tracklist says: ${t.line}`
+                        : undefined
+                    }
+                  >
                     <span className="text-muted-foreground">{t.artist}</span> -{" "}
                     {t.title}
                     {t.version && (
@@ -607,6 +630,28 @@ export function SetDetail({
                       </span>
                     )}
                   </span>
+                  {!preview && t.key && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation(); // not the row's "play from here"
+                        setLinking(i);
+                      }}
+                      title={
+                        t.link
+                          ? "Linked to the exact track: change or unlink it"
+                          : "Link to the exact track (shared with other testers)"
+                      }
+                      aria-label={t.link ? "Change link" : "Link to a track"}
+                      className={cn(
+                        "shrink-0 rounded p-1 hover:bg-accent",
+                        t.link
+                          ? "text-sky-300 hover:text-sky-200"
+                          : "text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100",
+                      )}
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   {/* Fixed slots, so tags line up whether or not a row
                       has a download button. */}
                   <span className="flex w-32 shrink-0 justify-end">
@@ -726,6 +771,28 @@ export function SetDetail({
             setAdded(n);
             loadStatus();
           }}
+        />
+      )}
+      {linking !== null && tracks[linking]?.key && (
+        <LinkTrack
+          line={tracks[linking].line}
+          query={
+            tracks[linking].link
+              ? `${tracks[linking].artist} ${tracks[linking].title}`
+              : [tracks[linking].artist, tracks[linking].title]
+                  .filter((x) => x && x.toUpperCase() !== "ID")
+                  .join(" ")
+          }
+          linked={tracks[linking].link}
+          onPick={async (track) =>
+            onChanged(
+              await setsApi.linkRow(set.id, tracks[linking].key!, track),
+            )
+          }
+          onUnlink={async () =>
+            onChanged(await setsApi.linkRow(set.id, tracks[linking].key!, null))
+          }
+          onClose={() => setLinking(null)}
         />
       )}
       {slsk && (

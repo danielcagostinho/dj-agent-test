@@ -1,4 +1,14 @@
-import { Loader2, Play, Plus, Radio, Search, Sparkles, Star, Trash2, X } from "lucide-react";
+import {
+  Loader2,
+  Play,
+  Plus,
+  Radio,
+  Search,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { PlatformIcon } from "@/components/PlatformIcon";
 import { clock } from "@/lib/clock";
@@ -8,9 +18,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { ALL, CrateBar, type CrateView, FAVOURITES, ListOptions } from "@/features/sets/SetCrates";
-import { GROUP_BYS, type GroupBy, SORT_BYS, type SortBy, groupSets, inProgress, sortSets } from "@/features/sets/setGroups";
-import { type Crate, type SavedSet, type YouTubeResult, setsApi } from "@/features/sets/api";
+import {
+  ALL,
+  CrateBar,
+  type CrateView,
+  FAVOURITES,
+  ListOptions,
+} from "@/features/sets/SetCrates";
+import {
+  GROUP_BYS,
+  type GroupBy,
+  SORT_BYS,
+  type SortBy,
+  groupSets,
+  inProgress,
+  sortSets,
+} from "@/features/sets/setGroups";
+import {
+  type Crate,
+  type SavedSet,
+  type YouTubeResult,
+  setsApi,
+} from "@/features/sets/api";
 import { OPEN_SET, takePendingSet } from "@/features/sets/openSet";
 import { cn } from "@/lib/utils";
 import { PLATFORM, SetDetail } from "@/features/sets/SetDetail";

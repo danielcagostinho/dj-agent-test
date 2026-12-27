@@ -19,16 +19,23 @@ function fakes({ spotify, limitOk = true } = {}) {
     fetch: async (url, init = {}) => {
       if (url.startsWith("https://accounts.spotify.com/api/token")) {
         calls.token += 1;
-        return Response.json({ access_token: `app-token-${calls.token}`, expires_in: 3600 });
+        return Response.json({
+          access_token: `app-token-${calls.token}`,
+          expires_in: 3600,
+        });
       }
       calls.spotify.push({ url, auth: init.headers?.Authorization });
-      return spotify ? spotify(url, calls.spotify.length) : Response.json({ ok: true });
+      return spotify
+        ? spotify(url, calls.spotify.length)
+        : Response.json({ ok: true });
     },
   };
   const env = {
     SPOTIFY_CLIENT_ID: "cid",
     SPOTIFY_CLIENT_SECRET: "secret",
-    PER_IP: { limit: async ({ key }) => (calls.limits.push(key), { success: limitOk }) },
+    PER_IP: {
+      limit: async ({ key }) => (calls.limits.push(key), { success: limitOk }),
+    },
     GLOBAL: { limit: async () => ({ success: true }) },
   };
   return { deps, env, calls, store };
@@ -36,13 +43,22 @@ function fakes({ spotify, limitOk = true } = {}) {
 
 const req = (path, headers = {}) =>
   new Request(`https://proxy.example${path}`, {
-    headers: { "X-DJ-Agent-Client": "dj-agent-test/0.3.0", "CF-Connecting-IP": "1.2.3.4", ...headers },
+    headers: {
+      "X-DJ-Agent-Client": "dj-agent-test/0.3.0",
+      "CF-Connecting-IP": "1.2.3.4",
+      ...headers,
+    },
   });
 
 test("only the proxy's own endpoints are answered", async () => {
   const { deps, env } = fakes();
   const proxy = createProxy(deps);
-  for (const path of ["/v1/search?q=x", `/v1/artists/${ID}`, `/dj/artist/${ID}`, "/v1/me"]) {
+  for (const path of [
+    "/v1/search?q=x",
+    `/v1/artists/${ID}`,
+    `/dj/artist/${ID}`,
+    "/v1/me",
+  ]) {
     assert.equal((await proxy(req(path), env)).status, 404, path);
   }
 });
@@ -97,7 +113,15 @@ function ytFakes(answer) {
 test("a video's title and description come from the YouTube Data API", async () => {
   const { deps, env, ytCalls } = ytFakes(() =>
     Response.json({
-      items: [{ snippet: { title: "Set", channelTitle: "Ch", description: "0:00 A - B" } }],
+      items: [
+        {
+          snippet: {
+            title: "Set",
+            channelTitle: "Ch",
+            description: "0:00 A - B",
+          },
+        },
+      ],
     }),
   );
   const res = await createProxy(deps)(req(`/yt/video/${VIDEO}`), env);
@@ -109,7 +133,10 @@ test("a video's title and description come from the YouTube Data API", async () 
     channel: "Ch",
     description: "0:00 A - B",
   });
-  assert.match(ytCalls[0], /^https:\/\/www\.googleapis\.com\/youtube\/v3\/videos\?/);
+  assert.match(
+    ytCalls[0],
+    /^https:\/\/www\.googleapis\.com\/youtube\/v3\/videos\?/,
+  );
   assert.match(ytCalls[0], /key=yt-key/);
   assert.match(res.headers.get("Cache-Control"), /max-age=86400/);
 });
@@ -154,13 +181,17 @@ const ytItem = (id, title) => ({
     title,
     channelTitle: "Boiler Room",
     publishedAt: "2024-05-01T00:00:00Z",
-    thumbnails: { medium: { url: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` } },
+    thumbnails: {
+      medium: { url: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` },
+    },
   },
 });
 
 test("YouTube search returns videos, cached for a day under the normalised query", async () => {
   const { deps, env, ytCalls } = searchFakes(() =>
-    Response.json({ items: [ytItem("dQw4w9WgXcQ", "Bicep &amp; Hammer @ Boiler Room")] }),
+    Response.json({
+      items: [ytItem("dQw4w9WgXcQ", "Bicep &amp; Hammer @ Boiler Room")],
+    }),
   );
   const proxy = createProxy(deps);
 
@@ -187,9 +218,12 @@ test("YouTube search returns videos, cached for a day under the normalised query
 });
 
 test("YouTube searches have their own per-person limit", async () => {
-  const { deps, env, ytCalls } = searchFakes(() => Response.json({ items: [] }), {
-    limitOk: false,
-  });
+  const { deps, env, ytCalls } = searchFakes(
+    () => Response.json({ items: [] }),
+    {
+      limitOk: false,
+    },
+  );
   const res = await createProxy(deps)(req("/yt/search?q=bicep"), env);
   assert.equal(res.status, 429);
   assert.equal(ytCalls.length, 0);
@@ -197,7 +231,10 @@ test("YouTube searches have their own per-person limit", async () => {
 
 test("when YouTube's daily allowance runs out, searching pauses", async () => {
   const { deps, env, ytCalls } = searchFakes(() =>
-    Response.json({ error: { errors: [{ reason: "quotaExceeded" }] } }, { status: 403 }),
+    Response.json(
+      { error: { errors: [{ reason: "quotaExceeded" }] } },
+      { status: 403 },
+    ),
   );
   const proxy = createProxy(deps);
   const first = await proxy(req("/yt/search?q=a"), env);
@@ -210,8 +247,13 @@ test("when YouTube's daily allowance runs out, searching pauses", async () => {
 });
 
 test("an empty search is refused without reaching YouTube", async () => {
-  const { deps, env, ytCalls } = searchFakes(() => Response.json({ items: [] }));
-  assert.equal((await createProxy(deps)(req("/yt/search?q=%20"), env)).status, 400);
+  const { deps, env, ytCalls } = searchFakes(() =>
+    Response.json({ items: [] }),
+  );
+  assert.equal(
+    (await createProxy(deps)(req("/yt/search?q=%20"), env)).status,
+    400,
+  );
   assert.equal(ytCalls.length, 0);
 });
 
@@ -224,7 +266,10 @@ test("a video's top comments come from the YouTube Data API, cached for a day", 
         {
           snippet: {
             topLevelComment: {
-              snippet: { textOriginal: "0:00 A - B\n3:00 C - D", likeCount: 40 },
+              snippet: {
+                textOriginal: "0:00 A - B\n3:00 C - D",
+                likeCount: 40,
+              },
             },
           },
         },
@@ -246,7 +291,10 @@ test("a video's top comments come from the YouTube Data API, cached for a day", 
 
 test("a video with comments turned off has none, not an error", async () => {
   const { deps, env } = ytFakes(() =>
-    Response.json({ error: { errors: [{ reason: "commentsDisabled" }] } }, { status: 403 }),
+    Response.json(
+      { error: { errors: [{ reason: "commentsDisabled" }] } },
+      { status: 403 },
+    ),
   );
   const res = await createProxy(deps)(req(`/yt/comments/${VIDEO}`), env);
   assert.equal(res.status, 200);

@@ -329,3 +329,132 @@ test("the app can ask which version is the oldest still answered", async () => {
     },
   );
 });
+
+const put = (path, body, token) =>
+  new Request(`https://proxy.example${path}`, {
+    method: "PUT",
+    headers: {
+      ...CLIENT,
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+const LINK = {
+  uri: "deezer:track:123",
+  artist: "Fred again..",
+  title: "Delilah",
+  version: "",
+  name: "Delilah (pull me out of this)",
+  url: "https://www.deezer.com/track/123",
+  image: "https://cdn-images.dzcdn.net/images/cover/x/500x500.jpg",
+  album: "Actual Life 3",
+  extra: "dropped",
+};
+
+test("testers share a set's tracklist; others see it newest first, without names", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "pw-a");
+  await addTester(db, "sam", "pw-s");
+  const alex = (await signIn(call, "alex", "pw-a")).body.token;
+  const sam = (await signIn(call, "sam", "pw-s")).body.token;
+
+  const path = "/tracklists/youtube/dQw4w9WgXcQ";
+  let res = await call(
+    put(path, { text: "A - One\nID - ID", links: { "id - id#1": LINK } }, alex),
+  );
+  assert.equal(res.status, 200);
+  db.raw
+    .prepare("UPDATE tracklists SET updated_at = '2026-12-25T00:00:00Z'")
+    .run();
+  assert.equal(
+    (await call(put(path, { text: "A - One\nB - Two", links: {} }, sam)))
+      .status,
+    200,
+  );
+
+  const got = await (await call(get(path, alex))).json();
+  assert.deepEqual(
+    got.tracklists.map((t) => [t.text, t.mine]),
+    [
+      ["A - One\nB - Two", false],
+      ["A - One\nID - ID", true],
+    ],
+  );
+  assert.ok(
+    !JSON.stringify(got).includes("sam") &&
+      !JSON.stringify(got).includes("alex"),
+  );
+  const link = got.tracklists[1].links["id - id#1"];
+  assert.equal(link.uri, "deezer:track:123");
+  assert.equal(link.extra, undefined);
+
+  // An edit replaces that tester's earlier one; an empty one takes it back.
+  await call(put(path, { text: "A - One", links: {} }, alex));
+  assert.equal(
+    db.raw.prepare("SELECT COUNT(*) AS n FROM tracklists").get().n,
+    2,
+  );
+  await call(put(path, { text: "", links: {} }, alex));
+  assert.equal(
+    db.raw.prepare("SELECT COUNT(*) AS n FROM tracklists").get().n,
+    1,
+  );
+
+  // SoundCloud sets are user/track paths.
+  assert.equal(
+    (
+      await call(
+        put("/tracklists/soundcloud/some-dj/live-at-x", { text: "A - B" }, sam),
+      )
+    ).status,
+    200,
+  );
+  const usage = db.raw
+    .prepare(
+      "SELECT kind, SUM(count) AS n FROM usage WHERE kind LIKE 'tl-%' GROUP BY kind",
+    )
+    .all();
+  assert.deepEqual(
+    usage.map((r) => [r.kind, r.n]),
+    [
+      ["tl-get", 1],
+      ["tl-share", 5],
+    ],
+  );
+});
+
+test("shared tracklists need a sign-in, and bad ones are refused", async () => {
+  const { db, call } = setup();
+  await addTester(db, "alex", "pw-a");
+  const token = (await signIn(call, "alex", "pw-a")).body.token;
+  assert.equal(
+    (await call(get("/tracklists/youtube/dQw4w9WgXcQ"))).status,
+    401,
+  );
+  assert.equal((await call(get("/tracklists/youtube/not-an-id"))).status, 404);
+  assert.equal(
+    (await call(get("/tracklists/spotify/dQw4w9WgXcQ", token))).status,
+    404,
+  );
+  const path = "/tracklists/youtube/dQw4w9WgXcQ";
+  assert.equal(
+    (await call(put(path, { text: "x".repeat(100_001) }, token))).status,
+    413,
+  );
+  assert.equal((await call(put(path, { text: 5 }, token))).status, 400);
+  // A link that isn't a catalogue track is dropped, not stored.
+  await call(
+    put(
+      path,
+      {
+        text: "A - B",
+        links: { k: { ...LINK, uri: "javascript:alert(1)" }, j: LINK },
+      },
+      token,
+    ),
+  );
+  const row = db.raw.prepare("SELECT links FROM tracklists").get();
+  assert.deepEqual(Object.keys(JSON.parse(row.links)), ["j"]);
+});

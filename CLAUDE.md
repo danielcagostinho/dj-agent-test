@@ -399,6 +399,15 @@ run "…/dev" is never refused). From 0.8.1 the Electron side asks `GET /version
 on launch and every 15 min (packaged or `DJ_UPDATE_CHECK=1`) and the renderer
 shows only `app/UpdateRequired.tsx` (Windows downloads the update at once).
 Raise it only after the new release is published.
+Shared tracklists (`dj_agent/shared_tracklists.py`, Worker `tracklists` table):
+a tester's custom edit or a linked row is PUT automatically in the background
+(`_share` in sets_routes: the shown tracklist + links for its rows; never a
+1001Tracklists import); opening a saved set POSTs `/api/sets/{id}/shared`,
+which offers other testers' versions (not their names) as sources "shared",
+"shared-2"… (newest first), quietly doing nothing offline. Row links
+(`PUT /api/sets/{id}/links`) are keyed by `row_key` (names, plus the moment
+for IDs); a linked row shows the Deezer track's names and isn't an ID; the
+user's own links win over a shared version's.
 
 In the sidecar, `catalogue.PROXY_BASE` is the Worker (override with
 `DJ_AGENT_PROXY`). `dj_agent/catalogue_cache.py` keeps catalogue answers on

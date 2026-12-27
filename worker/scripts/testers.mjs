@@ -26,14 +26,29 @@ const quote = (s) => `'${String(s).replace(/'/g, "''")}'`;
 function sql(command) {
   const out = execFileSync(
     "npx",
-    ["wrangler", "d1", "execute", DB, local ? "--local" : "--remote", "--json", "--command", command],
-    { cwd: new URL("..", import.meta.url), encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+    [
+      "wrangler",
+      "d1",
+      "execute",
+      DB,
+      local ? "--local" : "--remote",
+      "--json",
+      "--command",
+      command,
+    ],
+    {
+      cwd: new URL("..", import.meta.url),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    },
   );
   return JSON.parse(out)[0]?.results ?? [];
 }
 
 function name(u) {
-  const n = String(u ?? "").trim().toLowerCase();
+  const n = String(u ?? "")
+    .trim()
+    .toLowerCase();
   if (!USERNAME.test(n)) {
     console.error("usernames: 2-32 of a-z, 0-9, dot, dash, underscore");
     process.exit(1);
@@ -56,8 +71,12 @@ async function main() {
       sql(
         `INSERT INTO testers (username, salt, hash, note, created_at) VALUES (${quote(u)}, ${quote(salt)}, ${quote(hash)}, ${quote(rest.slice(1).join(" "))}, ${quote(new Date().toISOString())})`,
       );
-      console.log(`Made ${u}. Send them:\n  username: ${u}\n  password: ${password}`);
-      console.log("(The password isn't stored anywhere you can read it again: reset makes a new one.)");
+      console.log(
+        `Made ${u}. Send them:\n  username: ${u}\n  password: ${password}`,
+      );
+      console.log(
+        "(The password isn't stored anywhere you can read it again: reset makes a new one.)",
+      );
       break;
     }
     case "reset": {
@@ -68,26 +87,32 @@ async function main() {
       sql(
         `UPDATE testers SET salt = ${quote(salt)}, hash = ${quote(hash)}, token_gen = token_gen + 1 WHERE username = ${quote(u)}`,
       );
-      console.log(`New password for ${u}: ${password}\n(They're signed out everywhere.)`);
+      console.log(
+        `New password for ${u}: ${password}\n(They're signed out everywhere.)`,
+      );
       break;
     }
     case "disable":
     case "enable": {
       const u = name(rest[0]);
-      sql(`UPDATE testers SET disabled = ${cmd === "disable" ? 1 : 0} WHERE username = ${quote(u)}`);
+      sql(
+        `UPDATE testers SET disabled = ${cmd === "disable" ? 1 : 0} WHERE username = ${quote(u)}`,
+      );
       console.log(`${u} ${cmd}d (takes effect within a minute).`);
       break;
     }
     case "remove": {
       const u = name(rest[0]);
-      for (const table of ["usage", "reports", "testers"]) {
+      for (const table of ["usage", "reports", "tracklists", "testers"]) {
         sql(`DELETE FROM ${table} WHERE username = ${quote(u)}`);
       }
-      console.log(`Removed ${u}, their usage and their reports.`);
+      console.log(`Removed ${u}, their usage, reports and shared tracklists.`);
       break;
     }
     case "list": {
-      const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+      const since = new Date(Date.now() - 7 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
       table(
         sql(
           `SELECT t.username, t.disabled, t.note, substr(t.last_seen, 1, 16) AS last_seen, t.client,
@@ -101,7 +126,9 @@ async function main() {
     case "usage": {
       const u = name(rest[0]);
       const days = Number(rest[1]) || 14;
-      const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+      const since = new Date(Date.now() - days * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
       table(
         sql(
           `SELECT day, kind, count FROM usage WHERE username = ${quote(u)} AND day >= ${quote(since)} ORDER BY day DESC, kind`,
@@ -123,7 +150,9 @@ async function main() {
       const id = Number(rest[0]);
       const [r] = sql(`SELECT * FROM reports WHERE id = ${id}`);
       if (!r) return console.log("no such report");
-      console.log(`#${r.id} from ${r.username} at ${r.created_at} (${r.client})`);
+      console.log(
+        `#${r.id} from ${r.username} at ${r.created_at} (${r.client})`,
+      );
       console.log(`Problem: ${r.problem}\n\n${r.note || "(no note)"}`);
       if (r.logs) {
         const file = `report-${r.id}.log`;

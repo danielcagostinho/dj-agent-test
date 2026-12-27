@@ -14,6 +14,10 @@
 // counted per day by kind (not what they searched), and they can send problem
 // reports with the app's logs (POST /report). See src/testers.mjs.
 //
+// Testers' tracklist edits are shared: PUT/GET /tracklists/{youtube/<id> |
+// soundcloud/<user>/<track>}, one per tester per set, shown to others without
+// the username (src/testers.mjs).
+//
 // MIN_VERSION ("0.8.1") forces an update: older apps are refused everything
 // (426 UPGRADE), and GET /version tells newer ones, which lock themselves below it.
 //
@@ -56,6 +60,40 @@ const LIMITED_FOR = 60; // seconds a rate-limited client is told to wait
 const TESTER_TTL = 60_000; // a tester's row is re-read after this (a disable takes effect)
 const TOUCH_EVERY = 600_000; // "last seen" is written at most this often per tester
 const MAX_REPORT = 600_000; // bytes in a report request
+
+// Tracklists testers share for a set (a YouTube video or a SoundCloud upload),
+// with the rows they linked to a catalogue track.
+const TRACKLIST =
+  /^\/tracklists\/(?:(youtube)\/([A-Za-z0-9_-]{11})|(soundcloud)\/([A-Za-z0-9_-]+\/[A-Za-z0-9_-]+))$/;
+const MAX_TRACKLIST = 100_000; // characters of text
+const MAX_LINKS = 500;
+const LINK_FIELDS = ["artist", "title", "version", "name", "album"];
+
+/** A row's link as stored: a Deezer track and its names, nothing else. */
+function cleanLink(link) {
+  if (!link || typeof link !== "object") return null;
+  if (!/^deezer:track:\d{1,20}$/.test(link.uri ?? "")) return null;
+  const out = { uri: link.uri };
+  for (const f of LINK_FIELDS) out[f] = String(link[f] ?? "").slice(0, 300);
+  for (const [f, host] of [
+    ["url", /^https:\/\/www\.deezer\.com\//],
+    ["image", /^https:\/\/[a-z0-9-]+\.dzcdn\.net\//],
+  ]) {
+    const v = String(link[f] ?? "");
+    out[f] = host.test(v) && v.length <= 500 ? v : null;
+  }
+  return out;
+}
+
+function cleanLinks(links) {
+  const out = {};
+  if (!links || typeof links !== "object") return out;
+  for (const [k, v] of Object.entries(links).slice(0, MAX_LINKS)) {
+    const link = cleanLink(v);
+    if (link && k.length <= 300) out[k] = link;
+  }
+  return out;
+}
 
 const json = (body, status = 200, headers = {}) =>
   Response.json(body, {
@@ -311,6 +349,45 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     return json({ id });
   }
 
+  async function tracklists(request, env, store, ctx, platform, key) {
+    if (!request.headers.get("X-DJ-Agent-Client")) {
+      return refuse(403, "CLIENT", "dj-agent-test only");
+    }
+    const who = await whoIs(request, env, store);
+    if (!who || who === "bad")
+      return refuse(401, "LOGIN", "sign in to share tracklists");
+    const [limited, overall] = await Promise.all([
+      env.PER_IP.limit({ key: `tester:${who}` }),
+      env.GLOBAL.limit({ key: "all" }),
+    ]);
+    if (!limited.success || !overall.success) {
+      return refuse(429, "PROXY_RATE_LIMIT", "too many requests; slow down", {
+        "Retry-After": String(LIMITED_FOR),
+      });
+    }
+    seen(store, who, request, ctx);
+    if (request.method === "GET") {
+      later(ctx, store.count(who, "tl-get"));
+      return json({ tracklists: await store.tracklists(platform, key, who) });
+    }
+    if (request.method !== "PUT")
+      return refuse(405, "METHOD", "use GET or PUT");
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body.text !== "string")
+      return refuse(400, "BAD_TRACKLIST", "no text");
+    if (body.text.length > MAX_TRACKLIST)
+      return refuse(413, "TOO_BIG", "tracklist too long");
+    later(ctx, store.count(who, "tl-share"));
+    await store.shareTracklist(
+      platform,
+      key,
+      who,
+      body.text.trim(),
+      cleanLinks(body.links),
+    );
+    return json({ ok: true });
+  }
+
   return async function proxy(request, env, ctx) {
     const url = new URL(request.url);
     // The oldest app version still answered: the app asks on launch, and shows
@@ -337,6 +414,18 @@ export function createProxy({ fetch, cache, now = Date.now }) {
       const who = await whoIs(request, env, store);
       if (!who || who === "bad") return refuse(401, "LOGIN", "not signed in");
       return json({ username: who });
+    }
+    const tl = url.pathname.match(TRACKLIST);
+    if (tl) {
+      if (!store) return refuse(503, "NO_ACCOUNTS", "sharing isn't set up");
+      return tracklists(
+        request,
+        env,
+        store,
+        ctx,
+        tl[1] ?? tl[3],
+        tl[2] ?? tl[4],
+      );
     }
     if (request.method !== "GET")
       return refuse(405, "METHOD", "only GET is allowed");

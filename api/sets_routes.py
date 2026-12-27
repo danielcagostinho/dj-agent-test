@@ -6,7 +6,9 @@ api/shared.py."""
 from __future__ import annotations
 
 import contextlib
+import logging
 import re
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -31,10 +33,32 @@ from dj_agent.sets import (
     search_youtube,
     tracklist_from_description,
 )
+from dj_agent.shared_tracklists import fetch_shared, share_tracklist
 from dj_agent.suggestions import ForYouStore, rank_artists, split_artists
 from dj_agent.tracklist import parse_tracklist
 
 router = APIRouter()
+log = logging.getLogger(__name__)
+
+
+def _later(work) -> None:
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _share(set_id: str) -> None:
+    """Send this tester's version of the set to the proxy, in the background
+    (an edit or a linked row is shared automatically; failing is only logged)."""
+    payload = shared.sets.share_payload(set_id)
+    if not payload:
+        return
+
+    def send():
+        try:
+            share_tracklist(*payload)
+        except Exception as exc:  # offline, signed out, …
+            log.info("couldn't share the tracklist: %s", exc)
+
+    _later(send)
 
 
 # ---- Saved sets ----------------------------------------------------------------
@@ -476,11 +500,57 @@ def sets_tracklist(set_id: str, req: SetTracklistIn) -> dict:
     s = shared.sets.set_tracklist(set_id, text=req.text, url=url, source=req.source)
     if not s:
         raise HTTPException(status_code=404, detail="no such set")
+    if req.source == "custom":
+        _share(set_id)
     return {"set": s}
 
 
+class LinkIn(BaseModel):
+    key: str
+    track: dict | None = None  # a catalogue track; None undoes the link
+
+
+@router.put("/api/sets/{set_id}/links")
+def sets_link(set_id: str, req: LinkIn) -> dict:
+    """Link a tracklist row to the exact catalogue track it is (or undo it).
+    Shared with other testers along with the tracklist."""
+    try:
+        s = shared.sets.set_link(set_id, req.key, req.track)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not s:
+        raise HTTPException(status_code=404, detail="no such set")
+    _share(set_id)
+    return {"set": s}
+
+
+@router.post("/api/sets/{set_id}/shared")
+def sets_shared(set_id: str) -> dict:
+    """Other testers' versions of the set's tracklist, as sources to pick.
+    Offline or signed out: the set as it was, with `shared_error`."""
+    s = next((x for x in shared.sets.all() if x["id"] == set_id), None)
+    if not s:
+        raise HTTPException(status_code=404, detail="no such set")
+    try:
+        versions = fetch_shared(s["platform"], s["key"])
+    except Exception as exc:
+        return {"set": s, "shared_error": str(exc) or "couldn't reach the proxy"}
+    return {"set": shared.sets.set_shared(set_id, versions)}
+
+
 class SourceIn(BaseModel):
-    source: Literal["1001", "chapters", "description", "comment", "custom"]
+    source: Literal[
+        "1001",
+        "chapters",
+        "description",
+        "comment",
+        "custom",
+        "shared",
+        "shared-2",
+        "shared-3",
+        "shared-4",
+        "shared-5",
+    ]
 
 
 @router.put("/api/sets/{set_id}/tracklist/source")

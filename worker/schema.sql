@@ -37,3 +37,16 @@ CREATE TABLE IF NOT EXISTS reports (
   logs        TEXT
 );
 CREATE INDEX IF NOT EXISTS reports_by_user ON reports (username, created_at);
+
+-- Tracklists testers shared for a set (one per tester per set, replaced on each
+-- edit): the text and the rows they linked to a catalogue track. Shown to other
+-- testers without the username.
+CREATE TABLE IF NOT EXISTS tracklists (
+  platform    TEXT NOT NULL,
+  set_key     TEXT NOT NULL,
+  username    TEXT NOT NULL,
+  text        TEXT NOT NULL,
+  links       TEXT NOT NULL DEFAULT '{}',
+  updated_at  TEXT NOT NULL,
+  PRIMARY KEY (platform, set_key, username)
+);

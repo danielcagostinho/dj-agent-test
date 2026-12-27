@@ -19,7 +19,24 @@ export interface TrackStatus {
 /** Where a set's tracklist came from: 1001Tracklists, the page's chapters,
  *  description or top comment, or the user's own (typed, pasted or edited). */
 export type TracklistSource =
-  "1001" | "chapters" | "description" | "comment" | "custom";
+  "1001" | "chapters" | "description" | "comment" | "custom" | SharedSource;
+
+/** Other testers' versions of the set's tracklist, newest first. */
+export type SharedSource =
+  "shared" | "shared-2" | "shared-3" | "shared-4" | "shared-5";
+
+/** The catalogue track a tracklist row was linked to (by this tester, or by
+ *  whoever shared the version shown). */
+export interface RowLink {
+  uri: string;
+  artist: string;
+  title: string;
+  version: string;
+  name: string;
+  album: string;
+  url: string | null;
+  image: string | null;
+}
 
 export interface SavedSet {
   id: string;
@@ -38,6 +55,10 @@ export interface SavedSet {
         /** A time out of order with the rest (a typo in the tracklist): shown,
          *  but not seeked to (`at` is null). */
         listed_at?: number;
+        /** Which row it is, for linking it (saved sets). */
+        key?: string;
+        /** Linked to this catalogue track: artist/title/version are its. */
+        link?: RowLink;
       })[]
     | null;
   tracklist_text: string | null;
@@ -108,11 +129,9 @@ export const setsApi = {
       `/api/sets/${encodeURIComponent(id)}/status`,
     ).then((r) => r.tracks),
   tracklistStatus: (tracks: TracklistLine[]) =>
-    sendJSON<{ tracks: TrackStatus[] }>(
-      "POST",
-      "/api/sets/tracklist-status",
-      { tracks },
-    ).then((r) => r.tracks),
+    sendJSON<{ tracks: TrackStatus[] }>("POST", "/api/sets/tracklist-status", {
+      tracks,
+    }).then((r) => r.tracks),
   artist: (name: string, action: "pin" | "unpin" | "hide" | "unhide") =>
     sendJSON<{ pinned: string[]; hidden: string[] }>(
       "POST",
@@ -149,8 +168,7 @@ export const setsApi = {
   },
   all: () => getJSON<{ sets: SavedSet[] }>("/api/sets").then((r) => r.sets),
   /** The sets and the user's crates. */
-  withCrates: () =>
-    getJSON<{ sets: SavedSet[]; crates: Crate[] }>("/api/sets"),
+  withCrates: () => getJSON<{ sets: SavedSet[]; crates: Crate[] }>("/api/sets"),
   addCrate: (name: string) =>
     sendJSON<{ crate: Crate }>("POST", "/api/sets/crates", { name }).then(
       (r) => r.crate,
@@ -193,6 +211,20 @@ export const setsApi = {
       `/api/sets/${encodeURIComponent(id)}/tracklist`,
       { text, url, source },
     ).then((r) => r.set),
+  /** Link a row to the exact catalogue track (null undoes it). Shared with
+   *  other testers along with the tracklist. */
+  linkRow: (id: string, key: string, track: object | null) =>
+    sendJSON<{ set: SavedSet }>(
+      "PUT",
+      `/api/sets/${encodeURIComponent(id)}/links`,
+      { key, track },
+    ).then((r) => r.set),
+  /** Other testers' versions of the tracklist, offered as sources. */
+  shared: (id: string) =>
+    sendJSON<{ set: SavedSet; shared_error?: string }>(
+      "POST",
+      `/api/sets/${encodeURIComponent(id)}/shared`,
+    ),
   /** Show the tracklist from another source the set has. */
   selectSource: (id: string, source: TracklistSource) =>
     sendJSON<{ set: SavedSet }>(
@@ -221,7 +253,9 @@ export const setsApi = {
     );
     const body = await res.json().catch(() => ({}));
     if (!res.ok)
-      throw new Error(body.detail ?? `couldn't look on the page (${res.status})`);
+      throw new Error(
+        body.detail ?? `couldn't look on the page (${res.status})`,
+      );
     return (body as { set: SavedSet }).set;
   },
 };

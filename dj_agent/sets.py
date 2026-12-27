@@ -21,6 +21,7 @@ from pathlib import Path
 
 from dj_agent.catalogue import PROXY_BASE
 from dj_agent.config import DEFAULT_CONFIG_PATH
+from dj_agent.shared_tracklists import SHARED_SOURCES, clean_link, row_key
 from dj_agent.tracklist import parse_tracklist
 
 DEFAULT_SETS_PATH = Path(DEFAULT_CONFIG_PATH).parent / "sets.json"
@@ -159,9 +160,10 @@ def _timed_lines(text: str) -> list[str]:
 # chapters (the description's timestamped lines), its whole description's track
 # lines, or the top comment's; a SoundCloud upload's description. Then a
 # 1001Tracklists import, and the user's own (typed, pasted, or an edit of any).
+# Then other testers' versions, newest first ("shared", "shared-2", …).
 PAGE_SOURCES = ("chapters", "description", "comment")
 SAVED_SOURCES = ("1001", "custom")
-SOURCES = ("1001", *PAGE_SOURCES, "custom")
+SOURCES = ("1001", *PAGE_SOURCES, "custom", *SHARED_SOURCES)
 # What sets saved before sources were kept called theirs.
 _OLD_SOURCES = {"youtube": "chapters", "youtube_comment": "comment", "soundcloud": "description"}
 _1001_LINK = re.compile(r"^https?://(?:www\.)?(?:1001tracklists\.com|1001\.tl)/", re.I)
@@ -245,14 +247,96 @@ class SetsStore:
             for s in self._sets:
                 s = dict(s)
                 if s.get("tracklist_text"):
-                    s["tracklist"] = parse_tracklist(s["tracklist_text"]) or None
+                    s["tracklist"] = self._linked(s, parse_tracklist(s["tracklist_text"])) or None
                 s["favorite"] = bool(s.get("favorite"))
                 s["position"] = int(s.get("position") or 0)
                 s["crates"] = list(s.get("crates") or [])
                 s["tracklist_sources"] = dict(s.get("tracklist_sources") or {})
                 s["sources_checked"] = bool(s.get("sources_checked"))
+                s.pop("links", None)
+                s.pop("shared_links", None)
                 out.append(s)
             return sorted(out, key=lambda s: (s["favorite"], s.get("added_at", 0)), reverse=True)
+
+    @staticmethod
+    def _links_for(s: dict) -> dict[str, dict]:
+        """The links that apply to the shown tracklist: the user's own, over
+        those that came with a shared version."""
+        shown = (s.get("shared_links") or {}).get(s.get("tracklist_source") or "") or {}
+        return {**shown, **(s.get("links") or {})}
+
+    def _linked(self, s: dict, rows: list[dict]) -> list[dict]:
+        """Each row with its `key`; a linked row shows its catalogue track (and
+        is no longer an ID), keeping `line` as the tracklist had it."""
+        links = self._links_for(s)
+        out = []
+        for row in rows:
+            row = {**row, "key": row_key(row)}
+            link = links.get(row["key"])
+            if link:
+                row.update(
+                    link=link,
+                    artist=link["artist"],
+                    title=link["title"],
+                    version=link["version"],
+                    id=False,
+                )
+            out.append(row)
+        return out
+
+    def set_link(self, set_id: str, key: str, track: dict | None) -> dict | None:
+        """Link the row `key` to a catalogue track (None: undo). ValueError if
+        it isn't one."""
+        link = clean_link(track) if track is not None else None
+        if track is not None and not link:
+            raise ValueError("not a catalogue track")
+        with self._lock:
+            s = self._get(set_id)
+            if not s:
+                return None
+            links = s.setdefault("links", {})
+            if link:
+                links[key[:300]] = link
+            else:
+                links.pop(key, None)
+            self._save()
+        return self._fresh(set_id)
+
+    def set_shared(self, set_id: str, versions: list[dict]) -> dict | None:
+        """Other testers' versions of the set (newest first; the user's own is
+        left out), replacing those offered before. The shown one stays the
+        user's choice unless it's gone."""
+        with self._lock:
+            s = self._get(set_id)
+            if not s:
+                return None
+            others = [v for v in versions if not v.get("mine") and v.get("text")]
+            sources = {k: v for k, v in s["tracklist_sources"].items() if k not in SHARED_SOURCES}
+            shared_links = {}
+            for name, v in zip(SHARED_SOURCES, others, strict=False):
+                sources[name] = v["text"][:100_000]
+                shared_links[name] = v.get("links") or {}
+            s["tracklist_sources"] = sources
+            s["shared_links"] = shared_links
+            current = s.get("tracklist_source")
+            if current and current not in sources:
+                current = next((k for k in SOURCES if k in sources), None)
+            self._show(s, current)
+            self._save()
+        return self._fresh(set_id)
+
+    def share_payload(self, set_id: str) -> tuple[str, str, str, dict] | None:
+        """What this tester shares for the set: (platform, key, the shown
+        tracklist's text, the links for its rows). None for a 1001Tracklists
+        import (their page, not the tester's) or no set."""
+        with self._lock:
+            s = self._get(set_id)
+            if not s or s.get("tracklist_source") == "1001":
+                return None
+            text = s.get("tracklist_text") or ""
+            keys = {row_key(r) for r in parse_tracklist(text)} if text else set()
+            links = {k: v for k, v in self._links_for(s).items() if k in keys}
+            return s["platform"], s["key"], text, links
 
     def set_favorite(self, set_id: str, favorite: bool) -> dict | None:
         with self._lock:

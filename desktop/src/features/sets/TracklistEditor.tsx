@@ -75,8 +75,8 @@ export function TracklistEditor({
           </Button>
         )}
         <Button size="sm" onClick={() => void save()} disabled={saving}>
-          {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save as
-          your own
+          {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save as your
+          own
         </Button>
       </div>
     </div>

@@ -13,6 +13,10 @@ A Cloudflare Worker the desktop app talks to for:
 - **Usage and reports:** requests are counted per tester, day and kind (not what
   they searched), and testers can send problem reports with the app's logs.
 
+- **Shared tracklists:** testers' tracklist edits and the rows they linked to
+  a Deezer track (`PUT/GET /tracklists/youtube/<id>` or
+  `/tracklists/soundcloud/<user>/<track>`), one per tester per set, shown to
+  other testers without names. Needs the `tracklists` table from schema.sql.
 - **Forced updates:** `MIN_VERSION` in `wrangler.toml` ("0.8.1") is the oldest
   app version answered. Older apps get 426 for everything (so before 0.8.1 the
   YouTube parts and sign-in stop working); 0.8.1 and newer ask `GET /version` on
