@@ -68,6 +68,16 @@ password Daniel sent you. You stay signed in on that computer.
 Supported formats: MP3, FLAC, WAV, AIFF. Filenames are expected to look like
 `Artist - Title (Version).mp3`; tell us about files that come out wrong.
 
+### New in 0.8.2
+
+- **Shared tracklists:** when you edit a set's tracklist, other testers see
+  your version as **Shared** in the tracklist's sources (newest first; your
+  name isn't shown), and you see theirs. 1001Tracklists imports aren't shared.
+- **Link a row to the exact track:** hover a track in a saved set's tracklist
+  and click the link icon, then pick the right release from the search. It
+  works for an **ID** too, once you know what it is. Downloads and the
+  wishlist then use that exact track, and other testers get the link.
+
 ### New in 0.8.1
 
 - **Required updates:** when a version is too old to keep using, the app says

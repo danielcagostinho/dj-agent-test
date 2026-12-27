@@ -14,7 +14,7 @@ compatibility_date = "2026-12-01"
 REQUIRE_LOGIN = "false"
 # The oldest app version answered ("0.8.1"); older ones are told to update.
 # Empty: every version is answered.
-MIN_VERSION = ""
+MIN_VERSION = "0.8.1"
 
 # Per tester (or address): 60 requests a minute. Overall: 300 a minute, so no
 # one burst spends the shared YouTube allowance. (Cloudflare rate limiting, period 10 or 60s.)
