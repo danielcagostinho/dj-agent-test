@@ -33,7 +33,7 @@ if [[ -z "$run" ]]; then
 fi
 gh run watch "$run" --exit-status --interval 30 >/dev/null
 
-if gh release view "$tag" --repo "$public" >/dev/null 2>&1; then
+if [[ "$(gh release view "$tag" --repo "$public" --json isDraft -q .isDraft 2>/dev/null)" == "false" ]]; then
   echo "$public already has $tag" >&2
   exit 1
 fi
@@ -43,10 +43,25 @@ trap 'rm -rf "$dir"' EXIT
 echo "› copying $tag to $public"
 gh release download "$tag" --dir "$dir"
 (cd "$dir" && shasum -a 256 -c SHA256SUMS.txt)
-gh release create "$tag" "$dir"/* \
-  --repo "$public" \
-  --latest \
-  --title "${tag#desktop-}" \
-  --notes "Unsigned tester build. See the README for install steps. Verify downloads against SHA256SUMS.txt."
+# As a draft first, each file uploaded with retries (big installers over a
+# flaky connection time out), then published: a failed upload leaves the draft
+# to finish by running this again.
+if ! gh release view "$tag" --repo "$public" >/dev/null 2>&1; then
+  gh release create "$tag" --repo "$public" --draft \
+    --title "${tag#desktop-}" \
+    --notes "Unsigned tester build. See the README for install steps. Verify downloads against SHA256SUMS.txt." \
+    >/dev/null
+fi
+for f in "$dir"/*; do
+  for try in 1 2 3 4 5; do
+    if gh release upload "$tag" "$f" --repo "$public" --clobber; then break; fi
+    if [[ $try == 5 ]]; then
+      echo "couldn't upload $(basename "$f"): run this again to finish" >&2
+      exit 1
+    fi
+    sleep 10
+  done
+done
+gh release edit "$tag" --repo "$public" --draft=false --latest >/dev/null
 echo
 echo "Published: https://github.com/$public/releases/tag/$tag"
