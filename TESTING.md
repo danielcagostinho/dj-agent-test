@@ -4,7 +4,9 @@ Thanks for trying this. It's an early build: a desktop app that browses and play
 your DJ library. **It only reads your music.** Nothing is renamed, retagged, moved
 or deleted. It writes only its own files, in `~/.dj-agent-test-app/`: your settings,
 and, only if you tick the box during setup, a history of tracks you add and play,
-kept on your computer for future features. Nothing is sent anywhere.
+kept on your computer for future features. What leaves your computer: your
+sign-in and how often you use the app's YouTube lookups (not what you searched),
+and problem reports you choose to send.
 
 ## 1. Download
 
@@ -49,6 +51,9 @@ setup only shows you what's new.
 file's checksum. Compare with `shasum -a 256 <file>` (Mac) or
 `certutil -hashfile <file> SHA256` (Windows).
 
+**Sign in:** from 0.8 the app asks you to sign in once, with the username and
+password Daniel sent you. You stay signed in on that computer.
+
 ## 3. What to try
 
 1. **Welcome:** the first launch walks you through setup. Pick your **Library
@@ -63,22 +68,34 @@ file's checksum. Compare with `shasum -a 256 <file>` (Mac) or
 Supported formats: MP3, FLAC, WAV, AIFF. Filenames are expected to look like
 `Artist - Title (Version).mp3`; tell us about files that come out wrong.
 
-### Spotify
+### New in 0.8
 
-**Searching Spotify works without connecting:** use the search bar in the
-**Spotify** tab, open artists and releases, and add tracks you don't have to
-your **Wishlist**.
-
-Connect Spotify during setup or in **Settings** to also see your playlists in the
-**Spotify** tab. Tracks you already have show **In library**. You can create
-playlists, remove them, and add (via search) or remove tracks in playlists you
-own.
-
-This test build can only connect a handful of Spotify accounts: send Daniel the
-email address of your Spotify account first, or Spotify will refuse the
-sign-in. If it doesn't work, use **Let the developer know** under the error.
-"Remove playlist" takes it out of your Spotify library (Spotify has no true
-delete).
+- **Sign in once** with the username and password you were sent (setup asks).
+  You stay signed in.
+- **Report a problem** in **Settings → Account**: tell Daniel what happened,
+  and tick **Include the app's logs** so he can see what went wrong.
+- **Download a whole set:** on a set, **Download set** finds the best file on
+  Soulseek for every track you don't have, ticks each one it found, and
+  downloads the ticked ones together. Untick what you don't want, or click
+  **Change** to pick a different file for a track.
+- **Block Soulseek users** whose downloads never come: the ⊘ on a search
+  result, **Block user** on a failed or stuck download, or **Settings →
+  Experimental → Soulseek → Blocked users**. Their files stop showing up.
+- **Soulseek fixes:** it no longer clashes with a Soulseek program you run
+  yourself, a copy left running is stopped, and Settings says when Soulseek
+  turns down your name and password (pick another name if you're new: the one
+  you chose may be taken). **Show log** opens Soulseek's log in your file
+  browser.
+- **Rekordbox (Settings → Rekordbox):** see which library tracks aren't in
+  Rekordbox yet, and get playlists to import: **Not in Rekordbox**, plus any set
+  you **Send to Rekordbox** (tracks you don't have yet can come along as
+  placeholders, so the set keeps its order). Tracks new to Rekordbox can come
+  with **cue points** found from the audio: start, groove, a build-up before
+  every drop, the drops and the outro, in colours you pick.
+- **Spotify is gone:** the app no longer connects to Spotify. If you connected
+  it before, **Settings → Account** offers **Disconnect Spotify** and a link to
+  remove the app from your Spotify account.
+- **Arrow keys** move a playing set 5 seconds back or forward.
 
 ### New in 0.7.3
 
@@ -158,30 +175,29 @@ delete).
   then **That's it** or **Not this one**).
 - **Paste a tracklist:** in **Wishlist**, **Paste tracklist** takes a set's
   tracklist (the panel shows how to copy one from 1001Tracklists), finds each
-  track on Spotify, and adds the ones you pick. Unidentified tracks (IDs) can
+  track, and adds the ones you pick. Unidentified tracks (IDs) can
   be kept with a link to check back on. Click the pencil on a line to fix it.
 - **Sets:** save YouTube and SoundCloud mixes (paste a link, or search
   YouTube). Their tracklist is read from the video's chapters or the
   SoundCloud description when there is one; click a timestamp to jump there.
   A set keeps playing in a bar at the bottom while you use the rest of the app,
   and resumes where you left off. Star your favourites.
-- **Hide playlists** you don't need here (e.g. a Christmas one): hover it in
-  the Spotify tab and click the eye. Nothing changes on Spotify.
 
-### Metadata (needs Spotify)
+### Metadata
 
-In **Library**, click **Find metadata**. The app looks each track up on Spotify
+In **Library**, click **Find metadata**. The app looks each track up on Deezer
 (album, artwork, release date, label) and MusicBrainz (genre). Matches wait in
 **Review metadata** until you accept them; **Accept all exact matches** does the
-easy ones at once. If your file is a remix or edit Spotify doesn't have, it
+easy ones at once. If your file is a remix or edit Deezer doesn't have, it
 suggests the original, marked **Original version only**. Click a track's status
 (**Synced**, **Review**, **Not found**) to fix the match or edit details by hand.
-Nothing is written to your files. A big library takes a while: it goes gently to
-stay within Spotify's and MusicBrainz's limits, and you can stop and resume.
+Nothing is written to your files. A big library takes a while: it goes gently,
+and you can stop and resume.
 
 ## 4. Reporting problems
 
-Open an [issue](https://github.com/danielcagostinho/dj-agent-releases/issues/new) and include:
+The quickest way: **Settings → Account → Report a problem**, with the logs
+ticked. Or open an [issue](https://github.com/danielcagostinho/dj-agent-releases/issues/new) and include:
 
 - Mac or Windows, and the OS version
 - The app version (in the release name, e.g. `v0.1.0`)
