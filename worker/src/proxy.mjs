@@ -14,10 +14,19 @@
 // counted per day by kind (not what they searched), and they can send problem
 // reports with the app's logs (POST /report). See src/testers.mjs.
 //
+// MIN_VERSION ("0.8.1") forces an update: older apps are refused everything
+// (426 UPGRADE), and GET /version tells newer ones, which lock themselves below it.
+//
 // (The Worker's name still says "spotify": it began as a Spotify search proxy,
 // and renaming it would change the address older app versions use.)
 
-import { USERNAME, hashPassword, readToken, sameText, signToken } from "./auth.mjs";
+import {
+  USERNAME,
+  hashPassword,
+  readToken,
+  sameText,
+  signToken,
+} from "./auth.mjs";
 import { REPORTS_PER_DAY, testerStore } from "./testers.mjs";
 
 // A YouTube video's title and description (where its chapters are), for a
@@ -49,24 +58,48 @@ const TOUCH_EVERY = 600_000; // "last seen" is written at most this often per te
 const MAX_REPORT = 600_000; // bytes in a report request
 
 const json = (body, status = 200, headers = {}) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
+  Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store", ...headers },
+  });
 
-const refuse = (status, reason, message, headers = {}) =>
-  json({ error: { status, reason, message } }, status, headers);
+const refuse = (status, reason, message, headers = {}, extra = {}) =>
+  json({ error: { status, reason, message, ...extra } }, status, headers);
+
+/** "dj-agent-test/0.8.0 (win32)" → [0, 8, 0]; null for a dev run ("…/dev").
+ *  Before 0.8 the app sent "dj-agent-test/0.4 (+…)" whatever its version. */
+export function clientVersion(header) {
+  const m = /^dj-agent-test\/(\d+)\.(\d+)(?:\.(\d+))?/.exec(header ?? "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)] : null;
+}
+
+/** Is the app that sent `header` older than MIN_VERSION ("0.8.1")? */
+function tooOld(header, min) {
+  const have = clientVersion(header);
+  const want = clientVersion(`dj-agent-test/${min ?? ""}`);
+  if (!have || !want) return false;
+  for (let i = 0; i < 3; i++) if (have[i] !== want[i]) return have[i] < want[i];
+  return false;
+}
 
 export function createProxy({ fetch, cache, now = Date.now }) {
   const cacheGet = (url) => cache.match(new Request(url));
   const cachePut = (url, res) => cache.put(new Request(url), res);
 
   async function youtubeVideo(id, env) {
-    if (!env.YOUTUBE_API_KEY) return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
+    if (!env.YOUTUBE_API_KEY)
+      return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
     const key = `${YT_API}?id=${id}&part=snippet`; // the cache key never holds the API key
     const hit = await cacheGet(key);
     if (hit) return hit;
-    const res = await fetch(`${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`);
-    if (!res.ok) return refuse(502, "YOUTUBE", `YouTube answered ${res.status}`);
+    const res = await fetch(
+      `${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`,
+    );
+    if (!res.ok)
+      return refuse(502, "YOUTUBE", `YouTube answered ${res.status}`);
     const snippet = (await res.json())?.items?.[0]?.snippet;
-    if (!snippet) return refuse(404, "NOT_FOUND", "no such video (or it's private)");
+    if (!snippet)
+      return refuse(404, "NOT_FOUND", "no such video (or it's private)");
     const out = json(
       {
         id,
@@ -82,11 +115,14 @@ export function createProxy({ fetch, cache, now = Date.now }) {
   }
 
   async function youtubeComments(id, env) {
-    if (!env.YOUTUBE_API_KEY) return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
+    if (!env.YOUTUBE_API_KEY)
+      return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
     const key = `${YT_COMMENTS_API}?maxResults=20&order=relevance&part=snippet&textFormat=plainText&videoId=${id}`;
     const hit = await cacheGet(key);
     if (hit) return hit;
-    const res = await fetch(`${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`);
+    const res = await fetch(
+      `${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`,
+    );
     let items = [];
     if (res.ok) {
       items = ((await res.json())?.items ?? [])
@@ -101,7 +137,9 @@ export function createProxy({ fetch, cache, now = Date.now }) {
         return refuse(502, "YOUTUBE", `YouTube answered ${res.status}`);
       }
     }
-    const out = json({ items }, 200, { "Cache-Control": `public, max-age=${VIDEO_TTL}` });
+    const out = json({ items }, 200, {
+      "Cache-Control": `public, max-age=${VIDEO_TTL}`,
+    });
     await cachePut(key, out.clone());
     return out;
   }
@@ -109,9 +147,14 @@ export function createProxy({ fetch, cache, now = Date.now }) {
   let ytPausedUntil = 0;
 
   async function youtubeSearch(query, env, ip) {
-    const q = (query ?? "").trim().replace(/\s+/g, " ").toLowerCase().slice(0, 200);
+    const q = (query ?? "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase()
+      .slice(0, 200);
     if (!q) return refuse(400, "EMPTY", "search for something");
-    if (!env.YOUTUBE_API_KEY) return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
+    if (!env.YOUTUBE_API_KEY)
+      return refuse(503, "NOT_CONFIGURED", "YouTube lookups aren't set up");
     const params = new URLSearchParams({
       part: "snippet",
       type: "video",
@@ -136,15 +179,25 @@ export function createProxy({ fetch, cache, now = Date.now }) {
       });
     }
 
-    const res = await fetch(`${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`);
+    const res = await fetch(
+      `${key}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`,
+    );
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       const reasons = (body?.error?.errors ?? []).map((e) => e.reason);
-      if (res.status === 403 && reasons.some((r) => /quota|rateLimit/i.test(r))) {
+      if (
+        res.status === 403 &&
+        reasons.some((r) => /quota|rateLimit/i.test(r))
+      ) {
         ytPausedUntil = now() + QUOTA_PAUSE * 1000;
-        return refuse(429, "QUOTA_EXCEEDED", "YouTube search allowance used up", {
-          "Retry-After": String(QUOTA_PAUSE),
-        });
+        return refuse(
+          429,
+          "QUOTA_EXCEEDED",
+          "YouTube search allowance used up",
+          {
+            "Retry-After": String(QUOTA_PAUSE),
+          },
+        );
       }
       return refuse(502, "YOUTUBE", `YouTube answered ${res.status}`);
     }
@@ -155,10 +208,14 @@ export function createProxy({ fetch, cache, now = Date.now }) {
         title: unescape(it.snippet?.title),
         channel: unescape(it.snippet?.channelTitle) || null,
         image:
-          it.snippet?.thumbnails?.medium?.url ?? it.snippet?.thumbnails?.default?.url ?? null,
+          it.snippet?.thumbnails?.medium?.url ??
+          it.snippet?.thumbnails?.default?.url ??
+          null,
         published: it.snippet?.publishedAt ?? null,
       }));
-    const out = json({ items }, 200, { "Cache-Control": `public, max-age=${SEARCH_TTL}` });
+    const out = json({ items }, 200, {
+      "Cache-Control": `public, max-age=${SEARCH_TTL}`,
+    });
     await cachePut(key, out.clone());
     return out;
   }
@@ -195,11 +252,14 @@ export function createProxy({ fetch, cache, now = Date.now }) {
   }
 
   const later = (ctx, promise) =>
-    ctx?.waitUntil ? ctx.waitUntil(promise.catch(() => {})) : promise.catch(() => {});
+    ctx?.waitUntil
+      ? ctx.waitUntil(promise.catch(() => {}))
+      : promise.catch(() => {});
 
   async function login(request, env, store) {
     if (request.method !== "POST") return refuse(405, "METHOD", "use POST");
-    if (!store || !env.SESSION_SECRET) return refuse(503, "NO_ACCOUNTS", "sign-in isn't set up");
+    if (!store || !env.SESSION_SECRET)
+      return refuse(503, "NO_ACCOUNTS", "sign-in isn't set up");
     const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
     if (env.LOGIN && !(await env.LOGIN.limit({ key: ip })).success) {
       return refuse(429, "PROXY_RATE_LIMIT", "too many tries; wait a minute", {
@@ -207,7 +267,9 @@ export function createProxy({ fetch, cache, now = Date.now }) {
       });
     }
     const body = await request.json().catch(() => ({}));
-    const username = String(body?.username ?? "").trim().toLowerCase();
+    const username = String(body?.username ?? "")
+      .trim()
+      .toLowerCase();
     const password = String(body?.password ?? "");
     const wrong = () => refuse(401, "BAD_LOGIN", "wrong username or password");
     if (!USERNAME.test(username) || !password) return wrong();
@@ -217,15 +279,22 @@ export function createProxy({ fetch, cache, now = Date.now }) {
     if (!row || row.disabled || !sameText(hash, row.hash)) return wrong();
     testers.set(username, { row, at: now() });
     touched.set(username, now());
-    await store.touch(username, request.headers.get("X-DJ-Agent-Client")).catch(() => {});
-    return json({ username, token: await signToken(env.SESSION_SECRET, username, row.token_gen) });
+    await store
+      .touch(username, request.headers.get("X-DJ-Agent-Client"))
+      .catch(() => {});
+    return json({
+      username,
+      token: await signToken(env.SESSION_SECRET, username, row.token_gen),
+    });
   }
 
   async function report(request, env, store, who) {
     if (request.method !== "POST") return refuse(405, "METHOD", "use POST");
-    if (!who || who === "bad") return refuse(401, "LOGIN", "sign in to send a report");
+    if (!who || who === "bad")
+      return refuse(401, "LOGIN", "sign in to send a report");
     const text = await request.text();
-    if (text.length > MAX_REPORT) return refuse(413, "TOO_BIG", "report too large");
+    if (text.length > MAX_REPORT)
+      return refuse(413, "TOO_BIG", "report too large");
     let body;
     try {
       body = JSON.parse(text);
@@ -244,6 +313,21 @@ export function createProxy({ fetch, cache, now = Date.now }) {
 
   return async function proxy(request, env, ctx) {
     const url = new URL(request.url);
+    // The oldest app version still answered: the app asks on launch, and shows
+    // "Update required" below it. Older versions are refused everything.
+    if (url.pathname === "/version")
+      return json({ min_version: env.MIN_VERSION || null });
+    if (tooOld(request.headers.get("X-DJ-Agent-Client"), env.MIN_VERSION)) {
+      return refuse(
+        426,
+        "UPGRADE",
+        "this version of dj-agent-test is too old: update it",
+        {},
+        {
+          min_version: env.MIN_VERSION,
+        },
+      );
+    }
     const store = env.DB ? testerStore(env.DB, now) : null;
     if (url.pathname === "/auth/login") return login(request, env, store);
     if (url.pathname === "/report") {
@@ -254,7 +338,8 @@ export function createProxy({ fetch, cache, now = Date.now }) {
       if (!who || who === "bad") return refuse(401, "LOGIN", "not signed in");
       return json({ username: who });
     }
-    if (request.method !== "GET") return refuse(405, "METHOD", "only GET is allowed");
+    if (request.method !== "GET")
+      return refuse(405, "METHOD", "only GET is allowed");
 
     const video = url.pathname.match(YT_VIDEO);
     const ytSearch = url.pathname === "/yt/search";

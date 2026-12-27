@@ -4,7 +4,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { hashPassword, newPassword, newSalt, readToken, signToken } from "../src/auth.mjs";
+import {
+  hashPassword,
+  newPassword,
+  newSalt,
+  readToken,
+  signToken,
+} from "../src/auth.mjs";
 import { createProxy } from "../src/proxy.mjs";
 
 /** D1's prepare/bind/first/run/all over an in-memory SQLite database. */
@@ -17,7 +23,9 @@ function d1() {
       all: async () => ({ results: db.prepare(sql).all(...args) }),
       run: async () => {
         const r = db.prepare(sql).run(...args);
-        return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } };
+        return {
+          meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes },
+        };
       },
     });
     return { bind: (...args) => make(args), ...make([]) };
@@ -31,10 +39,17 @@ async function addTester(db, username, password, extra = {}) {
     .prepare(
       "INSERT INTO testers (username, salt, hash, token_gen, disabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .run(username, salt, await hashPassword(password, salt), extra.gen ?? 1, extra.disabled ?? 0, "2026-12-26");
+    .run(
+      username,
+      salt,
+      await hashPassword(password, salt),
+      extra.gen ?? 1,
+      extra.disabled ?? 0,
+      "2026-12-26",
+    );
 }
 
-function setup({ requireLogin = false } = {}) {
+function setup({ requireLogin = false, minVersion } = {}) {
   const db = d1();
   const limits = [];
   const pending = [];
@@ -43,6 +58,7 @@ function setup({ requireLogin = false } = {}) {
     SESSION_SECRET: "session-secret",
     DB: db,
     REQUIRE_LOGIN: requireLogin ? "true" : "false",
+    ...(minVersion ? { MIN_VERSION: minVersion } : {}),
     PER_IP: { limit: async ({ key }) => (limits.push(key), { success: true }) },
     GLOBAL: { limit: async () => ({ success: true }) },
   };
@@ -53,7 +69,8 @@ function setup({ requireLogin = false } = {}) {
       match: async (key) => store.get(key.url)?.clone(),
       put: async (key, res) => void store.set(key.url, res),
     },
-    fetch: async () => Response.json({ items: [{ snippet: { title: "T", description: "" } }] }),
+    fetch: async () =>
+      Response.json({ items: [{ snippet: { title: "T", description: "" } }] }),
   });
   const ctx = { waitUntil: (p) => pending.push(p) };
   const call = async (request) => {
@@ -64,10 +81,16 @@ function setup({ requireLogin = false } = {}) {
   return { db, env, call, limits };
 }
 
-const CLIENT = { "X-DJ-Agent-Client": "dj-agent-test/0.8.0 (win32)", "CF-Connecting-IP": "1.2.3.4" };
+const CLIENT = {
+  "X-DJ-Agent-Client": "dj-agent-test/0.8.0 (win32)",
+  "CF-Connecting-IP": "1.2.3.4",
+};
 const get = (path, token) =>
   new Request(`https://proxy.example${path}`, {
-    headers: { ...CLIENT, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      ...CLIENT,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   });
 const post = (path, body, token) =>
   new Request(`https://proxy.example${path}`, {
@@ -80,7 +103,11 @@ const post = (path, body, token) =>
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
-async function signIn(call, username = "alex", password = "kite-1234-moss-5678") {
+async function signIn(
+  call,
+  username = "alex",
+  password = "kite-1234-moss-5678",
+) {
   const res = await call(post("/auth/login", { username, password }));
   return { res, body: await res.json() };
 }
@@ -120,7 +147,12 @@ test("a tester signs in with the account they were given", async () => {
 test("a wrong password or unknown name gets the same answer", async () => {
   const { db, call } = setup();
   await addTester(db, "alex", "right");
-  for (const [u, p] of [["alex", "wrong"], ["nobody", "right"], ["", ""], ["x y", "right"]]) {
+  for (const [u, p] of [
+    ["alex", "wrong"],
+    ["nobody", "right"],
+    ["", ""],
+    ["x y", "right"],
+  ]) {
     const { res, body } = await signIn(call, u, p);
     assert.equal(res.status, 401, `${u}/${p}`);
     assert.equal(body.error.reason, "BAD_LOGIN");
@@ -156,7 +188,10 @@ test("with REQUIRE_LOGIN, nothing is answered without signing in", async () => {
   assert.equal((await res.json()).error.reason, "LOGIN");
 
   const { body } = await signIn(call);
-  assert.equal((await call(get("/yt/video/dQw4w9WgXcQ", body.token))).status, 200);
+  assert.equal(
+    (await call(get("/yt/video/dQw4w9WgXcQ", body.token))).status,
+    200,
+  );
 });
 
 test("without REQUIRE_LOGIN, older app versions still work", async () => {
@@ -172,7 +207,9 @@ test("each tester's requests are counted per day by kind, and limited per tester
   await call(get("/yt/video/dQw4w9WgXcQ", body.token));
   await call(get("/yt/comments/dQw4w9WgXcQ", body.token));
   await call(get("/yt/search?q=boiler+room", body.token));
-  const rows = db.raw.prepare("SELECT day, kind, count FROM usage ORDER BY kind").all();
+  const rows = db.raw
+    .prepare("SELECT day, kind, count FROM usage ORDER BY kind")
+    .all();
   assert.deepEqual(
     rows.map((r) => ({ ...r })),
     [
@@ -190,7 +227,11 @@ test("a signed-in tester can send a report with logs", async () => {
   const { body } = await signIn(call);
 
   const res = await call(
-    post("/report", { problem: "soulseek", note: "won't start", logs: "x".repeat(500_000) }, body.token),
+    post(
+      "/report",
+      { problem: "soulseek", note: "won't start", logs: "x".repeat(500_000) },
+      body.token,
+    ),
   );
   assert.equal(res.status, 200);
   const row = db.raw.prepare("SELECT * FROM reports").get();
@@ -200,7 +241,10 @@ test("a signed-in tester can send a report with logs", async () => {
   assert.equal(row.logs.length, 400_000); // the end of the logs is kept
 
   assert.equal((await call(post("/report", { problem: "x" }))).status, 401);
-  assert.equal((await call(post("/report", "x".repeat(700_000), body.token))).status, 413);
+  assert.equal(
+    (await call(post("/report", "x".repeat(700_000), body.token))).status,
+    413,
+  );
 });
 
 test("reports are limited per day", async () => {
@@ -208,8 +252,80 @@ test("reports are limited per day", async () => {
   await addTester(db, "alex", "kite-1234-moss-5678");
   const { body } = await signIn(call);
   for (let i = 0; i < 20; i++) {
-    assert.equal((await call(post("/report", { problem: "p" }, body.token))).status, 200);
+    assert.equal(
+      (await call(post("/report", { problem: "p" }, body.token))).status,
+      200,
+    );
   }
   const res = await call(post("/report", { problem: "p" }, body.token));
   assert.equal(res.status, 429);
+});
+
+const as = (client, path, init = {}) =>
+  new Request(`https://proxy.example${path}`, {
+    ...init,
+    headers: {
+      "X-DJ-Agent-Client": client,
+      "CF-Connecting-IP": "1.2.3.4",
+      ...init.headers,
+    },
+  });
+
+test("with MIN_VERSION, older app versions are told to update", async () => {
+  const { db, call } = setup({ minVersion: "0.8.1" });
+  await addTester(db, "alex", "kite-1234-moss-5678");
+  // Before 0.8 the app sent "dj-agent-test/0.4 (+…)" whatever its version.
+  for (const client of [
+    "dj-agent-test/0.4 (+https://example)",
+    "dj-agent-test/0.8.0 (win32)",
+  ]) {
+    for (const req of [
+      as(client, "/yt/video/dQw4w9WgXcQ"),
+      as(client, "/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: "alex",
+          password: "kite-1234-moss-5678",
+        }),
+      }),
+      as(client, "/report", { method: "POST", body: "{}" }),
+    ]) {
+      const res = await call(req);
+      assert.equal(res.status, 426, `${client} ${req.url}`);
+      const body = await res.json();
+      assert.equal(body.error.reason, "UPGRADE");
+      assert.equal(body.error.min_version, "0.8.1");
+    }
+  }
+  for (const client of [
+    "dj-agent-test/0.8.1 (darwin)",
+    "dj-agent-test/0.10.0 (win32)",
+    "dj-agent-test/dev (darwin)",
+  ]) {
+    assert.equal(
+      (await call(as(client, "/yt/video/dQw4w9WgXcQ"))).status,
+      200,
+      client,
+    );
+  }
+});
+
+test("the app can ask which version is the oldest still answered", async () => {
+  assert.deepEqual(
+    await (
+      await setup({ minVersion: "0.8.1" }).call(as("x", "/version"))
+    ).json(),
+    {
+      min_version: "0.8.1",
+    },
+  );
+  assert.deepEqual(
+    await (
+      await setup().call(new Request("https://proxy.example/version"))
+    ).json(),
+    {
+      min_version: null,
+    },
+  );
 });

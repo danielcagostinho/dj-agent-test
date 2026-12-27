@@ -37,6 +37,8 @@ declare global {
       updateReady?: () => Promise<string | null>;
       onUpdateReady?: (cb: (version: string) => void) => () => void;
       installUpdate?: () => Promise<boolean>;
+      updateRequired?: () => Promise<string | null>;
+      onUpdateRequired?: (cb: (version: string | null) => void) => () => void;
       openSoulseek?: (opts?: {
         searchId?: string;
       }) => Promise<{ ok?: boolean; error?: string }>;

@@ -17,6 +17,7 @@ import { OPEN_IN_LIBRARY } from "@/features/library/openInLibrary";
 import { useWishlistArrivals } from "@/features/wishlist/useWishlistArrivals";
 import { LibraryView } from "@/features/library/Library";
 import { accountApi } from "@/features/account/api";
+import { UpdateRequired, useUpdateRequired } from "@/app/UpdateRequired";
 import {
   ONBOARDING_STEPS,
   OnboardingView,
@@ -44,6 +45,7 @@ const VIEWS: ViewId[] = [
 
 export default function App() {
   const [view, setView] = useState<ViewId | null>(null);
+  const updateRequired = useUpdateRequired();
   // The Search page only exists with its flag: on it when the flag turns off
   // (or restored from before), go to the Library.
   const { features, loaded: featuresLoaded } = useFeatures();
@@ -189,6 +191,8 @@ export default function App() {
   useEffect(() => {
     if (view) writeStored(localStorage, "dj-view", view);
   }, [view]);
+
+  if (updateRequired) return <UpdateRequired version={updateRequired} />;
 
   if (view === null) return <div className="h-full w-full bg-background" />;
 

@@ -393,6 +393,12 @@ testers run a version that signs in. Usage is counted per tester, day and kind
 (`usage`), last seen and app version kept; reports (`POST /report`, 20/day,
 logs ≤ 400k chars kept from the end) in `reports`. Read them with
 `testers.mjs list | usage | reports | report <id>`.
+Forced updates: `MIN_VERSION` in wrangler.toml is the oldest app answered
+(426 "UPGRADE" below it; clients before 0.8 send "dj-agent-test/0.4", a dev
+run "…/dev" is never refused). From 0.8.1 the Electron side asks `GET /version`
+on launch and every 15 min (packaged or `DJ_UPDATE_CHECK=1`) and the renderer
+shows only `app/UpdateRequired.tsx` (Windows downloads the update at once).
+Raise it only after the new release is published.
 
 In the sidecar, `catalogue.PROXY_BASE` is the Worker (override with
 `DJ_AGENT_PROXY`). `dj_agent/catalogue_cache.py` keeps catalogue answers on

@@ -22,7 +22,8 @@ function isNewer(candidate, current) {
 
 /** The release asset that installs on this machine (null when there's none). */
 function pickInstaller(assets, platform, arch) {
-  const named = (test) => assets.find((a) => test(a.name.toLowerCase())) ?? null;
+  const named = (test) =>
+    assets.find((a) => test(a.name.toLowerCase())) ?? null;
   if (platform === "win32") return named((n) => n.endsWith(".exe"));
   if (platform === "darwin") return named((n) => n.endsWith(`-${arch}.dmg`));
   return null;
@@ -47,7 +48,12 @@ function findUpdate(release, current, platform, arch) {
   const installer = pickInstaller(assets, platform, arch);
   const sums = assets.find((a) => a.name === "SHA256SUMS.txt");
   if (!installer || !sums) return null;
-  return { version, installer, sums: sums.browser_download_url, page: release.html_url };
+  return {
+    version,
+    installer,
+    sums: sums.browser_download_url,
+    page: release.html_url,
+  };
 }
 
 /** Download `url` to `dest`, only if its sha256 is `sha256` (else nothing is left). */
@@ -72,7 +78,15 @@ async function downloadVerified(url, sha256, dest) {
   fs.renameSync(part, dest);
 }
 
+/** The version the proxy's GET /version says is the oldest it still answers,
+ *  when this app (`current`) is older than that; else null. */
+function requiredUpdate(answer, current) {
+  const min = versionOf(answer?.min_version);
+  return isNewer(min, current) ? min : null;
+}
+
 module.exports = {
+  requiredUpdate,
   versionOf,
   isNewer,
   pickInstaller,

@@ -44,6 +44,14 @@ contextBridge.exposeInMainWorld("djAgent", {
     return () => ipcRenderer.removeListener("update-ready", listener);
   },
   installUpdate: () => ipcRenderer.invoke("install-update"),
+  // Forced update: the version to update to when this one is too old (null
+  // when it's fine); told again whenever that changes.
+  updateRequired: () => ipcRenderer.invoke("update-required"),
+  onUpdateRequired: (cb) => {
+    const listener = (_e, version) => cb(version);
+    ipcRenderer.on("update-required", listener);
+    return () => ipcRenderer.removeListener("update-required", listener);
+  },
   // Moves a staging file to the Trash (only inside the staging folder).
   trashStagingFile: (path) => ipcRenderer.invoke("trash-staging-file", path),
   // Moves a library file to the Trash (a duplicate copy; only inside the library).

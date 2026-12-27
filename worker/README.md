@@ -13,6 +13,12 @@ A Cloudflare Worker the desktop app talks to for:
 - **Usage and reports:** requests are counted per tester, day and kind (not what
   they searched), and testers can send problem reports with the app's logs.
 
+- **Forced updates:** `MIN_VERSION` in `wrangler.toml` ("0.8.1") is the oldest
+  app version answered. Older apps get 426 for everything (so before 0.8.1 the
+  YouTube parts and sign-in stop working); 0.8.1 and newer ask `GET /version` on
+  launch and every 15 minutes and show only "Update required" below it. Set it
+  after the new release is published, then `npx wrangler deploy`.
+
 Rate-limited per tester (or address) and overall.
 
 The name still says "spotify": the Worker began as a Spotify search proxy, and

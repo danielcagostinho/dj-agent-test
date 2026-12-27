@@ -687,9 +687,11 @@ const updates = require("./updates.cjs");
 const RELEASES_API =
   "https://api.github.com/repos/danielcagostinho/dj-agent-releases/releases/latest";
 let updateReady = null; // { version, file }
+let checking = false; // one download at a time (the timer and a forced update)
 
 async function checkForUpdate() {
-  if (updateReady) return;
+  if (updateReady || checking) return;
+  checking = true;
   try {
     const res = await fetch(RELEASES_API, {
       headers: {
@@ -725,6 +727,8 @@ async function checkForUpdate() {
     win?.webContents.send("update-ready", found.version);
   } catch (err) {
     console.error(`update check failed: ${err.message}`);
+  } finally {
+    checking = false;
   }
 }
 
@@ -735,6 +739,43 @@ function startUpdateChecks() {
   setInterval(checkForUpdate, 15 * 60 * 1000);
 }
 
+// Forced updates: the proxy (Worker) says which version is the oldest it still
+// answers (its MIN_VERSION). Below that the window shows only "Update required"
+// (Windows downloads the update straight away). Can't reach it: carry on.
+const PROXY = (
+  process.env.DJ_AGENT_PROXY ||
+  "https://dj-agent-test-spotify.dj-agent-test-spotify-proxy.workers.dev"
+).replace(/\/+$/, "");
+let updateRequired = null; // the version to update to, when this one is too old
+
+async function checkRequired() {
+  try {
+    const res = await fetch(`${PROXY}/version`, {
+      headers: {
+        "X-DJ-Agent-Client": `dj-agent-test/${app.getVersion()} (${process.platform})`,
+      },
+    });
+    if (!res.ok) return;
+    const required = updates.requiredUpdate(await res.json(), app.getVersion());
+    if (required !== updateRequired) {
+      updateRequired = required;
+      win?.webContents.send("update-required", required);
+    }
+    if (required && IS_WIN) void checkForUpdate();
+  } catch (err) {
+    console.error(`version check failed: ${err.message}`);
+  }
+}
+
+function startRequiredChecks() {
+  if (!(app.isPackaged || process.env.DJ_UPDATE_CHECK === "1")) return;
+  void checkRequired();
+  setInterval(checkRequired, 15 * 60 * 1000);
+}
+
+ipcMain.handle("update-required", (event) =>
+  fromApp(event) ? updateRequired : null,
+);
 ipcMain.handle("update-ready", (event) =>
   fromApp(event) ? (updateReady?.version ?? null) : null,
 );
@@ -762,6 +803,7 @@ app.whenReady().then(async () => {
   await startSidecar(); // before the window, whose preload reads the port
   createWindow();
   startUpdateChecks();
+  startRequiredChecks();
   app.on("activate", () => {
     // macOS keeps the app alive after its window closes (which stops the
     // sidecar), so reopening from the Dock has to bring the sidecar back too.
