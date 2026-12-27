@@ -4,6 +4,7 @@
 //   node scripts/testers.mjs add <username> [note]   new account; prints its password once
 //   node scripts/testers.mjs reset <username>        new password (ends their sign-ins)
 //   node scripts/testers.mjs disable|enable <username>
+//   node scripts/testers.mjs remove <username>       delete them, their usage and reports
 //   node scripts/testers.mjs list                    everyone: last seen, app, last 7 days
 //   node scripts/testers.mjs usage <username> [days] requests per day by kind
 //   node scripts/testers.mjs reports [username]      recent problem reports
@@ -77,6 +78,14 @@ async function main() {
       console.log(`${u} ${cmd}d (takes effect within a minute).`);
       break;
     }
+    case "remove": {
+      const u = name(rest[0]);
+      for (const table of ["usage", "reports", "testers"]) {
+        sql(`DELETE FROM ${table} WHERE username = ${quote(u)}`);
+      }
+      console.log(`Removed ${u}, their usage and their reports.`);
+      break;
+    }
     case "list": {
       const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
       table(
@@ -125,7 +134,7 @@ async function main() {
     }
     default:
       console.log(
-        "usage: node scripts/testers.mjs add|reset|disable|enable|list|usage|reports|report … [--local]",
+        "usage: node scripts/testers.mjs add|reset|disable|enable|remove|list|usage|reports|report … [--local]",
       );
   }
 }

@@ -35,7 +35,7 @@ node scripts/testers.mjs add <username> [note]   # prints their password once
 node scripts/testers.mjs list                    # last seen, app version, usage
 node scripts/testers.mjs reports                 # problem reports
 node scripts/testers.mjs report <id>             # one report; logs saved to a file
-node scripts/testers.mjs reset|disable|enable <username>
+node scripts/testers.mjs reset|disable|enable|remove <username>
 ```
 
 ## Tests

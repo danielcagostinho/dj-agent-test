@@ -38,8 +38,8 @@ namespace_id = "1004"
 simple = { limit = 10, period = 60 }
 
 # Testers, their usage and their reports (schema.sql; scripts/testers.mjs).
-# Made once with: npx wrangler d1 create dj-agent-testers  (then put its id here)
+# Made with: npx wrangler d1 create dj-agent-testers
 [[d1_databases]]
 binding = "DB"
 database_name = "dj-agent-testers"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "e0a04b95-8d45-4d4d-96a0-4333e94c346e"
