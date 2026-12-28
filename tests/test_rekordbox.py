@@ -543,3 +543,15 @@ def test_only_tracks_new_to_rekordbox_get_cues_found_in_the_background(monkeypat
     res = client.post("/api/rekordbox/import").json()
     assert res["cued"] == 1
     assert res["playlists"][0]["cued"] == 1
+
+
+def test_a_playlist_name_keeps_what_follows_a_hash_sign():
+    # Rekordbox cuts a playlist's name at "#" ("Radio #070 | Best of" came in
+    # as "Radio #"): the look-alike full-width sign goes in its place.
+    import xml.etree.ElementTree as ET
+
+    from dj_agent.rekordbox import build_import_xml
+
+    root = ET.fromstring(build_import_xml([("Experts Only Radio #070 | Best of 2026", [])]))
+    names = [n.get("Name") for n in root.iter("NODE") if n.get("Type") == "1"]
+    assert names == ["Experts Only Radio \uff03070 | Best of 2026"]

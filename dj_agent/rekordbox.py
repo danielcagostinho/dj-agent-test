@@ -154,7 +154,8 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
     lists = ET.SubElement(ET.SubElement(root, "PLAYLISTS"), "NODE", Type="0", Name="ROOT")
     lists.set("Count", str(len(playlists)))
     for name, tracks in playlists:
-        node = ET.SubElement(lists, "NODE", Name=name, Type="1", KeyType="0")
+        # Rekordbox cuts a playlist name at "#": a look-alike sign instead.
+        node = ET.SubElement(lists, "NODE", Name=name.replace("#", "\uff03"), Type="1", KeyType="0")
         seen: set[str] = set()
         for t in tracks:
             path = t.get("path")
