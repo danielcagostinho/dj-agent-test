@@ -411,6 +411,17 @@ test("testers share a set's tracklist; others see it newest first, without names
     ).status,
     200,
   );
+  // Apple Music albums are their numeric ids.
+  assert.equal(
+    (await call(put("/tracklists/apple/6818344209", { text: "A - B" }, sam)))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await call(put("/tracklists/apple/not-an-id", { text: "A - B" }, sam)))
+      .status,
+    405, // not a tracklist route: only GET is allowed
+  );
   const usage = db.raw
     .prepare(
       "SELECT kind, SUM(count) AS n FROM usage WHERE kind LIKE 'tl-%' GROUP BY kind",
@@ -420,7 +431,7 @@ test("testers share a set's tracklist; others see it newest first, without names
     usage.map((r) => [r.kind, r.n]),
     [
       ["tl-get", 1],
-      ["tl-share", 5],
+      ["tl-share", 6],
     ],
   );
 });

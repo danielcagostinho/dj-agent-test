@@ -15,7 +15,7 @@ export interface TrackStatus {
   watched?: boolean;
 }
 
-/** A saved YouTube / SoundCloud set (see dj_agent/sets.py). */
+/** A saved YouTube / SoundCloud set or Apple Music album (see dj_agent/sets.py). */
 /** Where a set's tracklist came from: 1001Tracklists, the page's chapters,
  *  description or top comment, or the user's own (typed, pasted or edited). */
 export type TracklistSource =
@@ -40,7 +40,7 @@ export interface RowLink {
 
 export interface SavedSet {
   id: string;
-  platform: "youtube" | "soundcloud";
+  platform: "youtube" | "soundcloud" | "apple";
   key: string;
   url: string;
   title: string;

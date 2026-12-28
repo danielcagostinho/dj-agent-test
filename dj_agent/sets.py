@@ -1,4 +1,5 @@
-"""Saved sets: YouTube and SoundCloud mixes the user keeps to go back to.
+"""Saved sets: YouTube and SoundCloud mixes, and Apple Music DJ-mix albums
+(dj_agent/apple.py), the user keeps to go back to.
 
 A set is a link the user pasted, its title/uploader/artwork from the site's
 own oEmbed (public, keyless), the site's embeddable player, and optionally a
@@ -29,14 +30,17 @@ DEFAULT_SETS_PATH = Path(DEFAULT_CONFIG_PATH).parent / "sets.json"
 _YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 _SC_HOSTS = {"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"}
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_APPLE_HOSTS = {"music.apple.com", "itunes.apple.com", "geo.music.apple.com"}
+_APPLE_PATH = re.compile(r"^/([a-z]{2})/album/(?:([^/]+)/)?(\d{1,20})/?$")
 _SC_PATH = re.compile(r"^/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/s-[A-Za-z0-9]+)?/?$")
 _IFRAME_SRC = re.compile(r'src="([^"]+)"')
 USER_AGENT = "dj-agent-test/0.4 (+https://github.com/danielcagostinho/dj-agent-releases)"
 
 
 def parse_set_url(url: str) -> dict | None:
-    """{platform, key, url} for a YouTube video or SoundCloud track link, else
-    None. `key` identifies the set (the video ID, or the SoundCloud path)."""
+    """{platform, key, url} for a YouTube video, SoundCloud track or Apple
+    Music album link, else None. `key` identifies the set (the video ID, the
+    SoundCloud path, the album's ID)."""
     url = (url or "").strip()
     if not url:
         return None
@@ -63,6 +67,14 @@ def parse_set_url(url: str) -> dict | None:
             return None
         key = f"{m.group(1)}/{m.group(2)}"
         return {"platform": "soundcloud", "key": key, "url": f"https://soundcloud.com/{key}"}
+    if host in _APPLE_HOSTS:
+        m = _APPLE_PATH.match(p.path)
+        if not m:
+            return None
+        cc, slug, album = m.groups()
+        slug = urllib.parse.quote(urllib.parse.unquote(slug), safe="-") if slug else None
+        path = f"{cc}/album/{slug}/{album}" if slug else f"{cc}/album/{album}"
+        return {"platform": "apple", "key": album, "url": f"https://music.apple.com/{path}"}
     return None
 
 
@@ -79,7 +91,12 @@ def _get_json(url: str) -> dict:
 
 def fetch_details(link: dict, *, http: Callable[[str], dict] = _get_json) -> dict:
     """Title, author, artwork and the embeddable player for a set, from the
-    site's oEmbed. Raises LookupError if the site doesn't know it."""
+    site's oEmbed (an Apple Music album's from its page, with its tracklist:
+    dj_agent.apple). Raises LookupError if the site doesn't know it."""
+    if link["platform"] == "apple":
+        from dj_agent.apple import album_details
+
+        return album_details(link)
     q = urllib.parse.urlencode({"url": link["url"], "format": "json"})
     if link["platform"] == "youtube":
         data = http(f"https://www.youtube.com/oembed?{q}")

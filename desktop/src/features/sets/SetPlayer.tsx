@@ -723,6 +723,43 @@ export function SetPlayerSlot({ set }: { set: SavedSet }) {
   }, [setSlot, set.id]);
 
   const size = set.platform === "youtube" ? "aspect-video" : "h-[300px]";
+  if (!set.embed && set.platform === "apple") {
+    // Apple's player can't be driven from the app: its artwork, and a way
+    // to listen in Apple Music (the browser hands it to the Music app).
+    return (
+      <div className="relative flex h-[300px] items-center gap-6 overflow-hidden rounded-lg border border-border bg-black p-6">
+        {set.image && (
+          <img
+            src={set.image}
+            alt=""
+            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-xl"
+          />
+        )}
+        {set.image && (
+          <img
+            src={set.image}
+            alt=""
+            className="relative h-full shrink-0 rounded-md object-cover shadow-lg"
+          />
+        )}
+        <div className="relative flex min-w-0 flex-col items-start gap-3">
+          <a
+            href={set.url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+          >
+            <PlatformIcon platform="apple" className="h-4 w-4" />
+            Open in Apple Music
+          </a>
+          <p className="max-w-sm text-xs text-white/70">
+            Apple Music mixes play in Apple Music, not inside the app. The
+            tracklist, downloads and Rekordbox all work here.
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (!set.embed) {
     return (
       <div className="flex aspect-video items-center justify-center rounded-lg border border-border bg-card/40 text-sm text-muted-foreground">

@@ -48,7 +48,8 @@ import { useStoredState } from "@/lib/useStoredState";
 const FOR_YOU = "for-you"; // the For you page, in place of a set
 const PREVIEW = "preview"; // a suggestion opened without saving it
 
-/** YouTube and SoundCloud sets the user keeps to listen back to. */
+/** YouTube and SoundCloud sets, and Apple Music mix albums, the user keeps to
+ *  listen back to. */
 export function SetsView() {
   const [sets, setSets] = useState<SavedSet[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -184,7 +185,7 @@ export function SetsView() {
   }
   const [searched, setSearched] = useState("");
   const isLink = (text: string) =>
-    /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be|soundcloud\.com)\//i.test(
+    /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be|soundcloud\.com|music\.apple\.com)\//i.test(
       text.trim(),
     ) || /^https?:\/\//i.test(text.trim());
 
@@ -404,7 +405,7 @@ export function SetsView() {
           <Input
             value={link}
             onChange={(e) => setLink(e.target.value)}
-            placeholder="Search YouTube, or paste a YouTube / SoundCloud link"
+            placeholder="Search YouTube, or paste a YouTube, SoundCloud or Apple Music link"
           />
           <Button type="submit" disabled={adding || !link.trim()}>
             {adding ? (
@@ -576,7 +577,8 @@ export function SetsView() {
           {sets?.length === 0 && (
             <div className="flex flex-col items-center gap-2 pt-16 text-center text-sm text-muted-foreground">
               <Radio className="h-8 w-8" />
-              Paste a link to a set on YouTube or SoundCloud to keep it here.
+              Paste a link to a set on YouTube or SoundCloud, or an Apple Music
+              mix album, to keep it here.
             </div>
           )}
           {resume.length > 0 && (

@@ -170,6 +170,13 @@ to. Looking on the page again (`POST /api/sets/{id}/sources`) replaces only the
 page's sources and never changes the user's choice. Sets saved before sources
 name their one tracklist by its old source and look on the page once.
 Tracklists are re-read from their saved text on every read.
+Apple Music DJ-mix albums (`dj_agent/apple.py`, platform "apple", key the
+album id) are sets too: the album's public page lists its tracks in order
+(schema.org JSON, no artists) and Apple's public lookup gives each song's
+artists and length (the lookup alone doesn't list a DJ mix's tracks); the
+tracklist is those, timed by adding up the lengths, stored as the "chapters"
+source and shown as "Apple Music". Apple's player can't be driven from the app,
+so these sets have no embed: the set's page links to Apple Music instead.
 YouTube search (`/api/sets/search` → Worker `/yt/search`) costs 100 of YouTube's
 10,000 units a day: cached a day at the edge and on disk, 5/min per IP.
 

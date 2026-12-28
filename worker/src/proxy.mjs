@@ -62,10 +62,10 @@ const TESTER_TTL = 60_000; // a tester's row is re-read after this (a disable ta
 const TOUCH_EVERY = 600_000; // "last seen" is written at most this often per tester
 const MAX_REPORT = 600_000; // bytes in a report request
 
-// Tracklists testers share for a set (a YouTube video or a SoundCloud upload),
-// with the rows they linked to a catalogue track.
+// Tracklists testers share for a set (a YouTube video, a SoundCloud upload or
+// an Apple Music album), with the rows they linked to a catalogue track.
 const TRACKLIST =
-  /^\/tracklists\/(?:(youtube)\/([A-Za-z0-9_-]{11})|(soundcloud)\/([A-Za-z0-9_-]+\/[A-Za-z0-9_-]+))$/;
+  /^\/tracklists\/(?:(youtube)\/([A-Za-z0-9_-]{11})|(soundcloud)\/([A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)|(apple)\/(\d{1,20}))$/;
 const MAX_TRACKLIST = 100_000; // characters of text
 const MAX_LINKS = 500;
 const LINK_FIELDS = ["artist", "title", "version", "name", "album"];
@@ -487,8 +487,8 @@ export function createProxy({ fetch, cache, now = Date.now }) {
         env,
         store,
         ctx,
-        tl[1] ?? tl[3],
-        tl[2] ?? tl[4],
+        tl[1] ?? tl[3] ?? tl[5],
+        tl[2] ?? tl[4] ?? tl[6],
       );
     }
     if (request.method !== "GET")

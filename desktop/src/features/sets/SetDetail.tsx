@@ -52,7 +52,7 @@ import {
 } from "@/features/soulseek/transfers";
 import { openDownloads } from "@/features/soulseek/api";
 import {
-  SOURCE_LABEL,
+  sourceLabel,
   TracklistSources,
 } from "@/features/sets/TracklistSources";
 import { tagClass } from "@/components/ui/tag";
@@ -60,6 +60,7 @@ import { tagClass } from "@/components/ui/tag";
 export const PLATFORM = {
   youtube: "YouTube",
   soundcloud: "SoundCloud",
+  apple: "Apple Music",
 } as const;
 
 export function SetDetail({
@@ -381,7 +382,7 @@ export function SetDetail({
             {tracks.length > 0 && (
               <p className="truncate pl-6 text-xs text-muted-foreground">
                 {tracks.length} tracks
-                {source && ` · ${SOURCE_LABEL[source]}`}
+                {source && ` · ${sourceLabel(set, source)}`}
                 {looking && " · looking again…"}
                 {matching && " · matching on Deezer…"}
               </p>
@@ -536,7 +537,7 @@ export function SetDetail({
             initial={editing === "edit" ? (set.tracklist_text ?? "") : ""}
             note={
               editing === "edit" && source && source !== "custom"
-                ? `Your changes are saved as Your own. The ${SOURCE_LABEL[source]} tracklist stays, to switch back to.`
+                ? `Your changes are saved as Your own. The ${sourceLabel(set, source)} tracklist stays, to switch back to.`
                 : null
             }
             onSaved={(s) => {

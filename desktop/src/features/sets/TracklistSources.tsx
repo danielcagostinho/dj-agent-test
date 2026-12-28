@@ -31,6 +31,17 @@ export const SOURCE_LABEL: Record<TracklistSource, string> = {
   "shared-5": "Shared 5",
 };
 
+/** A source's name for this set (an Apple Music album's "chapters" are its
+ *  own track list). */
+export function sourceLabel(
+  set: Pick<SavedSet, "platform">,
+  source: TracklistSource,
+): string {
+  return set.platform === "apple" && source === "chapters"
+    ? "Apple Music"
+    : SOURCE_LABEL[source];
+}
+
 /** Tracks in a stored tracklist's text (one per line). */
 function count(text: string | undefined) {
   return text ? text.split("\n").filter((l) => l.trim()).length : 0;
@@ -56,13 +67,16 @@ export function TracklistSources({
   onLookAgain: () => void;
 }) {
   const yt = set.platform === "youtube";
-  const site = yt ? "YouTube" : "SoundCloud";
+  // An Apple Music album's tracklist is its own track list, timed: kept as
+  // its "chapters".
+  const apple = set.platform === "apple";
+  const site = yt ? "YouTube" : apple ? "Apple Music" : "SoundCloud";
   const found = set.tracklist_sources ?? {};
   const current = writing ? "custom" : (set.tracklist_source ?? null);
 
   const where: Record<TracklistSource, string> = {
     "1001": "1001Tracklists",
-    chapters: "the video's chapters",
+    chapters: apple ? "the album's tracks" : "the video's chapters",
     description: `the ${site} description`,
     comment: "the top comment",
     custom: "your own",
@@ -75,8 +89,8 @@ export function TracklistSources({
 
   const options: TracklistSource[] = [
     "1001",
-    ...(yt ? (["chapters"] as const) : []),
-    "description",
+    ...(yt || apple ? (["chapters"] as const) : []),
+    ...(apple ? [] : (["description"] as const)),
     // A comment is only worth offering when one had a tracklist.
     ...(found.comment ? (["comment"] as const) : []),
     "custom",
@@ -126,7 +140,7 @@ export function TracklistSources({
           disabled && "pointer-events-none opacity-50",
         )}
       >
-        {SOURCE_LABEL[source]}
+        {sourceLabel(set, source)}
         {detail !== null && (
           <span
             className={cn(
@@ -153,7 +167,11 @@ export function TracklistSources({
       <button
         onClick={onLookAgain}
         disabled={looking}
-        title={`Look on ${site} again for its chapters and description`}
+        title={
+          apple
+            ? "Look on Apple Music again for the album's tracks"
+            : `Look on ${site} again for its chapters and description`
+        }
         aria-label={`Look on ${site} again`}
         className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
       >

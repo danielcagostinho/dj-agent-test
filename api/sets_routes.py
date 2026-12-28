@@ -212,7 +212,9 @@ def sets_preview(url: str) -> dict:
     is the saved set's id if it's already saved."""
     link = parse_set_url(url)
     if not link:
-        raise HTTPException(status_code=400, detail="paste a YouTube or SoundCloud link to a set")
+        raise HTTPException(
+            status_code=400, detail="paste a YouTube, SoundCloud or Apple Music album link"
+        )
     existing = next(
         (
             s
@@ -264,7 +266,9 @@ class SetIn(BaseModel):
 def sets_add(req: SetIn) -> JSONResponse:
     link = parse_set_url(req.url)
     if not link:
-        raise HTTPException(status_code=400, detail="paste a YouTube or SoundCloud link to a set")
+        raise HTTPException(
+            status_code=400, detail="paste a YouTube, SoundCloud or Apple Music album link"
+        )
     existing = next(
         (
             s
@@ -297,6 +301,9 @@ def _page_sources(link: dict, details: dict | None = None) -> dict[str, str]:
     if link["platform"] == "youtube":
         return fetch_youtube_sources(link["key"])
     details = details if details is not None else fetch_details(link)
+    if link["platform"] == "apple":  # the album's tracks, timed
+        text = details.get("tracklist") or ""
+        return {"chapters": text} if text else {}
     text = tracklist_from_description(details.get("description") or "")
     return {"description": text} if text else {}
 
