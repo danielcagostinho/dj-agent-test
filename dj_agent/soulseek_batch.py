@@ -22,7 +22,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Callable
 
-from dj_agent.soulseek import drop_blocked, search_text
+from dj_agent.soulseek import drop_blocked, search_text, without_acapella
 from dj_agent.soulseek_watch import FoundStore, SearchCache, rank_results, ranked_results
 
 WORKERS = 2  # searches at once
@@ -117,8 +117,17 @@ class SetSearch:
             except Exception as exc:
                 self._set(group, state="failed", error=str(exc)[:200] or type(exc).__name__)
                 continue
+            want = self.tracks[group[0]]
+            instead = {}
+            # Nobody has the acapella: its original instead, said so.
+            original = without_acapella(want)
+            if original and not any(r.get("match") for r in results):
+                with contextlib.suppress(Exception):
+                    found = self._results(original)
+                    if any(r.get("match") for r in found):
+                        results, instead = found, {"instead": "original"}
             for i in group:
-                self._set([i], state="done", **self._best(self.tracks[i], results))
+                self._set([i], state="done", **self._best(self.tracks[i], results), **instead)
 
     def _results(self, want: dict) -> list[dict]:
         """This track's ranked results: the last hour's, else a quick search."""

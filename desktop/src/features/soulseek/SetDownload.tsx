@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { tagClass } from "@/components/ui/tag";
 import { ShareBanner } from "@/features/soulseek/Soulseek";
 import { SoulseekSearch } from "@/features/soulseek/SoulseekSearch";
+import { withoutAcapella } from "@/features/soulseek/acapella";
 import {
   type DownloadWant,
   type SetSearchTrack,
@@ -145,13 +146,18 @@ export function SetDownload({
     for (const i of toSend) {
       const file = pickOf(i)!;
       const t = tracks[i];
-      const want: DownloadWant = {
+      const asked: DownloadWant = {
         artist: t.artist,
         title: t.title,
         version: t.version,
         uri: t.uri,
         setId,
       };
+      // The original of an acapella nobody had: under its own name.
+      const want =
+        (!chosen[i] && found[i]?.instead === "original"
+          ? withoutAcapella(asked)
+          : null) ?? asked;
       try {
         await soulseekApi.download(file, want);
         setSent((s) => ({ ...s, [i]: { file, ok: true } }));
@@ -256,10 +262,19 @@ export function SetDownload({
                     className="truncate text-xs text-muted-foreground"
                     title={pick.filename}
                   >
-                    {chosen[i] && (
+                    {chosen[i] ? (
                       <span className={tagClass("sky", "mr-1.5")}>
                         Your choice
                       </span>
+                    ) : (
+                      found[i]?.instead === "original" && (
+                        <span
+                          className={tagClass("amber", "mr-1.5")}
+                          title="Nobody online has the acapella: this is the original track"
+                        >
+                          Original
+                        </span>
+                      )
                     )}
                     {pick.name} · {pick.username}
                   </div>

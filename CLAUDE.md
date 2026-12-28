@@ -343,6 +343,11 @@ waited out; a track searched in the last hour reuses `SearchCache`, and every
 search goes into it. Every found track is ticked; "Change" opens the one-track
 search in pick mode (`onPick`: "Use this"), which shows the cached results.
 Nothing downloads until "Download N tracks", one `/api/soulseek/download` each.
+An acapella nobody has (no result is the track) falls back to its original,
+the acapella words taken off (`soulseek.without_acapella`, mirrored in
+`features/soulseek/acapella.ts`): the one-track search says so above its
+results, Download set marks the pick "Original" (`instead`), and the original
+is downloaded under its own name without the wish's uri (it isn't the wish).
 Blocked users (`slskd.json` `blocked`, lowercased; `PUT /api/soulseek/blocked`,
 from a search result's Ban button, a failed or stuck download's "Block user",
 or Settings): `drop_blocked` leaves their files out of every search, the

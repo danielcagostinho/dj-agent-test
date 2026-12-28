@@ -164,6 +164,29 @@ def search_text(want: dict) -> str:
     return " ".join(t for t in tokens if len(t) > 1 or t.isdigit())
 
 
+# "Acapella", "Acappella", "A Cappella", "Accapella", "Vocals Only" (and a
+# "Version" after it), with the brackets or dash it sits in.
+_ACAPELLA = re.compile(
+    r"\s*(?:[-\u2013]\s*)?[(\[]?\s*\b(?:a\s?c+ap+el+a|vocals?\s+only)\b(?:\s+version)?\s*[)\]]?",
+    re.IGNORECASE,
+)
+
+
+def without_acapella(want: dict) -> dict | None:
+    """The original of an acapella ("Glue (Acapella)" → "Glue", "X Remix
+    Acapella" → "X Remix"), to look for when nobody has the acapella; None if
+    it isn't one. Without the wish's uri: the original isn't the wish, so
+    finding or downloading it confirms nothing."""
+    title, version = str(want.get("title") or ""), str(want.get("version") or "")
+    if not (_ACAPELLA.search(title) or _ACAPELLA.search(version)):
+        return None
+    title = _ACAPELLA.sub("", title).strip(" -\u2013")
+    version = _ACAPELLA.sub("", version).strip(" -\u2013")
+    if not title:
+        return None
+    return {**want, "title": title, "version": version, "uri": None}
+
+
 def load_settings(path: str | Path = DEFAULT_SETTINGS_PATH) -> dict:
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))

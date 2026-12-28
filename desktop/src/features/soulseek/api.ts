@@ -72,6 +72,8 @@ export interface SetSearchTrack {
   best?: SoulseekResult | null;
   /** Files found that are this track. */
   count?: number;
+  /** Nobody had the acapella: `best` is its original. */
+  instead?: "original";
 }
 
 /** A download started in the app, followed into Staging and the library. */

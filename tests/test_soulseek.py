@@ -893,3 +893,25 @@ def test_settings_say_when_soulseek_turns_down_the_sign_in(monkeypatch):
     status = TestClient(server.api, base_url="http://127.0.0.1").get("/api/soulseek/status").json()
     assert status["connected"] is False
     assert "turned down" in status["error"]
+
+
+def test_an_acapella_s_original_is_the_track_without_it():
+    from dj_agent.soulseek import without_acapella
+
+    def orig(title, version=""):
+        o = without_acapella({"artist": "Bicep", "title": title, "version": version, "uri": "x"})
+        return o and (o["title"], o["version"])
+
+    assert orig("Glue", "Acapella") == ("Glue", "")
+    assert orig("Glue", "Acappella Version") == ("Glue", "")
+    assert orig("Glue", "A Cappella") == ("Glue", "")
+    assert orig("Glue", "Joseph Capriati Remix Acapella") == ("Glue", "Joseph Capriati Remix")
+    assert orig("Glue", "Vocals Only") == ("Glue", "")
+    assert orig("Glue Acapella") == ("Glue", "")
+    assert orig("Glue (Acapella)") == ("Glue", "")
+    # Not an acapella: nothing to fall back to.
+    assert orig("Glue", "Extended Mix") is None
+    assert orig("Cappella Sistina") is None
+    # The original isn't the wish: no uri, so finding it confirms nothing.
+    o = without_acapella({"artist": "Bicep", "title": "Glue", "version": "Acapella", "uri": "x"})
+    assert o["uri"] is None and o["artist"] == "Bicep"

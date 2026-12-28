@@ -300,3 +300,25 @@ def test_soulseek_saying_too_many_searches_waits_and_tries_again(tmp_path):
     job.run()
     assert job.state()["tracks"][0]["best"]["name"] == "Bicep - Glue.flac"
     assert len(waits) >= 3 and all(w > 0 for w in waits)
+
+
+def test_an_acapella_nobody_has_falls_back_to_the_original(tmp_path):
+    acapella = {"artist": "Bicep", "title": "Glue", "version": "Acapella", "uri": None}
+    client = Client(PEERS)  # only the original is out there
+    (glue,) = _run([acapella], client, tmp_path)["tracks"]
+    assert client.searched == ["Bicep Glue Acapella", "Bicep Glue"]
+    assert glue["best"]["name"] == "Bicep - Glue.flac"
+    assert glue["instead"] == "original"
+
+
+def test_an_acapella_that_is_found_is_kept(tmp_path):
+    acapella = {"artist": "Bicep", "title": "Glue", "version": "Acapella", "uri": None}
+    peers = {
+        **PEERS,
+        "Bicep Glue Acapella": [_peer("vox", [("Bicep - Glue (Acapella).wav", None)])],
+    }
+    client = Client(peers)
+    (glue,) = _run([acapella], client, tmp_path)["tracks"]
+    assert client.searched == ["Bicep Glue Acapella"]
+    assert glue["best"]["name"] == "Bicep - Glue (Acapella).wav"
+    assert "instead" not in glue

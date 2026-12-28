@@ -7,8 +7,9 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ShareBanner } from "@/features/soulseek/Soulseek";
+import { withoutAcapella } from "@/features/soulseek/acapella";
 import { Button } from "@/components/ui/button";
 import {
   type DownloadWant,
@@ -39,7 +40,7 @@ const LONG_MS = 15000;
 /** Find a wished-for track on Soulseek, in a few seconds: the track itself
  *  first (lossless, then MP3 320; free slots and fast peers first). */
 export function SoulseekSearch({
-  want,
+  want: asked,
   watched: initiallyWatched = false,
   onWatchChange,
   onPick,
@@ -58,9 +59,22 @@ export function SoulseekSearch({
   onClose: () => void;
 }) {
   const transfers = useTransferList();
+  // Nobody has the acapella: look for its original instead (said so above
+  // the results; downloading it doesn't count as the wish).
+  const [instead, setInstead] = useState(false);
+  const original = useMemo(
+    () => withoutAcapella(asked),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [asked.artist, asked.title, asked.version],
+  );
+  const want: DownloadWant = useMemo(
+    () => (instead && original ? { ...asked, ...original } : asked),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [instead, original, asked.artist, asked.title, asked.version, asked.uri],
+  );
   const [watched, setWatched] = useState(initiallyWatched);
   // The wish it is: known, or made when Watch adds it to the wishlist.
-  const [wishUri, setWishUri] = useState(want.uri);
+  const [wishUri, setWishUri] = useState(asked.uri);
   const [addedToWishlist, setAddedToWishlist] = useState(false);
   async function toggleWatch() {
     const next = !watched;
@@ -68,7 +82,7 @@ export function SoulseekSearch({
     try {
       if (!wishUri) {
         // Not on the wishlist yet: Watch adds it there, then watches it.
-        const r = await soulseekApi.watchTrack(want);
+        const r = await soulseekApi.watchTrack(asked);
         setWishUri(r.uri);
         setAddedToWishlist(true);
       } else {
@@ -177,6 +191,8 @@ export function SoulseekSearch({
         const kept = await soulseekApi.cached(want).catch(() => null);
         if (signal.cancelled) return;
         if (kept?.results) {
+          if (original && !instead && !kept.results.some((r) => r.match))
+            return setInstead(true);
           setResults(kept.results);
           setCachedAt(kept.at);
           return;
@@ -191,8 +207,14 @@ export function SoulseekSearch({
       if (signal.cancelled) return;
       // Both searches together, ranked by the sidecar (preferred format first).
       const all = await soulseekApi.cached(want).catch(() => null);
-      if (!signal.cancelled && all?.results) setResults(all.results);
-      if (!signal.cancelled) setMore(false);
+      if (signal.cancelled) return;
+      if (original && !instead && !all?.results?.some((r) => r.match)) {
+        // Searched again as the original, from the start.
+        setMore(false);
+        return setInstead(true);
+      }
+      if (all?.results) setResults(all.results);
+      setMore(false);
     }, 50);
     return () => {
       window.clearTimeout(t);
@@ -214,7 +236,11 @@ export function SoulseekSearch({
     setQueued((q) => ({ ...q, [key]: "busy" }));
     try {
       // For its wish (including one Watch just added).
-      await soulseekApi.download(r, { ...want, uri: wishUri, replacing });
+      await soulseekApi.download(r, {
+        ...want,
+        uri: instead ? undefined : wishUri,
+        replacing,
+      });
       setReplacing(undefined);
       setQueued((q) => ({ ...q, [key]: "queued" }));
       void transfers.reload();
@@ -403,8 +429,8 @@ export function SoulseekSearch({
             {onPick ? "Choose a file" : "Find on Soulseek"}
           </h2>
           <p className="truncate text-sm text-muted-foreground">
-            {want.artist} – {want.title}
-            {want.version ? ` (${want.version})` : ""}
+            {asked.artist} – {asked.title}
+            {asked.version ? ` (${asked.version})` : ""}
           </p>
         </div>
         <button
@@ -416,6 +442,13 @@ export function SoulseekSearch({
         </button>
       </div>
       <ShareBanner />
+      {instead && (
+        <p className="mx-6 mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Nobody online has the acapella. Showing the original instead:{" "}
+          {want.artist} – {want.title}
+          {want.version ? ` (${want.version})` : ""}.
+        </p>
+      )}
       {replacing && (
         <p className="mx-6 mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           Replacing the download from {replacing.username}: the file you
