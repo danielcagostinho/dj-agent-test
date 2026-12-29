@@ -82,7 +82,8 @@ Supported formats: MP3, FLAC, WAV, AIFF. Filenames are expected to look like
 - **Signing in works on more computers:** the app now checks the sign-in
   service's certificate the way your system does (some Windows setups and
   antivirus made it fail with "couldn't reach the sign-in service"). If it
-  still fails, the message now says why.
+  still fails, the message now says why, and the sign-in page offers the
+  latest version of the app.
 
 ### New in 0.8.3
 

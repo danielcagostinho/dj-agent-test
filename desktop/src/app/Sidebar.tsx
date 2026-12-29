@@ -13,12 +13,11 @@ import {
   Search,
   Settings,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { keepsDownloads } from "@/features/soulseek/keepsDownloads";
-import { api } from "@/lib/api";
+import { useAppUpdate } from "@/app/useAppUpdate";
 import { useFeatures } from "@/lib/useFeatures";
 import { cn } from "@/lib/utils";
-import { usePolling } from "@/lib/usePolling";
 
 export type ViewId =
   | "search"
@@ -134,31 +133,7 @@ export function Sidebar({
     return () => window.removeEventListener("resize", onResize);
   }, [active]);
 
-  // A newer release: checked at launch and every 15 minutes.
-  const [update, setUpdate] = useState<{ version: string; url: string } | null>(
-    null,
-  );
-  usePolling(
-    async () => {
-      const u = await api.update(__APP_VERSION__);
-      setUpdate(
-        u.available && u.version && u.url
-          ? { version: u.version, url: u.url }
-          : null,
-      );
-    },
-    15 * 60 * 1000,
-    { immediate: true },
-  );
-
-  // Windows: a newer version downloaded in the background, ready to install.
-  const [ready, setReady] = useState<string | null>(null);
-  const [installing, setInstalling] = useState(false);
-  useEffect(() => {
-    const bridge = window.djAgent;
-    void bridge?.updateReady?.().then((v) => v && setReady(v));
-    return bridge?.onUpdateReady?.(setReady);
-  }, []);
+  const { update, ready, installing, install } = useAppUpdate();
 
   const item = (id: ViewId, label: string, Icon: NavItem["icon"]) => (
     <button
@@ -288,10 +263,7 @@ export function Sidebar({
         <button
           type="button"
           disabled={installing}
-          onClick={() => {
-            setInstalling(true);
-            void window.djAgent?.installUpdate?.();
-          }}
+          onClick={install}
           title={`Installs v${ready} and reopens the app (you have v${__APP_VERSION__})`}
           className="mx-3 mb-3 flex items-center gap-2 rounded-md bg-sky-500/15 px-2 py-1.5 text-left text-xs text-sky-300 hover:bg-sky-500/25 disabled:opacity-60"
         >
