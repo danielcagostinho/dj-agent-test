@@ -68,6 +68,22 @@ password Daniel sent you. You stay signed in on that computer.
 Supported formats: MP3, FLAC, WAV, AIFF. Filenames are expected to look like
 `Artist - Title (Version).mp3`; tell us about files that come out wrong.
 
+### New in 0.8.4
+
+- **Apple Music DJ mixes as sets:** paste an Apple Music album link (like
+  "Club Mix 012: Odd Mob (DJ Mix)") in Sets. The tracklist comes from the
+  album, timed track by track; downloads and Rekordbox work as usual. The mix
+  itself plays in Apple Music (the set's page links there).
+- **Acapellas fall back to the original:** when nobody on Soulseek has the
+  acapella, Find on Soulseek and Download set look for the original track
+  instead and say so (an amber **Original** tag in Download set).
+- **Rekordbox playlist names keep everything after a "#"** (Rekordbox cut
+  them off there).
+- **Signing in works on more computers:** the app now checks the sign-in
+  service's certificate the way your system does (some Windows setups and
+  antivirus made it fail with "couldn't reach the sign-in service"). If it
+  still fails, the message now says why.
+
 ### New in 0.8.3
 
 - **Tracks are matched to Deezer automatically** when a saved set's
