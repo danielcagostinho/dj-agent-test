@@ -37,6 +37,7 @@ def main() -> None:
         "--collect-submodules=uvicorn",  # protocol/loop impls are imported by name
         "--collect-submodules=api",
         "--collect-submodules=dj_agent",
+        "--collect-submodules=truststore",  # its Windows/macOS halves load by platform
         # Dev-only / unused heavyweights that would otherwise get pulled in.
         "--exclude-module=tkinter",
         "--exclude-module=pytest",

@@ -12,7 +12,10 @@ the app's own logs if they agree, to the proxy, filed under their name.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import socket
+import ssl
 import sys
 import threading
 import urllib.error
@@ -27,6 +30,7 @@ DEFAULT_ACCOUNT_PATH = APP_DIR / "account.json"
 # Set by the desktop app when it starts the sidecar.
 APP_VERSION = os.environ.get("DJ_AGENT_VERSION", "dev")
 LOG_LIMIT = 150_000  # characters from the end of each log file
+log = logging.getLogger(__name__)
 
 
 class BadLogin(Exception):
@@ -49,6 +53,23 @@ def _post_json(method: str, url: str, headers: dict, body) -> dict:
     with urllib.request.urlopen(req, timeout=20) as res:
         raw = res.read()
         return json.loads(raw) if raw else {}
+
+
+def unreachable_why(err: BaseException) -> str:
+    """Why a request never got an answer, for the tester to act on."""
+    reason = err.reason if isinstance(err, urllib.error.URLError) else err
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return (
+            "this computer didn't trust the sign-in service's certificate: antivirus "
+            "or a firewall that checks web traffic can cause this"
+        )
+    if isinstance(reason, socket.gaierror):
+        return "no internet, or the address couldn't be looked up"
+    if isinstance(reason, (TimeoutError, socket.timeout)):
+        return "it took too long to answer"
+    if isinstance(reason, ConnectionRefusedError):
+        return "the connection was refused: a firewall or VPN may be blocking it"
+    return str(reason) or type(reason).__name__
 
 
 def proxy_base() -> str:
@@ -117,7 +138,10 @@ class Account:
                 raise Unavailable("too many tries: wait a minute") from err
             raise Unavailable(f"the sign-in service answered {err.code}") from err
         except (OSError, ValueError) as err:
-            raise Unavailable("couldn't reach the sign-in service") from err
+            log.warning("sign-in: %r", err)
+            raise Unavailable(
+                f"couldn't reach the sign-in service ({unreachable_why(err)})"
+            ) from err
         self._save({"username": got.get("username") or username, "token": got["token"]})
         return self._data["username"]
 

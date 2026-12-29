@@ -1396,6 +1396,9 @@ def main() -> None:
 
     import uvicorn
 
+    from dj_agent.tls import use_system_certificates
+
+    use_system_certificates()
     os.environ["DJ_AGENT_FILE_LOG"] = "1"
     uvicorn.run(api, host=args.host, port=args.port, log_level="info")
 

@@ -4,12 +4,14 @@ and problem reports with the app's logs."""
 from __future__ import annotations
 
 import os
+import socket
+import ssl
 import sys
 import urllib.error
 
 import pytest
 
-from dj_agent.account import Account, BadLogin, collect_logs
+from dj_agent.account import Account, BadLogin, Unavailable, collect_logs
 
 
 class Http:
@@ -54,6 +56,33 @@ def test_a_wrong_password_says_so(tmp_path):
     with pytest.raises(BadLogin):
         a.sign_in("alex", "nope")
     assert a.status()["signed_in"] is False
+
+
+def _failing(err):
+    def http(*_):
+        raise err
+
+    return http
+
+
+@pytest.mark.parametrize(
+    ("err", "says"),
+    [
+        (
+            urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed")),
+            "didn't trust the sign-in service's certificate",
+        ),
+        (urllib.error.URLError(socket.gaierror(8, "nodename nor servname")), "no internet"),
+        (TimeoutError("timed out"), "took too long"),
+        (urllib.error.URLError(ConnectionRefusedError(61, "refused")), "refused"),
+    ],
+)
+def test_an_unreachable_sign_in_says_why(tmp_path, err, says):
+    a = Account(tmp_path / "a.json", base=BASE, http=_failing(err))
+    with pytest.raises(Unavailable) as got:
+        a.sign_in("alex", "pw")
+    assert str(got.value).startswith("couldn't reach the sign-in service")
+    assert says in str(got.value)
 
 
 def test_a_refused_token_asks_to_sign_in_again(tmp_path):
