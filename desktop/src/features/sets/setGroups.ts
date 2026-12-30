@@ -14,7 +14,18 @@ interface SetLike {
 }
 
 // Kept in capitals when a title is written all in capitals.
-const ACRONYMS = new Set(["EDC", "ADE", "BBC", "USA", "UK", "NYC", "LA", "DJ", "HARD", "EMF"]);
+const ACRONYMS = new Set([
+  "EDC",
+  "ADE",
+  "BBC",
+  "USA",
+  "UK",
+  "NYC",
+  "LA",
+  "DJ",
+  "HARD",
+  "EMF",
+]);
 const TAG = /[([](?:full|official|live set|dj set|set)[^)\]]*[)\]]/gi;
 const WEEKEND = /\bW[EK]\d\b/gi;
 const DATE = /^[\d\s./-]+$/;
@@ -22,19 +33,29 @@ const YEAR = /\b(20\d\d)\b/;
 
 /** Shouting titles ("RED ROCKS") read better as "Red Rocks". */
 function tidy(text: string): string {
-  const t = text.replace(TAG, "").replace(WEEKEND, "").replace(/\s+/g, " ").trim();
+  const t = text
+    .replace(TAG, "")
+    .replace(WEEKEND, "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (t !== t.toUpperCase() || !/[A-Z]/.test(t)) return t;
   return t
     .split(" ")
     .map((w) =>
-      ACRONYMS.has(w) || !/^[A-Z]/.test(w) ? w : w[0] + w.slice(1).toLowerCase(),
+      ACRONYMS.has(w) || !/^[A-Z]/.test(w)
+        ? w
+        : w[0] + w.slice(1).toLowerCase(),
     )
     .join(" ");
 }
 
 function withoutYear(text: string): string {
   // Stage and weekend details ("(Freedom Stage Weekend 2)") would split one event.
-  return text.replace(YEAR, "").replace(/\([^)]*\)|\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
+  return text
+    .replace(YEAR, "")
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** The event or show ("Tomorrowland", "EDC Las Vegas"), or null. */
@@ -48,8 +69,13 @@ export function eventOf(title: string): string | null {
   const atYear = /\s+at\s+(.+?\b20\d\d)\b/i.exec(parts[0]);
   if (atYear) return tidy(withoutYear(atYear[1])) || null;
   // A radio show or podcast: "Artist - Experts Only Radio #069".
-  const show = / - (.*\b(?:radio|podcast|episode|sessions?)\b.*)$/i.exec(parts[0]);
-  if (show) return tidy(show[1].replace(/\s*(?:#|ep\.?\s*|episode\s*)\d+.*$/i, "")) || null;
+  const show = / - (.*\b(?:radio|podcast|episode|sessions?)\b.*)$/i.exec(
+    parts[0],
+  );
+  if (show)
+    return (
+      tidy(show[1].replace(/\s*(?:#|ep\.?\s*|episode\s*)\d+.*$/i, "")) || null
+    );
   return null;
 }
 
@@ -79,9 +105,14 @@ export function inProgress(set: SetLike): boolean {
 export function sortSets<T extends SetLike>(sets: T[], by: SortBy): T[] {
   const out = [...sets];
   if (by === "title")
-    out.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+    out.sort((a, b) =>
+      a.title.localeCompare(b.title, undefined, { sensitivity: "base" }),
+    );
   else if (by === "played")
-    out.sort((a, b) => (b.played_at ?? 0) - (a.played_at ?? 0) || b.added_at - a.added_at);
+    out.sort(
+      (a, b) =>
+        (b.played_at ?? 0) - (a.played_at ?? 0) || b.added_at - a.added_at,
+    );
   else out.sort((a, b) => b.added_at - a.added_at);
   return out;
 }
@@ -94,13 +125,20 @@ export interface SetGroup<T> {
 
 /** Sets in groups, keeping their order within each. Named groups A-Z (years
  * newest first), sets without one last under "Other". */
-export function groupSets<T extends SetLike>(sets: T[], by: GroupBy): SetGroup<T>[] {
+export function groupSets<T extends SetLike>(
+  sets: T[],
+  by: GroupBy,
+): SetGroup<T>[] {
   if (by === "none") return [{ key: "all", label: "", sets }];
   const groups = new Map<string, SetGroup<T>>();
   const other: T[] = [];
   for (const s of sets) {
     const label =
-      by === "event" ? eventOf(s.title) : by === "artist" ? artistOf(s.title) : String(yearOf(s));
+      by === "event"
+        ? eventOf(s.title)
+        : by === "artist"
+          ? artistOf(s.title)
+          : String(yearOf(s));
     if (!label) {
       other.push(s);
       continue;
@@ -111,7 +149,11 @@ export function groupSets<T extends SetLike>(sets: T[], by: GroupBy): SetGroup<T
     groups.set(key, g);
   }
   const named = [...groups.values()].sort((a, b) =>
-    by === "year" ? Number(b.label) - Number(a.label) : a.label.localeCompare(b.label),
+    by === "year"
+      ? Number(b.label) - Number(a.label)
+      : a.label.localeCompare(b.label),
   );
-  return other.length ? [...named, { key: "other", label: "Other", sets: other }] : named;
+  return other.length
+    ? [...named, { key: "other", label: "Other", sets: other }]
+    : named;
 }

@@ -817,3 +817,80 @@ def test_the_api_switches_and_imports_tracklists(monkeypatch, tmp_path):
     assert missing.status_code == 404
     bad = client.put(f"/api/sets/{sid}/tracklist", json={"text": "x", "source": "chapters"})
     assert bad.status_code == 422  # only your own or a 1001Tracklists import are saved
+
+
+# ---- Tracklists saved from 1001Tracklists, with no video or upload -----------
+
+TL_URL = "https://www.1001tracklists.com/tracklist/hk18l4k/odd-mob-apple-music-mixes-club-mix-012-2026-10-07.html"
+TL_TEXT = """Odd Mob @ Apple Music Mixes: Club Mix 012 2026-10-07
+1. Odd Mob - Super High
+2. Bicep - Glue
+3. ID - ID
+"""
+
+
+def test_a_1001_tracklist_link_is_recognised():
+    from dj_agent.sets import tracklist_link
+
+    assert tracklist_link(TL_URL) == {
+        "platform": "1001",
+        "key": "hk18l4k",
+        "url": "https://www.1001tracklists.com/tracklist/hk18l4k/",
+    }
+    assert tracklist_link("https://1001tracklists.com/tracklist/hk18l4k/x.html")["key"] == "hk18l4k"
+    for bad in (
+        "https://www.1001tracklists.com/dj/oddmob/index.html",
+        "https://evil.example/tracklist/hk18l4k/",
+        "http://www.1001tracklists.com/tracklist/hk18l4k/",
+    ):
+        assert tracklist_link(bad) is None
+    # Never saved through the link box: that would fetch their page.
+    assert parse_set_url(TL_URL) is None
+
+
+def test_the_api_saves_a_1001_tracklist_as_a_set_without_a_player(monkeypatch, tmp_path):
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+
+    def no_page(*_):
+        raise AssertionError("1001Tracklists' page is never fetched")
+
+    monkeypatch.setattr(sets_routes, "fetch_details", no_page)
+    monkeypatch.setattr(sets_routes, "fetch_shared", no_page)
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+
+    made = client.post("/api/sets/from-1001", json={"text": TL_TEXT, "url": TL_URL})
+    assert made.status_code == 201
+    s = made.json()["set"]
+    assert s["platform"] == "1001"
+    assert s["title"] == "Odd Mob @ Apple Music Mixes: Club Mix 012 2026-10-07"
+    assert s["embed"] is None
+    assert s["tracklist_source"] == "1001"
+    assert s["tracklist_url"] == TL_URL
+    assert [t["title"] for t in s["tracklist"]][:2] == ["Super High", "Glue"]
+
+    # Importing it again updates the same set.
+    again = client.post(
+        "/api/sets/from-1001", json={"text": TL_TEXT + "4. Bicep - Atlas\n", "url": TL_URL}
+    )
+    assert again.status_code == 200
+    assert again.json()["set"]["id"] == s["id"]
+    assert len(again.json()["set"]["tracklist"]) == 4
+    assert len(client.get("/api/sets").json()["sets"]) == 1
+
+    # No page to look on again, and nothing shared or asked of other testers.
+    assert client.post(f"/api/sets/{s['id']}/sources").json()["set"]["id"] == s["id"]
+    assert client.post(f"/api/sets/{s['id']}/shared").json()["set"]["id"] == s["id"]
+    assert shared.sets.share_payload(s["id"]) is None
+    client.put(f"/api/sets/{s['id']}/tracklist", json={"text": "Bicep - Glue", "source": "custom"})
+    assert shared.sets.share_payload(s["id"]) is None
+
+
+def test_only_1001_links_and_tracklists_are_saved_that_way(monkeypatch, tmp_path):
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    bad = client.post(
+        "/api/sets/from-1001", json={"text": TL_TEXT, "url": "https://youtu.be/dQw4w9WgXcQ"}
+    )
+    assert bad.status_code == 400
+    empty = client.post("/api/sets/from-1001", json={"text": "  ", "url": TL_URL})
+    assert empty.status_code == 400

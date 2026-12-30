@@ -11,7 +11,7 @@ import { setsApi } from "@/features/sets/api";
 import { OPEN_SOULSEEK } from "@/features/soulseek/api";
 import { OPEN_1001, type TracklistsTarget } from "@/features/tracklists/api";
 import { api } from "@/lib/api";
-import { OPEN_SET } from "@/features/sets/openSet";
+import { OPEN_SET, openSet } from "@/features/sets/openSet";
 import { OPEN_IN_LIBRARY } from "@/features/library/openInLibrary";
 import { useWishlistArrivals } from "@/features/wishlist/useWishlistArrivals";
 import { LibraryView } from "@/features/library/Library";
@@ -119,6 +119,11 @@ export default function App() {
     }
   }
 
+  async function saveTracklist(text: string, url: string) {
+    const { set } = await setsApi.from1001(text, url);
+    openSet(set.id);
+  }
+
   // Browser-style view history for the back/forward buttons. Refs (not state) so
   // the closures always see the latest; `bump` re-renders for the enabled state.
   const histRef = useRef<ViewId[]>([]);
@@ -222,12 +227,21 @@ export default function App() {
               onOpenDownloads={() => setDownloadsOpen((o) => !o)}
             />
             <main className="relative min-w-0 flex-1">
-              {tracklistsOpen && (
+              {tracklistsOpen ? (
                 <TracklistsPanel
                   target={tracklistsTarget}
                   onImport={(text, url) => void importTracklist(text, url)}
                   onClose={() => setTracklistsOpen(false)}
                 />
+              ) : (
+                view === "tracklists" && (
+                  // The Tracklists page: browse 1001Tracklists, save one as a set.
+                  <TracklistsPanel
+                    target={{ kind: "save" }}
+                    onImport={saveTracklist}
+                    onClose={goBack}
+                  />
+                )
               )}
               {view === "settings" && (
                 <SettingsView onDone={() => pushView("library")} />

@@ -8,6 +8,7 @@ import {
   ArrowDownToLine,
   Loader2,
   Library,
+  ListMusic,
   Radio,
   RefreshCw,
   Search,
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 export type ViewId =
   | "search"
   | "sets"
+  | "tracklists"
   | "wishlist"
   | "soulseek"
   | "library"
@@ -42,6 +44,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { id: "search", label: "Search", icon: Search },
       { id: "sets", label: "Sets", icon: Radio },
+      { id: "tracklists", label: "Tracklists", icon: ListMusic },
       { id: "wishlist", label: "Wishlist", icon: Heart },
     ],
   },

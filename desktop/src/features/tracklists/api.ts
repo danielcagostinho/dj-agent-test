@@ -18,7 +18,10 @@ export const OPEN_1001 = "dj-open-1001";
  *  Outside the app, a web search within the site / the page in a new tab. */
 /** Where the panel was opened from, so it can import a tracklist there. */
 export type TracklistsTarget =
-  { kind: "wishlist" } | { kind: "set"; setId: string; title: string };
+  | { kind: "wishlist" }
+  | { kind: "set"; setId: string; title: string }
+  /** The Tracklists page: save the tracklist as a set of its own. */
+  | { kind: "save" };
 
 export function open1001(
   opts: {

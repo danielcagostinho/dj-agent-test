@@ -87,10 +87,12 @@ export function TracklistSources({
     "shared-5": "another tester",
   };
 
+  // Saved from 1001Tracklists: no page of its own, only its import and yours.
+  const only1001 = set.platform === "1001";
   const options: TracklistSource[] = [
     "1001",
-    ...(yt || apple ? (["chapters"] as const) : []),
-    ...(apple ? [] : (["description"] as const)),
+    ...(!only1001 && (yt || apple) ? (["chapters"] as const) : []),
+    ...(apple || only1001 ? [] : (["description"] as const)),
     // A comment is only worth offering when one had a tracklist.
     ...(found.comment ? (["comment"] as const) : []),
     "custom",
@@ -164,19 +166,21 @@ export function TracklistSources({
       >
         {options.map(option)}
       </div>
-      <button
-        onClick={onLookAgain}
-        disabled={looking}
-        title={
-          apple
-            ? "Look on Apple Music again for the album's tracks"
-            : `Look on ${site} again for its chapters and description`
-        }
-        aria-label={`Look on ${site} again`}
-        className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-      >
-        <RefreshCw className={cn("h-3.5 w-3.5", looking && "animate-spin")} />
-      </button>
+      {!only1001 && (
+        <button
+          onClick={onLookAgain}
+          disabled={looking}
+          title={
+            apple
+              ? "Look on Apple Music again for the album's tracks"
+              : `Look on ${site} again for its chapters and description`
+          }
+          aria-label={`Look on ${site} again`}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+        >
+          <RefreshCw className={cn("h-3.5 w-3.5", looking && "animate-spin")} />
+        </button>
+      )}
     </div>
   );
 }

@@ -78,6 +78,31 @@ def parse_set_url(url: str) -> dict | None:
     return None
 
 
+_TL_HOSTS = {"www.1001tracklists.com", "1001tracklists.com"}
+_TL_PATH = re.compile(r"^/tracklist/([a-z0-9]{4,12})(?:/|$)", re.I)
+
+
+def tracklist_link(url: str) -> dict | None:
+    """{platform "1001", key, url} for a 1001Tracklists tracklist page. Such a
+    set is only ever made from the site's own export, copied by the user in
+    the app's panel: its page is never fetched (the site's terms)."""
+    try:
+        p = urllib.parse.urlparse((url or "").strip())
+    except ValueError:
+        return None
+    if p.scheme != "https" or (p.hostname or "").lower() not in _TL_HOSTS:
+        return None
+    m = _TL_PATH.match(p.path)
+    if not m:
+        return None
+    key = m.group(1).lower()
+    return {
+        "platform": "1001",
+        "key": key,
+        "url": f"https://www.1001tracklists.com/tracklist/{key}/",
+    }
+
+
 def _get_json(url: str) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
@@ -377,7 +402,7 @@ class SetsStore:
         import (their page, not the tester's) or no set."""
         with self._lock:
             s = self._get(set_id)
-            if not s or s.get("tracklist_source") == "1001":
+            if not s or s.get("tracklist_source") == "1001" or s["platform"] == "1001":
                 return None
             text = s.get("tracklist_text") or ""
             keys = {row_key(r) for r in parse_tracklist(text)} if text else set()
@@ -471,6 +496,14 @@ class SetsStore:
             s["sources_checked"] = True
             self._save()
         return self._fresh(set_id)
+
+    def mark_checked(self, set_id: str) -> None:
+        """Nothing to look for on the set's page (one saved from 1001Tracklists)."""
+        with self._lock:
+            s = self._get(set_id)
+            if s and not s.get("sources_checked"):
+                s["sources_checked"] = True
+                self._save()
 
     def select_source(self, set_id: str, source: str) -> dict | None:
         """Show the tracklist from `source`. KeyError if it has none."""

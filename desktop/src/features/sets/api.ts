@@ -40,7 +40,7 @@ export interface RowLink {
 
 export interface SavedSet {
   id: string;
-  platform: "youtube" | "soundcloud" | "apple";
+  platform: "youtube" | "soundcloud" | "apple" | "1001";
   key: string;
   url: string;
   title: string;
@@ -202,6 +202,13 @@ export const setsApi = {
     return body as { set: SavedSet; added: boolean };
   },
   /** Save the user's own tracklist (or a 1001Tracklists import) and show it. */
+  /** Save a tracklist copied from 1001Tracklists as a set with no player
+   *  (importing it again updates it). */
+  from1001: (text: string, url: string) =>
+    sendJSON<{ set: SavedSet; added: boolean }>("POST", "/api/sets/from-1001", {
+      text,
+      url,
+    }),
   setTracklist: (
     id: string,
     text: string,

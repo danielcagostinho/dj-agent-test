@@ -27,7 +27,7 @@ export function TracklistsPanel({
 }: {
   /** Opened from a set or the wishlist: offer to import straight there. */
   target: TracklistsTarget | null;
-  onImport: (text: string, url: string) => void;
+  onImport: (text: string, url: string) => void | Promise<void>;
   onClose: () => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
@@ -69,7 +69,17 @@ export function TracklistsPanel({
     setCopying(true);
     const r = (await bridge?.copyTracklist?.()) ?? { error: "failed" };
     setCopying(false);
-    if (target && r.text) return onImport(r.text, r.url ?? state?.url ?? "");
+    if (target && r.text) {
+      try {
+        await onImport(r.text, r.url ?? state?.url ?? "");
+      } catch (e) {
+        setNote({
+          ok: false,
+          text: `Couldn't save it: ${e instanceof Error ? e.message : String(e)}`,
+        });
+      }
+      return;
+    }
     setNote(
       r.lines !== undefined
         ? {
@@ -159,9 +169,11 @@ export function TracklistsPanel({
           title={
             state?.signedIn === false
               ? "Log in to 1001Tracklists first: copying tracklists needs an account"
-              : onTracklist
-                ? "Copy this set's tracklist (the site's own export) to paste into a set or the wishlist"
-                : "Open a set's tracklist page first"
+              : onTracklist && target?.kind === "save"
+                ? "Save this tracklist in Sets, to compare with your library, download what you don't have and send to Rekordbox"
+                : onTracklist
+                  ? "Copy this set's tracklist (the site's own export) to paste into a set or the wishlist"
+                  : "Open a set's tracklist page first"
           }
           className="ml-2"
         >
@@ -170,11 +182,13 @@ export function TracklistsPanel({
           ) : (
             <ClipboardCopy className="h-3.5 w-3.5" />
           )}
-          {target?.kind === "set"
-            ? "Import to this set"
-            : target?.kind === "wishlist"
-              ? "Import to wishlist"
-              : "Copy tracklist"}
+          {target?.kind === "save"
+            ? "Save tracklist"
+            : target?.kind === "set"
+              ? "Import to this set"
+              : target?.kind === "wishlist"
+                ? "Import to wishlist"
+                : "Copy tracklist"}
         </Button>
         <button
           onClick={onClose}

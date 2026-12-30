@@ -145,7 +145,7 @@ export const libraryApi = {
 export interface TrackSet {
   id: string;
   title: string;
-  platform: "youtube" | "soundcloud" | "apple";
+  platform: "youtube" | "soundcloud" | "apple" | "1001";
   image: string | null;
   /** Its number in the set, and when it plays (seconds), if known. */
   n: number;

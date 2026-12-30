@@ -23,6 +23,7 @@ import { usePlayer } from "@/features/player/PlayerProvider";
 import { keepsDownloads } from "@/features/soulseek/keepsDownloads";
 import { type SavedSet, setsApi } from "@/features/sets/api";
 import { arrowSeek, keyBelongsTo } from "@/features/sets/arrowSeek";
+import { open1001 } from "@/features/tracklists/api";
 import { clock } from "@/lib/clock";
 import { cn } from "@/lib/utils";
 
@@ -757,6 +758,27 @@ export function SetPlayerSlot({ set }: { set: SavedSet }) {
             tracklist, downloads and Rekordbox all work here.
           </p>
         </div>
+      </div>
+    );
+  }
+  if (!set.embed && set.platform === "1001") {
+    // Only a tracklist: nothing to play, its page on 1001Tracklists.
+    return (
+      <div className="flex items-center gap-4 rounded-lg border border-border bg-card/40 p-4">
+        <PlatformIcon platform="1001" className="h-8 w-8" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">Tracklist from 1001Tracklists</p>
+          <p className="text-xs text-muted-foreground">
+            No mix to play here: compare it with your library, download what you
+            don’t have, or send it to Rekordbox.
+          </p>
+        </div>
+        <button
+          onClick={() => open1001({ url: set.tracklist_url ?? set.url })}
+          className="shrink-0 rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
+        >
+          Open on 1001Tracklists
+        </button>
       </div>
     );
   }

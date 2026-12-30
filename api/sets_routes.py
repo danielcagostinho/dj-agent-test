@@ -32,6 +32,7 @@ from dj_agent.sets import (
     parse_set_url,
     search_youtube,
     tracklist_from_description,
+    tracklist_link,
 )
 from dj_agent.shared_tracklists import (
     auto_links,
@@ -41,7 +42,7 @@ from dj_agent.shared_tracklists import (
     share_tracklist,
 )
 from dj_agent.suggestions import ForYouStore, rank_artists, split_artists
-from dj_agent.tracklist import parse_tracklist
+from dj_agent.tracklist import parse_tracklist, tracklist_title
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -295,6 +296,32 @@ def sets_add(req: SetIn) -> JSONResponse:
     return JSONResponse({"set": s, "added": added}, status_code=201 if added else 200)
 
 
+class From1001In(BaseModel):
+    text: str
+    url: str
+
+
+@router.post("/api/sets/from-1001")
+def sets_from_1001(req: From1001In) -> JSONResponse:
+    """Save a tracklist copied from 1001Tracklists (the site's own export, in
+    the app's panel) as a set with no player: compared with the library,
+    downloaded and sent to Rekordbox like any set. Importing it again updates
+    it. The page itself is never fetched."""
+    link = tracklist_link(req.url)
+    if not link:
+        raise HTTPException(status_code=400, detail="that isn't a 1001Tracklists tracklist")
+    if not parse_tracklist(req.text):
+        raise HTTPException(status_code=400, detail="no tracks in that tracklist")
+    title = tracklist_title(req.text) or link["url"]
+    s, added = shared.sets.add(
+        link, {"title": title[:300], "author": None, "image": None, "embed": None}
+    )
+    s = shared.sets.set_tracklist(s["id"], text=req.text, url=req.url.strip(), source="1001")
+    shared.sets.mark_checked(s["id"])
+    s = next(x for x in shared.sets.all() if x["id"] == s["id"])
+    return JSONResponse({"set": s, "added": added}, status_code=201 if added else 200)
+
+
 def _page_sources(link: dict, details: dict | None = None) -> dict[str, str]:
     """The tracklists a set's page offers: a YouTube video's chapters,
     description and top comment, or a SoundCloud upload's description."""
@@ -487,6 +514,8 @@ def sets_sources(set_id: str) -> dict:
     s = next((x for x in shared.sets.all() if x["id"] == set_id), None)
     if not s:
         raise HTTPException(status_code=404, detail="no such set")
+    if s["platform"] == "1001":  # no page of its own to look on
+        return {"set": s}
     try:
         found = _page_sources(s)
     except LookupError as exc:
@@ -582,6 +611,8 @@ def sets_shared(set_id: str) -> dict:
     s = next((x for x in shared.sets.all() if x["id"] == set_id), None)
     if not s:
         raise HTTPException(status_code=404, detail="no such set")
+    if s["platform"] == "1001":  # 1001Tracklists' tracklists aren't shared
+        return {"set": s}
     try:
         versions = fetch_shared(s["platform"], s["key"])
     except Exception as exc:

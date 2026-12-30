@@ -177,6 +177,14 @@ artists and length (the lookup alone doesn't list a DJ mix's tracks); the
 tracklist is those, timed by adding up the lengths, stored as the "chapters"
 source and shown as "Apple Music". Apple's player can't be driven from the app,
 so these sets have no embed: the set's page links to Apple Music instead.
+Tracklists saved from 1001Tracklists (platform "1001", key the tracklist id,
+`sets.tracklist_link`) are sets with no player at all: the sidebar's
+**Tracklists** page is the 1001Tracklists panel with "Save tracklist", which
+copies the site's own export and `POST /api/sets/from-1001` saves it (title
+from its first line, source "1001"; importing again updates it), then opens
+the set page, where it's compared with the library like any set. Never made
+from a pasted link (that would fetch their page), never looked on again, and
+never shared with other testers, even edited.
 YouTube search (`/api/sets/search` → Worker `/yt/search`) costs 100 of YouTube's
 10,000 units a day: cached a day at the edge and on disk, 5/min per IP.
 

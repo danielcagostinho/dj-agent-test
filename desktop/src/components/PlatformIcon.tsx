@@ -1,13 +1,19 @@
-import { siApplemusic, siSoundcloud, siYoutube } from "simple-icons";
+import {
+  si1001tracklists,
+  siApplemusic,
+  siSoundcloud,
+  siYoutube,
+} from "simple-icons";
 import { cn } from "@/lib/utils";
 
 const ICONS = {
   youtube: { label: "YouTube", icon: siYoutube },
   soundcloud: { label: "SoundCloud", icon: siSoundcloud },
   apple: { label: "Apple Music", icon: siApplemusic },
+  "1001": { label: "1001Tracklists", icon: si1001tracklists },
 } as const;
 
-/** The YouTube, SoundCloud or Apple Music logo, unmodified and in its brand colour (simple-icons
+/** The YouTube, SoundCloud, Apple Music or 1001Tracklists logo, unmodified and in its brand colour (simple-icons
     is build-time only). */
 export function PlatformIcon({
   platform,

@@ -61,6 +61,7 @@ export const PLATFORM = {
   youtube: "YouTube",
   soundcloud: "SoundCloud",
   apple: "Apple Music",
+  "1001": "1001Tracklists",
 } as const;
 
 export function SetDetail({
@@ -341,7 +342,10 @@ export function SetDetail({
               {
                 label: `Open on ${PLATFORM[set.platform]}`,
                 icon: <ExternalLink />,
-                onSelect: () => window.open(set.url, "_blank"),
+                onSelect: () =>
+                  set.platform === "1001"
+                    ? open1001({ url: set.tracklist_url ?? set.url })
+                    : window.open(set.url, "_blank"),
               },
               !preview && {
                 label: "Remove set",
