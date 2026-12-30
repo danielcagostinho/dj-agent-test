@@ -119,7 +119,8 @@ export function ReviewCard({
       )}
       {error && <p className="text-xs text-red-300">{error}</p>}
       <ShorterCutsNote files={shorter} />
-      <div className="flex items-center gap-1">
+      {/* Wraps in a narrow panel (Downloads): the add buttons stay together, on the right. */}
+      <div className="flex flex-wrap items-center gap-1">
         <Button
           size="sm"
           variant="ghost"
@@ -137,11 +138,10 @@ export function ReviewCard({
         </Button>
         {secondary}
         {shorter.length > 0 ? (
-          <>
+          <div className="ml-auto flex gap-1">
             <Button
               size="sm"
               variant="outline"
-              className="ml-auto"
               onClick={() => onApprove([])}
               disabled={!form || busy}
               title="Add it and keep the shorter cut too"
@@ -157,7 +157,7 @@ export function ReviewCard({
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Replace
               original
             </Button>
-          </>
+          </div>
         ) : (
           <Button
             size="sm"
