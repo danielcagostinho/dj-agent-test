@@ -372,8 +372,8 @@ labels links by service (`ServiceIcon`, `serviceOf(uri)`); wishes take
 (`open-link`) opens only well-formed Spotify and Deezer links. Wishes match a track by title, version and
 any shared credited artist.
 
-The Search page (Deezer) is behind the `search` flag (off: no page in the
-nav). Deezer covers: main.cjs redirects the window's dzcdn.net image
+The Search page (Deezer: tracks, artists, releases) is always in the nav;
+its tracks show "In library" from `LibraryIndex` (`_with_owned`). Deezer covers: main.cjs redirects the window's dzcdn.net image
 requests to the sidecar (`/api/cover`, `dj_agent/covers.py`: two at a time,
 refusals retried, kept on disk), since Deezer's image server refuses VPN and
 datacenter addresses. Known covers (wishlist, metadata matches) are saved ahead

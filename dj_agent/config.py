@@ -148,7 +148,7 @@ def complete_onboarding_steps(
     return config
 
 
-FEATURES = {"search", "soulseek", "stores"}  # the flags that exist (all off by default)
+FEATURES = {"soulseek", "stores"}  # the flags that exist (all off by default)
 
 
 def set_rekordbox_xml(path: str | None, *, config_path: str | Path = DEFAULT_CONFIG_PATH) -> Config:

@@ -137,12 +137,14 @@ def test_the_api_saves_download_preferences(monkeypatch):
     assert client.put("/api/settings/downloads", json={"format": "ogg"}).status_code == 422
 
 
-def test_search_page_is_behind_a_flag_off_by_default(tmp_path):
-    from dj_agent.config import load_config, set_feature
+def test_search_is_no_longer_a_flag(tmp_path):
+    import pytest
 
-    path = tmp_path / "config.json"
-    assert not load_config(path).features.get("search")
-    assert set_feature("search", True, config_path=path).features["search"] is True
+    from dj_agent.config import set_feature
+
+    # The Search page (Deezer) is always there now that Spotify is gone.
+    with pytest.raises(ValueError):
+        set_feature("search", True, config_path=tmp_path / "config.json")
 
 
 def test_buy_buttons_are_behind_a_flag_off_by_default(tmp_path):

@@ -75,23 +75,6 @@ export function ExperimentalSettings() {
       <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4">
         <input
           type="checkbox"
-          checked={!!features.search}
-          onChange={(e) => void set("search", e.target.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--primary))]"
-        />
-        <span>
-          <span className="block text-sm font-medium text-foreground">
-            Search
-          </span>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            A Search page in the sidebar for finding tracks (from Deezer) and
-            adding them to your wishlist.
-          </span>
-        </span>
-      </label>
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4">
-        <input
-          type="checkbox"
           checked={!!features.stores}
           onChange={(e) => void set("stores", e.target.checked)}
           className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--primary))]"

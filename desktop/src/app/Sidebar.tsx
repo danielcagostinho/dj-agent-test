@@ -85,12 +85,7 @@ export function Sidebar({
   const aside = useRef<HTMLElement>(null);
   // Soulseek (a feature flag) goes in Discover when it's on.
   const { features } = useFeatures();
-  // Search is behind the "search" flag: without it, there's no page.
-  const withSearch = GROUPS.map((g) => ({
-    ...g,
-    items: g.items.filter((it) => it.id !== "search" || features.search),
-  }));
-  const groups = withSearch.map((g) =>
+  const groups = GROUPS.map((g) =>
     g.label === "Discover" && features.soulseek
       ? {
           ...g,
