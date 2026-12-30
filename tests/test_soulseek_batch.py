@@ -429,3 +429,20 @@ def test_a_search_gives_up_if_soulseek_stays_logged_out(tmp_path):
     assert "disconnected" in tracks[0]["error"]
     assert client.searched == []
     assert fake.t < 2 * OFFLINE_LIMIT + 120  # the rest fail at once, not one wait each
+
+
+def test_an_acapella_falls_back_only_to_an_original_you_dont_have(tmp_path):
+    """Download set fetched originals the library already had (Dec 2026)."""
+    acapella = {"artist": "Bicep", "title": "Glue", "version": "Acapella", "uri": None}
+    client = Client(PEERS)
+    asked = []
+
+    def have(track):
+        asked.append(track)
+        return True
+
+    (glue,) = _run([acapella], client, tmp_path, have=have)["tracks"]
+    assert client.searched == ["Bicep Glue Acapella"]  # the original isn't searched
+    assert glue["best"] is None
+    assert glue["have_original"] is True
+    assert asked[0]["title"] == "Glue" and not asked[0]["version"]

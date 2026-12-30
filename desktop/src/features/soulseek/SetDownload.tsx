@@ -305,6 +305,13 @@ export function SetDownload({
                   <span className={tagClass("red")}>Couldn’t search</span>
                 ) : f.state === "cancelled" ? (
                   <span className="text-muted-foreground">Not searched</span>
+                ) : f.have_original ? (
+                  <span
+                    className={tagClass("emerald")}
+                    title="Nobody online has the acapella, and you already have the original"
+                  >
+                    Have the original
+                  </span>
                 ) : (
                   <span className={tagClass("amber")}>Not found</span>
                 )}

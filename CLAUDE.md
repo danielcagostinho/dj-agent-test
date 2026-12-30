@@ -359,6 +359,8 @@ the acapella words taken off (`soulseek.without_acapella`, mirrored in
 `features/soulseek/acapella.ts`): the one-track search says so above its
 results, Download set marks the pick "Original" (`instead`), and the original
 is downloaded under its own name without the wish's uri (it isn't the wish).
+Not when the original is already in the library or Staging (`have`): the row
+says "Have the original" and nothing is searched or downloaded.
 Blocked users (`slskd.json` `blocked`, lowercased; `PUT /api/soulseek/blocked`,
 from a search result's Ban button, a failed or stuck download's "Block user",
 or Settings): `drop_blocked` leaves their files out of every search, the

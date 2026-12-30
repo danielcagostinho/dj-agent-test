@@ -74,6 +74,8 @@ export interface SetSearchTrack {
   count?: number;
   /** Nobody had the acapella: `best` is its original. */
   instead?: "original";
+  /** Nobody has the acapella, and you already have its original. */
+  have_original?: boolean;
 }
 
 /** A download started in the app, followed into Staging and the library. */

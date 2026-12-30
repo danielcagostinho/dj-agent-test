@@ -642,8 +642,25 @@ def soulseek_set_search(req: SetSearchIn) -> dict:
         cache=search_cache,
         found=soulseek_found,
         blocked=_blocked,
+        have=_have_track,
     )
     return {"id": set_searches.add(job)}
+
+
+def _have_track(track: dict) -> bool:
+    """In the library or waiting in Staging (an acapella's original, before
+    Download set falls back to it)."""
+    from dj_agent.suggestions import split_artists
+
+    artist = track.get("artist") or ""
+    t = {
+        "artists": split_artists(artist) or [artist],
+        "title": track.get("title") or "",
+        "version": track.get("version") or "",
+    }
+    return any(
+        idx and idx.owns(t) for idx in (shared.library_index(), shared.library_index("staging"))
+    )
 
 
 @router.get("/api/soulseek/set-search/{job_id}")

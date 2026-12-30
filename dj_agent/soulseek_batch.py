@@ -85,6 +85,7 @@ class SetSearch:
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], float] = time.time,
         pacer: Pacer | None = None,
+        have: Callable[[dict], bool] = lambda track: False,
     ):
         self.tracks = [
             {k: (t.get(k) or "") for k in ("artist", "title", "version", "uri")} for t in tracks
@@ -98,6 +99,7 @@ class SetSearch:
         self._sleep = sleep
         self._clock = clock
         self._now = now
+        self._have = have  # in the library or Staging already
         self._pacer = pacer or PACER  # shared by every job
         self._paused = False
         self._offline = False  # gave up waiting: the rest fail at once
@@ -160,6 +162,11 @@ class SetSearch:
             instead = {}
             # Nobody has the acapella: its original instead, said so.
             original = without_acapella(want)
+            if original and not any(r.get("match") for r in results) and self._owned(original):
+                # Nobody has it, and you have the original: nothing to get.
+                for i in group:
+                    self._set([i], state="done", best=None, count=0, have_original=True)
+                continue
             if original and not any(r.get("match") for r in results):
                 with contextlib.suppress(Exception):
                     found = self._results(original)
@@ -167,6 +174,12 @@ class SetSearch:
                         results, instead = found, {"instead": "original"}
             for i in group:
                 self._set([i], state="done", **self._best(self.tracks[i], results), **instead)
+
+    def _owned(self, track: dict) -> bool:
+        try:
+            return bool(self._have(track))
+        except Exception:
+            return False
 
     def _results(self, want: dict) -> list[dict]:
         """This track's ranked results: the last hour's, else a quick search."""
