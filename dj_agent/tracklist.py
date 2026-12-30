@@ -69,10 +69,24 @@ def _pieces(line: str) -> list[str]:
     return out
 
 
+def _heading(text: str) -> str | None:
+    """A numbered list's first line when it isn't numbered itself: its name,
+    even with a dash ("Odd Mob - Apple Music Mixes Club Mix 012 2026-10-07",
+    as some 1001Tracklists copies start), never a track."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 2 or _NUMBERED.match(lines[0]) or _URL.search(lines[0]):
+        return None
+    rest = [ln for ln in lines[1:] if _DASH.search(ln)]
+    numbered = sum(bool(_NUMBERED.match(ln)) for ln in rest)
+    return lines[0] if rest and numbered >= 0.6 * len(rest) else None
+
+
 def tracklist_title(text: str) -> str | None:
     """The set's name, when the paste starts with one (1001Tracklists copies
     start "Artist @ Event, Place date"): the first line, if it isn't a track
-    or a link."""
+    or a link, or a numbered list's un-numbered first line."""
+    if heading := _heading(text):
+        return heading[:200]
     for line in text.splitlines():
         line = line.strip()
         if not line:
@@ -124,7 +138,12 @@ def parse_tracklist(text: str) -> list[dict]:
     and at (seconds into the set, when the line has a timestamp).
     Repeats are listed once; IDs never count as repeats."""
     # Lines with a link are never tracks (e.g. "Follow us: https://… - socials").
-    lines = [ln.strip() for ln in text.splitlines() if _DASH.search(ln) and not _URL.search(ln)]
+    heading = _heading(text)
+    lines = [
+        ln.strip()
+        for ln in text.splitlines()
+        if _DASH.search(ln) and not _URL.search(ln) and ln.strip() != heading
+    ]
     # "01 Artist - Title": only a numbered list's leading numbers are numbering;
     # otherwise "2 Unlimited" keeps its 2.
     bare = sum(bool(_BARE_NUMBER.match(_TIMESTAMP.sub("", ln))) for ln in lines)

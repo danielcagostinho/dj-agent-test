@@ -497,6 +497,14 @@ class SetsStore:
             self._save()
         return self._fresh(set_id)
 
+    def name_if_unnamed(self, set_id: str, title: str) -> None:
+        """Name a set still called by its link (saved before it had a name)."""
+        with self._lock:
+            s = self._get(set_id)
+            if s and title and s.get("title") in (s["url"], None, ""):
+                s["title"] = title[:300]
+                self._save()
+
     def mark_checked(self, set_id: str) -> None:
         """Nothing to look for on the set's page (one saved from 1001Tracklists)."""
         with self._lock:

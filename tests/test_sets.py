@@ -894,3 +894,18 @@ def test_only_1001_links_and_tracklists_are_saved_that_way(monkeypatch, tmp_path
     assert bad.status_code == 400
     empty = client.post("/api/sets/from-1001", json={"text": "  ", "url": TL_URL})
     assert empty.status_code == 400
+
+
+def test_a_1001_export_named_with_a_dash_keeps_its_name(monkeypatch, tmp_path):
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    text = "Odd Mob - Apple Music Mixes Club Mix 012 2026-10-07\n\n01. Odd Mob & FAST BOY - Super High [OCTOBER]\n02. Bicep - Glue\n"
+    # Saved before the fix: named by its link. Saving it again names it.
+    old = client.post(
+        "/api/sets/from-1001", json={"text": "1. Bicep - Glue", "url": TL_URL}
+    ).json()["set"]
+    assert old["title"] == "https://www.1001tracklists.com/tracklist/hk18l4k/"
+    s = client.post("/api/sets/from-1001", json={"text": text, "url": TL_URL}).json()["set"]
+    assert s["id"] == old["id"]
+    assert s["title"] == "Odd Mob - Apple Music Mixes Club Mix 012 2026-10-07"
+    assert [t["title"] for t in s["tracklist"]] == ["Super High", "Glue"]

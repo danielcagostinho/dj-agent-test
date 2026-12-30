@@ -318,6 +318,8 @@ def sets_from_1001(req: From1001In) -> JSONResponse:
     )
     s = shared.sets.set_tracklist(s["id"], text=req.text, url=req.url.strip(), source="1001")
     shared.sets.mark_checked(s["id"])
+    if title != link["url"]:
+        shared.sets.name_if_unnamed(s["id"], title)
     s = next(x for x in shared.sets.all() if x["id"] == s["id"])
     return JSONResponse({"set": s, "added": added}, status_code=201 if added else 200)
 
