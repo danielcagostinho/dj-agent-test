@@ -40,6 +40,7 @@ from dj_agent.config import (
     set_download_prefs,
     set_feature,
     set_history,
+    set_rekordbox_crate,
     set_rekordbox_cues,
     set_rekordbox_missing,
     set_rekordbox_set,
@@ -302,6 +303,7 @@ def _rekordbox_import_state(cfg) -> dict:
         "path": str(path),
         "written_at": _rekordbox_mtime(str(path)) or None,
         "sets": list(cfg.rekordbox_sets),
+        "crates": list(cfg.rekordbox_crates),
         "missing": cfg.rekordbox_missing,
         "cues": clean_prefs(cfg.rekordbox_cues),
         "cue_scan": {"running": cue_scanner.running, **cue_scanner.progress},
@@ -330,6 +332,25 @@ def _write_rekordbox_import() -> dict:
                 missing_dir=Path(REKORDBOX_MISSING_DIR) if cfg.rekordbox_missing else None,
             )
             playlists.append((s["title"], rows_))
+    # A crate: its sets' tracks you have, oldest set first, each once (no
+    # placeholders: gaps only mean something in one set's order).
+    crates = {c["id"]: c for c in shared.sets.crates()}
+    for crate_id in cfg.rekordbox_crates:
+        crate = crates.get(crate_id)
+        if not crate:
+            continue
+        members = sorted(
+            (s for s in by_id.values() if crate_id in (s.get("crates") or [])),
+            key=lambda s: s.get("added_at") or 0,
+        )
+        seen: set[str] = set()
+        tracks = []
+        for s in members:
+            for r in sets_routes.owned_rows(s.get("tracklist") or [], index):
+                if r["path"] not in seen:
+                    seen.add(r["path"])
+                    tracks.append(r)
+        playlists.append((crate["name"], tracks))
     cued = _with_cues(playlists, rb, cfg)
     _sync_placeholders(
         {Path(t["path"]) for _, tracks in playlists for t in tracks if t.get("missing")}
@@ -463,6 +484,15 @@ def rekordbox_set(set_id: str, req: RekordboxSetIn) -> dict:
     if req.on and not any(s["id"] == set_id for s in shared.sets.all()):
         raise HTTPException(status_code=404, detail="no such set")
     set_rekordbox_set(set_id, req.on)
+    return _write_rekordbox_import()
+
+
+@api.put("/api/rekordbox/crates/{crate_id}")
+def rekordbox_crate(crate_id: str, req: RekordboxSetIn) -> dict:
+    """Send a crate to Rekordbox as one playlist (or stop), and write the file."""
+    if req.on and not any(c["id"] == crate_id for c in shared.sets.crates()):
+        raise HTTPException(status_code=404, detail="no such crate")
+    set_rekordbox_crate(crate_id, req.on)
     return _write_rekordbox_import()
 
 

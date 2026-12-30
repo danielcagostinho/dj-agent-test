@@ -9,6 +9,8 @@ export interface RekordboxImport {
   written_at: number | null;
   /** Saved sets sent to Rekordbox, each a playlist. */
   sets: string[];
+  /** Crates sent to Rekordbox: one playlist each, its sets' tracks once. */
+  crates?: string[];
   /** Sent sets keep the tracks you don't have yet and IDs, as placeholders. */
   missing: boolean;
   /** Cue points for tracks new to Rekordbox, as chosen. */
@@ -85,6 +87,13 @@ export const rekordboxApi = {
     sendJSON<RekordboxImport>(
       "PUT",
       `/api/rekordbox/sets/${encodeURIComponent(setId)}`,
+      { on },
+    ),
+  /** Send a crate to Rekordbox as one playlist (or stop); writes the file. */
+  sendCrate: (crateId: string, on: boolean) =>
+    sendJSON<RekordboxImport>(
+      "PUT",
+      `/api/rekordbox/crates/${encodeURIComponent(crateId)}`,
       { on },
     ),
   /** Sent sets keep the tracks you don't have yet, or leave them out;

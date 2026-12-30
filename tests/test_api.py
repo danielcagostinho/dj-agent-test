@@ -141,6 +141,7 @@ def test_there_is_no_way_to_write_to_the_users_files():
             # Playlists for Rekordbox to import: the app's own file (never Rekordbox's).
             ("POST", "/api/rekordbox/import"),
             ("PUT", "/api/rekordbox/sets/{set_id}"),
+            ("PUT", "/api/rekordbox/crates/{crate_id}"),
             ("POST", "/api/settings/onboarding"),
             ("POST", "/api/history/played"),
             ("POST", "/api/quality/scan"),

@@ -555,3 +555,64 @@ def test_a_playlist_name_keeps_what_follows_a_hash_sign():
     root = ET.fromstring(build_import_xml([("Experts Only Radio #070 | Best of 2026", [])]))
     names = [n.get("Name") for n in root.iter("NODE") if n.get("Type") == "1"]
     assert names == ["Experts Only Radio \uff03070 | Best of 2026"]
+
+
+def test_a_crate_is_one_playlist_of_its_sets_tracks(monkeypatch, tmp_path):
+    """Send a crate: its sets' tracks you have, each once, in the sets' order
+    (oldest set first), with no placeholders."""
+    import xml.etree.ElementTree as ET
+
+    from api import server
+    from dj_agent.config import Config
+    from dj_agent.sets import SetsStore, parse_set_url
+
+    a, b, c = (tmp_path / n for n in ("A - One.mp3", "B - Two.mp3", "C - Three.mp3"))
+    for f in (a, b, c):
+        f.write_bytes(b"x")
+    rows = [
+        {"path": str(a), "artist": "A", "title": "One", "version": ""},
+        {"path": str(b), "artist": "B", "title": "Two", "version": ""},
+        {"path": str(c), "artist": "C", "title": "Three", "version": ""},
+    ]
+    xml = _xml(tmp_path, [])
+    client, _ = _client(monkeypatch, tmp_path, xml, rows)
+    store = SetsStore(tmp_path / "sets.json")
+    s1, _ = store.add(parse_set_url("https://youtu.be/dQw4w9WgXcQ"), {"title": "One"}, now=1)
+    s2, _ = store.add(parse_set_url("https://youtu.be/aaaaaaaaaaa"), {"title": "Two"}, now=2)
+    store.set_tracklist(s1["id"], text="B - Two\nID - ID\nA - One\nX - Not Mine", url=None)
+    store.set_tracklist(s2["id"], text="A - One\nC - Three", url=None)
+    crate = store.add_crate("oddy")
+    store.set_crates(s1["id"], [crate["id"]])
+    store.set_crates(s2["id"], [crate["id"]])
+    monkeypatch.setattr(server.shared, "sets", store)
+    target = tmp_path / "app" / "rekordbox-import.xml"
+    monkeypatch.setattr(server, "REKORDBOX_IMPORT_PATH", target)
+    chosen: list[str] = []
+
+    def set_crate(crate_id, on):
+        chosen[:] = [x for x in chosen if x != crate_id] + ([crate_id] if on else [])
+
+    monkeypatch.setattr(server, "set_rekordbox_crate", set_crate)
+    monkeypatch.setattr(
+        server,
+        "load_config",
+        lambda: Config(
+            library_path=str(tmp_path),
+            rekordbox_xml=str(xml),
+            rekordbox_missing=True,
+            rekordbox_crates=list(chosen),
+        ),
+    )
+
+    res = client.put(f"/api/rekordbox/crates/{crate['id']}", json={"on": True}).json()
+    assert res["crates"] == [crate["id"]]
+    assert {"name": "oddy", "tracks": 3, "missing": 0, "ids": 0, "cued": 0} in res["playlists"]
+    root = ET.parse(target).getroot()
+    node = next(n for n in root.iter("NODE") if n.get("Name") == "oddy")
+    locs = {t.get("TrackID"): t.get("Location") for t in root.find("COLLECTION")}
+    order = [locs[t.get("Key")].rsplit("/", 1)[-1] for t in node.findall("TRACK")]
+    assert order == ["B%20-%20Two.mp3", "A%20-%20One.mp3", "C%20-%20Three.mp3"]
+
+    assert client.put("/api/rekordbox/crates/nope", json={"on": True}).status_code == 404
+    res = client.put(f"/api/rekordbox/crates/{crate['id']}", json={"on": False}).json()
+    assert "oddy" not in [p["name"] for p in res["playlists"]]

@@ -1,7 +1,17 @@
 // The user's crates on the Sets page: the bar that picks which sets the list
 // shows, and the picker on a set's page that files it into crates.
-import { Check, FolderPlus, Pencil, Plus, Star, Trash2, X } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import {
+  Check,
+  Disc3,
+  FolderPlus,
+  Pencil,
+  Plus,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { rekordboxApi } from "@/features/rekordbox/api";
 import type { Crate, SavedSet } from "@/features/sets/api";
 import type { GroupBy, SortBy } from "@/features/sets/setGroups";
 import { cn } from "@/lib/utils";
@@ -172,6 +182,7 @@ export function CrateBar({
               >
                 <Pencil className="h-3 w-3" /> Rename
               </button>
+              <CrateToRekordbox crateId={active.id} />
               <button
                 onClick={() => setConfirming(active.id)}
                 className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-accent hover:text-foreground"
@@ -183,6 +194,54 @@ export function CrateBar({
         </div>
       )}
     </div>
+  );
+}
+
+/** Send the crate to Rekordbox as one playlist: its sets' tracks you have,
+ *  each once (Settings → Rekordbox sets up the import). */
+function CrateToRekordbox({ crateId }: { crateId: string }) {
+  const [sent, setSent] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    setNote(null);
+    rekordboxApi
+      .status()
+      .then((s) => setSent(!!s.import.crates?.includes(crateId)))
+      .catch(() => {});
+  }, [crateId]);
+  async function toggle() {
+    try {
+      const r = await rekordboxApi.sendCrate(crateId, !sent);
+      const on = !!r.crates?.includes(crateId);
+      setSent(on);
+      setNote(
+        on
+          ? "Sent: refresh rekordbox xml in Rekordbox to see the playlist."
+          : "No longer sent (a playlist already imported stays).",
+      );
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return (
+    <>
+      <button
+        onClick={() => void toggle()}
+        title={
+          sent
+            ? "Stop sending this crate to Rekordbox"
+            : "A Rekordbox playlist of every track you have in this crate's sets"
+        }
+        className={cn(
+          "flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-accent hover:text-foreground",
+          sent && "text-emerald-300",
+        )}
+      >
+        <Disc3 className="h-3 w-3" />
+        {sent ? "In Rekordbox" : "Send to Rekordbox"}
+      </button>
+      {note && <span className="px-1">{note}</span>}
+    </>
   );
 }
 
