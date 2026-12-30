@@ -379,3 +379,27 @@ def test_suggestions_for_names_peers_give_files(dirs):
     ]:
         got = staging.suggestion(str(_flac(s / f"{name}.flac")))
         assert (got["artist"], got["title"], got["version"]) == want, name
+
+
+def _tagged(path, artist, title, bpm):
+    _flac(path)
+    f = mutagen.File(str(path), easy=True)
+    f["artist"], f["title"], f["bpm"] = artist, title, bpm
+    f.save()
+    return path
+
+
+def test_a_sharers_bpm_on_the_end_of_a_title_is_taken_off(dirs):
+    """Soulseek files like "Diamonds 134 (Extended Mix)" tagged BPM 134."""
+    s, _, _ = dirs
+    cases = [
+        ("Diamonds 134 (Extended Mix)", "134", "Diamonds", "Extended Mix"),
+        ("125 130 (Extended Mix)", "130", "125", "Extended Mix"),
+        ("Too Much 128", "128", "Too Much", ""),
+        # A number that's the title, or isn't its BPM, stays.
+        ("365 (Original Mix)", "127", "365", "Original Mix"),
+        ("Room 101", "126", "Room 101", ""),
+    ]
+    for n, (title, bpm, want, version) in enumerate(cases):
+        got = staging.suggestion(str(_tagged(s / f"{n}.flac", "A", title, bpm)))
+        assert (got["title"], got["version"]) == (want, version), title

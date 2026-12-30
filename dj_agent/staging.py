@@ -19,6 +19,7 @@ from dj_agent.catalogue import parse_title
 from dj_agent.importer import _drop_track_number, _free, _inside, tidy_name
 from dj_agent.library import AUDIO_EXTENSIONS, _parse_filename
 from dj_agent.tagging import embed_cover, prune_backups, read_full_tags, write_tags
+from dj_agent.tags import read_bpm_key
 
 # Promo junk download sites add to names: [FREE DOWNLOAD], (Free DL), [OUT NOW]…
 _PROMO = re.compile(
@@ -49,12 +50,26 @@ def suggestion(path: str) -> dict:
             f"{parsed.title} ({parsed.version})" if parsed.version else parsed.title
         )
     title, version = parse_title(_clean(raw_title))
+    title = _without_bpm(title, path)
     return {
         "artist": _clean(artist),
         "title": title,
         "version": version or "",
         "genre": tags.get("genre", ""),
     }
+
+
+def _without_bpm(title: str, path: str) -> str:
+    """A sharer's BPM on the end of a title ("Diamonds 134" in a file tagged
+    BPM 134) taken off. Only the file's own BPM, so "Room 101" stays."""
+    m = re.match(r"^(.*\S)\s+(\d{2,3})$", title)
+    if not m:
+        return title
+    try:
+        bpm = float(read_bpm_key(path)[0] or 0)
+    except (TypeError, ValueError, OSError):
+        return title
+    return m.group(1) if bpm and abs(int(m.group(2)) - bpm) <= 1 else title
 
 
 def approve(
