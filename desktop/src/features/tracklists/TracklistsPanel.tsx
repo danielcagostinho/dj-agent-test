@@ -31,6 +31,7 @@ export function TracklistsPanel({
   onClose: () => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
+  const savePage = target?.kind === "save";
   const [state, setState] = useState<TracklistsState | null>(null);
   const bridge = window.djAgent;
 
@@ -53,12 +54,19 @@ export function TracklistsPanel({
       }
       raf = requestAnimationFrame(tick);
     };
-    tick();
+    // Opened as the Tracklists page (not from a set or the wishlist, which
+    // open the site themselves): the page must exist before it's placed.
+    let gone = false;
+    const ready = savePage ? bridge.open1001?.({}) : undefined;
+    void Promise.resolve(ready).then(() => {
+      if (!gone) tick();
+    });
     return () => {
+      gone = true;
       cancelAnimationFrame(raf);
       bridge.setTracklistsBounds?.(null);
     };
-  }, [bridge]);
+  }, [bridge, savePage]);
 
   const onTracklist = /\/tracklist\//.test(state?.url ?? "");
   const [copying, setCopying] = useState(false);
