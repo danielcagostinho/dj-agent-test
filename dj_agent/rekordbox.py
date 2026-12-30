@@ -136,7 +136,15 @@ _KINDS = {
 }
 
 
-def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
+def _rb_name(name: str) -> str:
+    """Rekordbox cuts a playlist name at "#": a look-alike sign instead."""
+    return name.replace("#", "\uff03")
+
+
+def build_import_xml(
+    playlists: list[tuple[str, list[dict]]],
+    layout: list[str | tuple[str, list[str]]] | None = None,
+) -> str:
     """Playlists of library tracks (path, artist, title, version; album, year,
     bpm if known) as a Rekordbox XML: each track once in the collection,
     each playlist in order without repeats. A row with `missing` ("track"
@@ -146,16 +154,26 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
     A row with `cues` (dj_agent.cues.place) gets them as hot cues, with its
     `seconds`: Rekordbox only takes cues for a track it doesn't have yet,
     and only with the file's Kind, TotalTime and AverageBpm (tested in
-    Rekordbox 7.3)."""
+    Rekordbox 7.3).
+
+    `layout` places them: a playlist's name at the top, or (folder, names) for
+    a folder of them (Rekordbox imports a dragged folder whole). Without it,
+    every playlist at the top."""
     ids: dict[str, int] = {}
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
     ET.SubElement(root, "PRODUCT", Name="dj-agent-test", Version="1", Company="")
     collection = ET.SubElement(root, "COLLECTION")
-    lists = ET.SubElement(ET.SubElement(root, "PLAYLISTS"), "NODE", Type="0", Name="ROOT")
-    lists.set("Count", str(len(playlists)))
-    for name, tracks in playlists:
-        # Rekordbox cuts a playlist name at "#": a look-alike sign instead.
-        node = ET.SubElement(lists, "NODE", Name=name.replace("#", "\uff03"), Type="1", KeyType="0")
+    top = ET.SubElement(ET.SubElement(root, "PLAYLISTS"), "NODE", Type="0", Name="ROOT")
+    by_name = dict(playlists)
+
+    def add(parent: ET.Element, name: str) -> None:
+        if name in by_name:
+            _playlist(
+                ET.SubElement(parent, "NODE", Name=_rb_name(name), Type="1", KeyType="0"),
+                by_name[name],
+            )
+
+    def _playlist(node: ET.Element, tracks: list[dict]) -> None:
         seen: set[str] = set()
         for t in tracks:
             path = t.get("path")
@@ -200,6 +218,17 @@ def build_import_xml(playlists: list[tuple[str, list[dict]]]) -> str:
                     )
             ET.SubElement(node, "TRACK", Key=str(ids[path]))
         node.set("Entries", str(len(node)))
+
+    for entry in layout if layout is not None else [n for n, _ in playlists]:
+        if isinstance(entry, str):
+            add(top, entry)
+            continue
+        folder_name, names = entry
+        folder = ET.SubElement(top, "NODE", Type="0", Name=_rb_name(folder_name))
+        for n in names:
+            add(folder, n)
+        folder.set("Count", str(len(folder)))
+    top.set("Count", str(len(top)))
     collection.set("Entries", str(len(ids)))
     ET.indent(root)
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"

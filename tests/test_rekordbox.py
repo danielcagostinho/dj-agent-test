@@ -606,13 +606,23 @@ def test_a_crate_is_one_playlist_of_its_sets_tracks(monkeypatch, tmp_path):
 
     res = client.put(f"/api/rekordbox/crates/{crate['id']}", json={"on": True}).json()
     assert res["crates"] == [crate["id"]]
-    assert {"name": "oddy", "tracks": 3, "missing": 0, "ids": 0, "cued": 0} in res["playlists"]
+    assert {"name": "oddy (all tracks)", "tracks": 3, "missing": 0, "ids": 0, "cued": 0} in res[
+        "playlists"
+    ]
     root = ET.parse(target).getroot()
-    node = next(n for n in root.iter("NODE") if n.get("Name") == "oddy")
+    # A folder named after the crate: its all-tracks playlist, then each set's.
+    top = root.find("PLAYLISTS").find("NODE")
+    folder = next(n for n in top.findall("NODE") if n.get("Name") == "oddy")
+    assert folder.get("Type") == "0"
+    assert [n.get("Name") for n in folder.findall("NODE")] == ["oddy (all tracks)", "One", "Two"]
+    assert folder.get("Count") == "3"
+    # The sets aren't loose at the top as well.
+    assert [n.get("Name") for n in top.findall("NODE")] == ["Not in Rekordbox", "oddy"]
+    node = folder.findall("NODE")[0]
     locs = {t.get("TrackID"): t.get("Location") for t in root.find("COLLECTION")}
     order = [locs[t.get("Key")].rsplit("/", 1)[-1] for t in node.findall("TRACK")]
     assert order == ["B%20-%20Two.mp3", "A%20-%20One.mp3", "C%20-%20Three.mp3"]
 
     assert client.put("/api/rekordbox/crates/nope", json={"on": True}).status_code == 404
     res = client.put(f"/api/rekordbox/crates/{crate['id']}", json={"on": False}).json()
-    assert "oddy" not in [p["name"] for p in res["playlists"]]
+    assert "oddy (all tracks)" not in [p["name"] for p in res["playlists"]]

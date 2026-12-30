@@ -323,18 +323,21 @@ def _write_rekordbox_import() -> dict:
         )
     index = LibraryIndex(rows)
     by_id = {s["id"]: s for s in shared.sets.all()}
-    for set_id in cfg.rekordbox_sets:
-        s = by_id.get(set_id)
-        if s:
-            rows_ = sets_routes.owned_rows(
-                s.get("tracklist") or [],
-                index,
-                missing_dir=Path(REKORDBOX_MISSING_DIR) if cfg.rekordbox_missing else None,
-            )
+    missing_dir = Path(REKORDBOX_MISSING_DIR) if cfg.rekordbox_missing else None
+    layout: list = [p[0] for p in playlists]
+
+    def set_playlist(s: dict) -> str:
+        """A set's playlist (once), by its name."""
+        if not any(name == s["title"] for name, _ in playlists):
+            rows_ = sets_routes.owned_rows(s.get("tracklist") or [], index, missing_dir=missing_dir)
             playlists.append((s["title"], rows_))
-    # A crate: its sets' tracks you have, oldest set first, each once (no
-    # placeholders: gaps only mean something in one set's order).
+        return s["title"]
+
+    # A crate: a folder of its all-tracks playlist (its sets' tracks you
+    # have, oldest set first, each once, no placeholders) and each set's.
     crates = {c["id"]: c for c in shared.sets.crates()}
+    in_folders: set[str] = set()
+    folders = []
     for crate_id in cfg.rekordbox_crates:
         crate = crates.get(crate_id)
         if not crate:
@@ -350,7 +353,16 @@ def _write_rekordbox_import() -> dict:
                 if r["path"] not in seen:
                     seen.add(r["path"])
                     tracks.append(r)
-        playlists.append((crate["name"], tracks))
+        everything = f"{crate['name']} (all tracks)"
+        playlists.append((everything, tracks))
+        folders.append((crate["name"], [everything, *(set_playlist(s) for s in members)]))
+        in_folders |= {s["id"] for s in members}
+    # Sets sent on their own, unless a sent crate's folder has them.
+    for set_id in cfg.rekordbox_sets:
+        s = by_id.get(set_id)
+        if s and set_id not in in_folders:
+            layout.append(set_playlist(s))
+    layout += folders
     cued = _with_cues(playlists, rb, cfg)
     _sync_placeholders(
         {Path(t["path"]) for _, tracks in playlists for t in tracks if t.get("missing")}
@@ -359,7 +371,7 @@ def _write_rekordbox_import() -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     with _import_lock:  # also written from the background, once cues are in
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(build_import_xml(playlists), encoding="utf-8")
+        tmp.write_text(build_import_xml(playlists, layout), encoding="utf-8")
         tmp.replace(path)
     return {
         **_rekordbox_import_state(cfg),

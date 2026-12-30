@@ -222,9 +222,11 @@ own file (`~/.dj-agent-test-app/rekordbox-import.xml`, `build_import_xml`, the
 same XML format): "Not in Rekordbox" (needs the export) and each saved set the
 user sent (`Config.rekordbox_sets`; a set's tracklist ⋯ menu → Send to
 Rekordbox), its owned tracks in order. A crate can be sent too (`Config.rekordbox_crates`,
-`PUT /api/rekordbox/crates/{id}`, the crate bar's Send to Rekordbox): one
-playlist named after it, its sets' owned tracks, oldest set first, each once,
-no placeholders. Written only on request
+`PUT /api/rekordbox/crates/{id}`, the crate bar's Send to Rekordbox): a
+folder named after it (`build_import_xml`'s `layout`) holding "<crate> (all
+tracks)" (its sets' owned tracks, oldest set first, each once, no
+placeholders) and each of its sets' playlists, which then aren't loose at the
+top too. Written only on request
 (`POST /api/rekordbox/import`: Settings → Rekordbox, or Library → Send to
 Rekordbox; `PUT /api/rekordbox/sets/{id}`). The user points Rekordbox at it once
 (Preferences → Advanced → Database → rekordbox xml → Imported Library) and drags
