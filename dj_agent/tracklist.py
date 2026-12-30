@@ -70,14 +70,15 @@ def _pieces(line: str) -> list[str]:
 
 
 def _heading(text: str) -> str | None:
-    """A numbered list's first line when it isn't numbered itself: its name,
+    """A numbered (or timestamped) list's first line when it isn't itself: its name,
     even with a dash ("Odd Mob - Apple Music Mixes Club Mix 012 2026-10-07",
     as some 1001Tracklists copies start), never a track."""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    if len(lines) < 2 or _NUMBERED.match(lines[0]) or _URL.search(lines[0]):
+    first = lines[0] if lines else ""
+    if len(lines) < 2 or _NUMBERED.match(first) or _TIMESTAMP.match(first) or _URL.search(first):
         return None
     rest = [ln for ln in lines[1:] if _DASH.search(ln)]
-    numbered = sum(bool(_NUMBERED.match(ln)) for ln in rest)
+    numbered = sum(bool(_NUMBERED.match(ln) or _TIMESTAMP.match(ln)) for ln in rest)
     return lines[0] if rest and numbered >= 0.6 * len(rest) else None
 
 

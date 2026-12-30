@@ -909,3 +909,37 @@ def test_a_1001_export_named_with_a_dash_keeps_its_name(monkeypatch, tmp_path):
     assert s["id"] == old["id"]
     assert s["title"] == "Odd Mob - Apple Music Mixes Club Mix 012 2026-10-07"
     assert [t["title"] for t in s["tracklist"]] == ["Super High", "Glue"]
+
+
+EO_TEXT = """John Summit - Experts Only Radio 065 2026-10-13
+
+[00:10] Greggio - Let's Go Down [AETERNA]
+[04:40] Mita Gami - Looking For You [MACCABI HOUSE]
+[35:10] Audio Killers - Not Satisfied (NO STATIC Edit)
+
+Please set a backlink to keep the tracklist up-to-date: https://1001.tl/1ddy3fnt
+"""
+
+
+def test_a_pasted_1001_copy_with_only_its_short_link_is_saved(monkeypatch, tmp_path):
+    from dj_agent.sets import tracklist_link
+
+    assert tracklist_link("https://1001.tl/1ddy3fnt") == {
+        "platform": "1001",
+        "key": "tl-1ddy3fnt",
+        "url": "https://1001.tl/1ddy3fnt",
+    }
+    assert tracklist_link("http://1001.tl/1ddy3fnt") is None
+    monkeypatch.setattr(shared, "sets", SetsStore(tmp_path / "sets.json"))
+    client = TestClient(server.api, base_url="http://127.0.0.1")
+    s = client.post(
+        "/api/sets/from-1001", json={"text": EO_TEXT, "url": "https://1001.tl/1ddy3fnt"}
+    ).json()["set"]
+    # A timestamped list's first line is its name too.
+    assert s["title"] == "John Summit - Experts Only Radio 065 2026-10-13"
+    assert [t["title"] for t in s["tracklist"]] == [
+        "Let's Go Down",
+        "Looking For You",
+        "Not Satisfied",
+    ]
+    assert s["tracklist"][2]["at"] == 35 * 60 + 10

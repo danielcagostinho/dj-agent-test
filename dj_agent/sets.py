@@ -90,7 +90,19 @@ def tracklist_link(url: str) -> dict | None:
         p = urllib.parse.urlparse((url or "").strip())
     except ValueError:
         return None
-    if p.scheme != "https" or (p.hostname or "").lower() not in _TL_HOSTS:
+    host = (p.hostname or "").lower()
+    if p.scheme != "https":
+        return None
+    if host == "1001.tl":
+        # A pasted copy's short link: its own key (it can't be looked up
+        # without fetching the page).
+        m = re.match(r"^/([a-z0-9]{4,12})/?$", p.path, re.I)
+        return (
+            {"platform": "1001", "key": f"tl-{m.group(1)}", "url": f"https://1001.tl/{m.group(1)}"}
+            if m
+            else None
+        )
+    if host not in _TL_HOSTS:
         return None
     m = _TL_PATH.match(p.path)
     if not m:
