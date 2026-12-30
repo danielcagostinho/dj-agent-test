@@ -55,6 +55,7 @@ export function SetDownload({
     tracks.map(() => ({ state: "waiting" })),
   );
   const [searching, setSearching] = useState(true);
+  const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Files the user chose instead of the best one, by track.
   const [chosen, setChosen] = useState<Record<number, SoulseekResult>>({});
@@ -100,6 +101,7 @@ export function SetDownload({
       try {
         const s = await soulseekApi.setSearchState(jobId);
         setFound(s.tracks);
+        setPaused(!!s.paused && !s.done);
         if (s.done) {
           setSearching(false);
           return false;
@@ -219,6 +221,12 @@ export function SetDownload({
         )}
       </div>
       {error && <p className="px-6 py-4 text-sm text-red-300">{error}</p>}
+      {paused && (
+        <p className="mx-6 mb-2 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+          Soulseek disconnected. Waiting for it to reconnect, then the search
+          carries on.
+        </p>
+      )}
       <ol className="min-h-0 flex-1 space-y-0.5 overflow-auto px-4 pb-2">
         {tracks.map((t, i) => {
           const f = found[i] ?? { state: "waiting" };

@@ -213,10 +213,12 @@ export const soulseekApi = {
       })),
     }).then((r) => r.id),
   setSearchState: (id: string) =>
-    slskdJSON<{ done: boolean; tracks: SetSearchTrack[] }>(
-      "GET",
-      `/api/soulseek/set-search/${encodeURIComponent(id)}`,
-    ),
+    slskdJSON<{
+      done: boolean;
+      /** Waiting for Soulseek to log in again. */
+      paused?: boolean;
+      tracks: SetSearchTrack[];
+    }>("GET", `/api/soulseek/set-search/${encodeURIComponent(id)}`),
   stopSetSearch: (id: string) =>
     slskdJSON<unknown>(
       "DELETE",

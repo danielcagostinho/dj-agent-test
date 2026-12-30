@@ -346,7 +346,10 @@ needs every word in the file name. Never remove a running search from slskd
 for the best file for each track not yet got (not IDs, owned, in Staging or
 downloading; each song once): `dj_agent/soulseek_batch.py`, `POST
 /api/soulseek/set-search`, read by id, `DELETE` stops it. Two searches at a
-time, each stopped after ~8s and removed; slskd's "429 Too Many Requests" is
+time, each stopped after ~8s and removed, started at most one every 6s across
+all such searches (`PACER`: Soulseek's server cut the account off after ~140
+searches in 9 minutes), and waiting (`paused`) while slskd isn't logged in, up
+to 15 minutes; slskd's "429 Too Many Requests" is
 waited out; a track searched in the last hour reuses `SearchCache`, and every
 search goes into it. Every found track is ticked; "Change" opens the one-track
 search in pick mode (`onPick`: "Use this"), which shows the cached results.

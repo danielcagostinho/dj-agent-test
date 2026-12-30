@@ -10,6 +10,12 @@ in the last hour uses those results (`SearchCache`), and every search's results
 go into that cache, so choosing another file for a track (the one-track
 search) shows them without searching again. Nothing is downloaded here: the
 window downloads the files the user keeps ticked.
+
+Soulseek's server cuts off an account that searches too fast (about 140
+searches in 9 minutes did, Dec 2026: "Remote connection closed", then logins
+that time out for a while). So searches start at most one every GAP seconds
+across every Download set search (`PACER`), and while slskd isn't logged in a
+job waits (`paused`), up to OFFLINE_LIMIT, rather than failing every track.
 """
 
 from __future__ import annotations
@@ -34,6 +40,30 @@ KEEP_RESULTS = 200
 # slskd refuses searches that come too fast ("429 Too Many Requests"): wait
 # and ask again, longer each time, for up to about a minute.
 BUSY_WAITS = (2.0, 3.0, 5.0, 8.0, 12.0, 15.0, 15.0)
+GAP = 6.0  # seconds between search starts: 10 a minute at most
+RECHECK = 10.0  # seconds between looks while Soulseek is logged out
+OFFLINE_LIMIT = 15 * 60.0  # then the rest fail: "Soulseek is disconnected"
+OFFLINE = "Soulseek is disconnected: try again once it's back"
+
+
+class Pacer:
+    """Spaces out search starts, for every job sharing it."""
+
+    def __init__(self, gap: float = GAP):
+        self.gap = gap
+        self._next = None
+        self._lock = threading.Lock()
+
+    def wait(self, clock: Callable[[], float], sleep: Callable[[float], None]) -> None:
+        with self._lock:
+            now = clock()
+            at = now if self._next is None else max(now, self._next)
+            self._next = at + self.gap
+        if at > now:
+            sleep(at - now)
+
+
+PACER = Pacer()
 
 
 class SetSearch:
@@ -54,6 +84,7 @@ class SetSearch:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], float] = time.time,
+        pacer: Pacer | None = None,
     ):
         self.tracks = [
             {k: (t.get(k) or "") for k in ("artist", "title", "version", "uri")} for t in tracks
@@ -67,6 +98,9 @@ class SetSearch:
         self._sleep = sleep
         self._clock = clock
         self._now = now
+        self._pacer = pacer or PACER  # shared by every job
+        self._paused = False
+        self._offline = False  # gave up waiting: the rest fail at once
         self._lock = threading.Lock()
         self._cancelled = threading.Event()
         self._states: list[dict] = [{"state": "waiting"} for _ in self.tracks]
@@ -86,7 +120,12 @@ class SetSearch:
 
     def state(self) -> dict:
         with self._lock:
-            return {"done": self._done, "tracks": [dict(s) for s in self._states]}
+            return {
+                "done": self._done,
+                # Waiting for Soulseek to log in again.
+                "paused": self._paused,
+                "tracks": [dict(s) for s in self._states],
+            }
 
     def run(self) -> None:
         threads = [threading.Thread(target=self._work) for _ in range(self._workers)]
@@ -139,6 +178,8 @@ class SetSearch:
         if client is None:
             raise RuntimeError("Soulseek isn't running")
         words = {k: want[k] for k in ("artist", "title", "version")}
+        self._wait_online(client)
+        self._pacer.wait(self._clock, self._sleep)
         search_id = self._start(client, words)
         try:
             started = self._clock()
@@ -164,6 +205,33 @@ class SetSearch:
         if want["uri"]:
             self._found.remember_results(want["uri"], results, self._now())
         return results
+
+    def _wait_online(self, client) -> None:
+        """Wait while slskd is connected but not logged in to Soulseek (it
+        reconnects by itself), up to OFFLINE_LIMIT; then give up."""
+        if self._offline:
+            raise RuntimeError(OFFLINE)
+        check = getattr(client, "server", None)
+        if check is None:
+            return
+        started = self._clock()
+        while not self._cancelled.is_set():
+            try:
+                online = bool(check().get("isLoggedIn"))
+            except Exception:  # slskd itself not answering: let the search say
+                online = True
+            if online:
+                with self._lock:
+                    self._paused = False
+                return
+            if self._clock() - started >= OFFLINE_LIMIT:
+                with self._lock:
+                    self._paused = False
+                    self._offline = True
+                raise RuntimeError(OFFLINE)
+            with self._lock:
+                self._paused = True
+            self._sleep(RECHECK)
 
     def _start(self, client, words: dict) -> str:
         """Start a search, waiting while slskd says there are too many."""

@@ -4,8 +4,18 @@ from __future__ import annotations
 
 import threading
 
-from dj_agent.soulseek_batch import SetSearch, SetSearches
+import pytest
+
+from dj_agent import soulseek_batch
+from dj_agent.soulseek_batch import Pacer, SetSearch, SetSearches
 from dj_agent.soulseek_watch import FoundStore, SearchCache
+
+
+@pytest.fixture(autouse=True)
+def _no_spacing(monkeypatch):
+    """Tests don't wait between searches unless they ask to."""
+    monkeypatch.setattr(soulseek_batch, "PACER", Pacer(gap=0.0))
+
 
 GLUE = {"artist": "Bicep", "title": "Glue", "version": ""}
 APRICOTS = {"artist": "Bicep", "title": "Apricots", "version": ""}
@@ -322,3 +332,100 @@ def test_an_acapella_that_is_found_is_kept(tmp_path):
     assert client.searched == ["Bicep Glue Acapella"]
     assert glue["best"]["name"] == "Bicep - Glue (Acapella).wav"
     assert "instead" not in glue
+
+
+class FakeTime:
+    """A clock that moves only when something sleeps."""
+
+    def __init__(self):
+        self.t = 0.0
+        self.slept: list[float] = []
+        self._lock = threading.Lock()
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, s):
+        with self._lock:
+            self.slept.append(s)
+            self.t += s
+
+
+def test_searches_are_spaced_out_so_soulseek_doesnt_cut_the_account_off(tmp_path):
+    """Soulseek's server disconnects an account that searches too fast (about
+    140 searches in 9 minutes did, Dec 2026): at most one every GAP seconds,
+    across every Download set search."""
+    fake = FakeTime()
+    pacer = Pacer(gap=6.0)
+    tracks = [{"artist": "Bicep", "title": f"Track {i}", "version": ""} for i in range(5)]
+    job = SetSearch(
+        tracks,
+        client=lambda: Client({}),
+        ranking=lambda: {},
+        cache=SearchCache(),
+        found=FoundStore(tmp_path / "found.json"),
+        sleep=fake.sleep,
+        clock=fake.clock,
+        pacer=pacer,
+    )
+    job.run()
+    assert job.state()["done"] is True
+    # Five searches over at least 4 gaps.
+    assert fake.t >= 4 * 6.0
+
+
+class Offline(Client):
+    """slskd that's lost the Soulseek server for its first `checks` asks."""
+
+    def __init__(self, by_words, checks):
+        super().__init__(by_words)
+        self.checks = checks
+
+    def server(self):
+        self.checks -= 1
+        return {"isConnected": True, "isLoggedIn": self.checks < 0}
+
+
+def test_a_search_waits_while_soulseek_is_logged_out(tmp_path):
+    fake = FakeTime()
+    client = Offline(PEERS, checks=3)
+    seen = []
+    job = SetSearch(
+        [GLUE],
+        client=lambda: client,
+        ranking=lambda: {"prefer": "lossless", "extended": False},
+        cache=SearchCache(),
+        found=FoundStore(tmp_path / "found.json"),
+        sleep=lambda s: (seen.append(job.state()["paused"]), fake.sleep(s)),
+        clock=fake.clock,
+        pacer=Pacer(gap=0.0),
+    )
+    job.run()
+    state = job.state()
+    assert True in seen  # said so while it waited
+    assert state["paused"] is False
+    assert state["tracks"][0]["best"]["name"] == "Bicep - Glue.flac"
+
+
+def test_a_search_gives_up_if_soulseek_stays_logged_out(tmp_path):
+    from dj_agent.soulseek_batch import OFFLINE_LIMIT
+
+    fake = FakeTime()
+    client = Offline(PEERS, checks=10_000)
+    job = SetSearch(
+        [GLUE, APRICOTS],
+        client=lambda: client,
+        ranking=lambda: {},
+        cache=SearchCache(),
+        found=FoundStore(tmp_path / "found.json"),
+        sleep=fake.sleep,
+        clock=fake.clock,
+        pacer=Pacer(gap=0.0),
+        workers=1,
+    )
+    job.run()
+    tracks = job.state()["tracks"]
+    assert [t["state"] for t in tracks] == ["failed", "failed"]
+    assert "disconnected" in tracks[0]["error"]
+    assert client.searched == []
+    assert fake.t < 2 * OFFLINE_LIMIT + 120  # the rest fail at once, not one wait each
