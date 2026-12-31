@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -112,13 +113,38 @@ def approve(
     for key, value in (("genre", genre), ("album", album), ("date", year)):
         if value and value.strip():
             writes[key] = value.strip()
-    write_tags(str(src), writes)
-    if cover:
-        embed_cover(str(src), cover, cover_mime)
-
+    # Tag a private copy on the destination volume. Until publication the
+    # staged file remains byte-for-byte unchanged, even for cross-volume moves.
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = _free(dest_dir / tidy_name(artist.strip(), title.strip(), version.strip(), src.suffix))
-    shutil.move(str(src), dest)
+    with tempfile.TemporaryDirectory(dir=dest_dir, prefix=".dj-agent-") as temp:
+        draft = Path(temp) / src.name
+        shutil.copy2(src, draft)
+        write_tags(str(draft), writes)
+        if cover:
+            embed_cover(str(draft), cover, cover_mime)
+        dest = _free(
+            dest_dir / tidy_name(artist.strip(), title.strip(), version.strip(), src.suffix)
+        )
+        # A competing import may have taken the name since _free checked it.
+        # Reserve exclusively, then atomically replace only our reservation.
+        dest.touch(exist_ok=False)
+        try:
+            draft.replace(dest)
+        except OSError:
+            dest.unlink(missing_ok=True)
+            raise
+    try:
+        src.unlink()
+    except OSError as exc:
+        try:
+            dest.unlink()
+        except OSError:
+            raise ValueError(
+                f"Added {dest}, but the staging copy remains. Check both before retrying."
+            ) from exc
+        raise ValueError(
+            "Could not remove the staged file. The library addition was rolled back."
+        ) from exc
     prune_backups(backups)
     return dest
 
@@ -143,21 +169,24 @@ def duplicate_groups(rows: list[dict], quality: dict[str, dict] | None = None) -
     and punctuation) with a credited artist in common. Each group is best first:
     genuine lossless, then bigger; a copy the quality check found to be fake
     lossless comes last. Rows need path, format, size_mb, artist, title, version."""
-    from dj_agent.match import _version, normalize, same_artists
+    from dj_agent.match import _version, normalize, same_artists, usable_identity
 
     quality = quality or {}
     by_song: dict[tuple[str, str], list[dict]] = {}
     for r in rows:
-        if r.get("title"):
+        if usable_identity(r.get("title"), r.get("version")):
             by_song.setdefault((normalize(r["title"]), _version(r.get("version"))), []).append(r)
     groups: list[list[dict]] = []
     for files in by_song.values():
         clusters: list[list[dict]] = []
         for f in files:
-            joined = [c for c in clusters if any(same_artists(_credit(f), _credit(g)) for g in c)]
-            clusters = [c for c in clusters if c not in joined] + [
-                [f] + [g for c in joined for g in c]
-            ]
+            # Any member can become the keeper. Every pair must match directly.
+            for cluster in clusters:
+                if all(same_artists(_credit(f), _credit(g)) for g in cluster):
+                    cluster.append(f)
+                    break
+            else:
+                clusters.append([f])
         groups += [c for c in clusters if len(c) > 1]
 
     def rank(f: dict) -> tuple:

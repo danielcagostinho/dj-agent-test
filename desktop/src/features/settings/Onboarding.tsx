@@ -310,10 +310,11 @@ export function OnboardingView({
                 </Feature>
                 <Feature
                   icon={<ShieldCheck className="h-5 w-5" />}
-                  title="Your files stay untouched"
+                  title="You control file changes"
                 >
-                  The app only reads your music. It never renames, retags, moves
-                  or deletes anything.
+                  Scanning is read-only. Approving a track can retag, rename and
+                  move it. Removing or replacing a file can send it to the
+                  Trash.
                 </Feature>
               </div>
               <div className="flex justify-end">
@@ -522,9 +523,19 @@ function AccountStep({
   canGoBack: boolean;
 }) {
   const [status, setStatus] = useState<AccountStatus | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    void accountApi.status().then(setStatus);
-  }, []);
+    let live = true;
+    setFailed(false);
+    accountApi.status().then(
+      (next) => live && setStatus(next),
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
   return (
     <section className="space-y-6">
       <div>
@@ -535,7 +546,14 @@ function AccountStep({
           app, and send problem reports.
         </p>
       </div>
-      {status?.signed_in ? (
+      {failed ? (
+        <div role="alert" className="space-y-2">
+          <p>Couldn’t check your account. Try again when the app is ready.</p>
+          <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+        </div>
+      ) : !status ? (
+        <p role="status">Checking your account…</p>
+      ) : status.signed_in ? (
         <p className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
           <Check className="h-4 w-4" /> Signed in as {status.username}
         </p>

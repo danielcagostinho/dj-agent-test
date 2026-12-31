@@ -15,6 +15,9 @@ import hmac
 import os
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -33,6 +36,7 @@ from dj_agent.analysis import AnalysisCache, AnalysisScanner
 from dj_agent.catalogue import CatalogueError, RateLimited
 from dj_agent.config import (
     DEFAULT_CONFIG_PATH,
+    Config,
     complete_onboarding_steps,
     configure,
     configure_staging,
@@ -61,6 +65,7 @@ from dj_agent.musicbrainz import MusicBrainz
 from dj_agent.quality import QualityCache, QualityScanner
 from dj_agent.rekordbox import (
     RekordboxCollection,
+    _rb_name,
     build_import_xml,
     read_collection,
     write_silence,
@@ -310,8 +315,36 @@ def _rekordbox_import_state(cfg) -> dict:
     }
 
 
-def _write_rekordbox_import() -> dict:
-    cfg = load_config()
+def _write_rekordbox_import(
+    *,
+    selection: tuple[str, str, bool] | None = None,
+    missing: bool | None = None,
+    cues: dict | None = None,
+) -> dict:
+    # Serialize the entire read/build/publish operation with background cue refreshes.
+    with _import_lock:
+        cfg = load_config()
+        persist = None
+        if selection:
+            kind, key, on = selection
+            field = "rekordbox_sets" if kind == "set" else "rekordbox_crates"
+            setter = set_rekordbox_set if kind == "set" else set_rekordbox_crate
+            ids = [i for i in getattr(cfg, field) if i != key]
+            if on:
+                ids.append(key)
+            cfg = replace(cfg, **{field: ids})
+            persist = partial(setter, key, on)
+        elif missing is not None:
+            cfg = replace(cfg, rekordbox_missing=missing)
+            persist = partial(set_rekordbox_missing, missing)
+        elif cues is not None:
+            cfg = replace(cfg, rekordbox_cues=cues)
+            persist = partial(set_rekordbox_cues, cues)
+
+        return _publish_rekordbox(cfg, persist)
+
+
+def _publish_rekordbox(cfg: Config, persist: Callable | None) -> dict:
     if not cfg.library_path or not Path(cfg.library_path).is_dir():
         raise HTTPException(status_code=400, detail="choose a library folder first")
     rows = dj.library_view()
@@ -326,12 +359,25 @@ def _write_rekordbox_import() -> dict:
     missing_dir = Path(REKORDBOX_MISSING_DIR) if cfg.rekordbox_missing else None
     layout: list = [p[0] for p in playlists]
 
+    set_names: dict[str, str] = {}
+    used = {_rb_name(NOT_IN_REKORDBOX).casefold()}
+
+    def unique_name(title: str) -> str:
+        name = title
+        n = 1
+        while _rb_name(name).casefold() in used:
+            n += 1
+            name = f"{title} ({n})"
+        used.add(_rb_name(name).casefold())
+        return name
+
     def set_playlist(s: dict) -> str:
-        """A set's playlist (once), by its name."""
-        if not any(name == s["title"] for name, _ in playlists):
+        if s["id"] not in set_names:
+            name = unique_name(s["title"])
+            set_names[s["id"]] = name
             rows_ = sets_routes.owned_rows(s.get("tracklist") or [], index, missing_dir=missing_dir)
-            playlists.append((s["title"], rows_))
-        return s["title"]
+            playlists.append((name, rows_))
+        return set_names[s["id"]]
 
     # A crate: a folder of its all-tracks playlist (its sets' tracks you
     # have, oldest set first, each once, no placeholders) and each set's.
@@ -353,7 +399,7 @@ def _write_rekordbox_import() -> dict:
                 if r["path"] not in seen:
                     seen.add(r["path"])
                     tracks.append(r)
-        everything = f"{crate['name']} (all tracks)"
+        everything = unique_name(f"{crate['name']} (all tracks)")
         playlists.append((everything, tracks))
         folders.append((crate["name"], [everything, *(set_playlist(s) for s in members)]))
         in_folders |= {s["id"] for s in members}
@@ -364,17 +410,33 @@ def _write_rekordbox_import() -> dict:
             layout.append(set_playlist(s))
     layout += folders
     cued = _with_cues(playlists, rb, cfg)
-    _sync_placeholders(
-        {Path(t["path"]) for _, tracks in playlists for t in tracks if t.get("missing")}
-    )
+    wanted = {Path(t["path"]) for _, tracks in playlists for t in tracks if t.get("missing")}
     path = Path(REKORDBOX_IMPORT_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _import_lock:  # also written from the background, once cues are in
-        tmp = path.with_suffix(".tmp")
+    previous = path.read_bytes() if persist and path.exists() else None
+    tmp = path.with_suffix(".tmp")
+    try:
         tmp.write_text(build_import_xml(playlists, layout), encoding="utf-8")
+        _sync_placeholders(wanted, prune=False)
         tmp.replace(path)
+        if persist:
+            try:
+                persist()
+            except Exception:
+                if previous is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    tmp.write_bytes(previous)
+                    tmp.replace(path)
+                raise
+    finally:
+        tmp.unlink(missing_ok=True)
+    # Only prune after the new XML and preferences have both committed.
+    with contextlib.suppress(OSError):
+        _sync_placeholders(wanted, prune=True)
     return {
         **_rekordbox_import_state(cfg),
+        "set_names": set_names,
         "cued": cued,
         "playlists": [
             {
@@ -443,14 +505,14 @@ def _rewrite_quietly() -> None:
         _write_rekordbox_import()
 
 
-def _sync_placeholders(wanted: set[Path]) -> None:
+def _sync_placeholders(wanted: set[Path], *, prune: bool) -> None:
     """The silent files placeholders point at, in the app's own folder: made
     if missing, and ones no playlist uses any more removed."""
     folder = Path(REKORDBOX_MISSING_DIR)
     for p in wanted:
         if _inside_dir(str(p), folder) and not p.exists():
             write_silence(p)
-    if folder.is_dir():
+    if prune and folder.is_dir():
         for p in folder.rglob("*.wav"):
             if p not in wanted:
                 p.unlink(missing_ok=True)
@@ -468,16 +530,14 @@ class RekordboxMissingIn(BaseModel):
 def settings_rekordbox_missing(req: RekordboxMissingIn) -> dict:
     """Sent sets keep the tracks the user doesn't have yet (placeholders), or
     leave them out; the file is written again."""
-    set_rekordbox_missing(req.on)
-    return _write_rekordbox_import()
+    return _write_rekordbox_import(missing=req.on)
 
 
 @api.put("/api/settings/rekordbox/cues")
 def settings_rekordbox_cues(prefs: dict) -> dict:
     """Which cue points go on tracks new to Rekordbox, and their colours; the
     file is written again."""
-    set_rekordbox_cues(clean_prefs(prefs))
-    return _write_rekordbox_import()
+    return _write_rekordbox_import(cues=clean_prefs(prefs))
 
 
 @api.post("/api/rekordbox/import")
@@ -495,8 +555,7 @@ def rekordbox_set(set_id: str, req: RekordboxSetIn) -> dict:
     """Send a saved set to Rekordbox as a playlist (or stop), and write the file."""
     if req.on and not any(s["id"] == set_id for s in shared.sets.all()):
         raise HTTPException(status_code=404, detail="no such set")
-    set_rekordbox_set(set_id, req.on)
-    return _write_rekordbox_import()
+    return _write_rekordbox_import(selection=("set", set_id, req.on))
 
 
 @api.put("/api/rekordbox/crates/{crate_id}")
@@ -504,8 +563,7 @@ def rekordbox_crate(crate_id: str, req: RekordboxSetIn) -> dict:
     """Send a crate to Rekordbox as one playlist (or stop), and write the file."""
     if req.on and not any(c["id"] == crate_id for c in shared.sets.crates()):
         raise HTTPException(status_code=404, detail="no such crate")
-    set_rekordbox_crate(crate_id, req.on)
-    return _write_rekordbox_import()
+    return _write_rekordbox_import(selection=("crate", crate_id, req.on))
 
 
 # Buy on iTunes (a click in a track's Buy menu): the iTunes Store page Apple's

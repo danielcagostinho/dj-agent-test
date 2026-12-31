@@ -20,10 +20,24 @@ _ORIGINAL = {"original", "original mix", "original version"}
 
 
 def normalize(text: str | None) -> str:
-    text = unicodedata.normalize("NFKD", text or "")
-    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
-    text = re.sub(r"[^a-z0-9]+", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
+    # Fold Latin accents only. Removing all combining marks would also
+    # collapse distinct kana and strip vowel signs in other scripts.
+    chars = []
+    latin = False
+    for c in unicodedata.normalize("NFKD", text or "").lower():
+        if unicodedata.category(c).startswith("M"):
+            if not latin:
+                chars.append(c)
+            continue
+        latin = unicodedata.name(c, "").startswith("LATIN")
+        chars.append(c if c.isalnum() else " ")
+    return " ".join(unicodedata.normalize("NFC", "".join(chars)).split())
+
+
+def usable_identity(title: str | None, version: str | None) -> bool:
+    return any(c.isalnum() for c in normalize(title)) and (
+        not (version or "").strip() or any(c.isalnum() for c in normalize(version))
+    )
 
 
 def _version(version: str | None) -> str:
@@ -53,6 +67,8 @@ class LibraryIndex:
         # Remixes by title, for tracklists that credit the remixer instead.
         self._remixes: dict[str, list[dict]] = {}
         for r in rows:
+            if not usable_identity(r.get("title"), r.get("version")):
+                continue
             title, version = normalize(r.get("title")), _version(r.get("version"))
             self._by_key.setdefault((title, version), []).append(r)
             if _REMIX_WORDS.search(version):
@@ -69,7 +85,9 @@ class LibraryIndex:
         and version."""
         title, version = normalize(track.get("title")), _version(track.get("version"))
         names = [normalize(a) for a in track.get("artists") or [track.get("artist")]]
-        candidates = self._by_key.get((title, version))
+        if not usable_identity(track.get("title"), track.get("version")):
+            return []
+        candidates = [r for r in self._by_key.get((title, version), []) if self._credited(r, names)]
         if not candidates:
             if version:
                 return []
@@ -83,7 +101,7 @@ class LibraryIndex:
                 if any(_contains(_version(r.get("version")), n) for n in names if n)
                 and not self._credited(r, names)
             ]
-        return [r for r in candidates if self._credited(r, names)]
+        return candidates
 
     @staticmethod
     def _credited(row: dict, names: list[str]) -> bool:

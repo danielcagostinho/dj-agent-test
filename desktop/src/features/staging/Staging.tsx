@@ -162,12 +162,13 @@ export function StagingView({
     setApproving(r.path);
     setRemoveNote(null);
     try {
-      const res = await approveStaged(r.path, await formFor(r));
+      const submitted = await formFor(r);
+      const res = await approveStaged(r.path, submitted);
       setRows((cur) => cur.filter((x) => x.path !== r.path));
       setEditing((cur) => (cur === r.path ? null : cur));
       // In the library: the shorter cut it replaces goes to the Trash.
       const replaced = replace.length
-        ? replacedNote(replace, await trashShorterCuts(replace))
+        ? replacedNote(replace, await trashShorterCuts(replace, submitted))
         : "";
       setRemoveNote(
         `Added to your library: ${res.name}` +
