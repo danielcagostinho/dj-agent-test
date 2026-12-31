@@ -423,7 +423,7 @@ function Review({ t, onChanged }: { t: Transfer; onChanged: () => void }) {
       await approveStaged(path, form);
       // In the library: now the shorter cut it replaces goes to the Trash.
       if (replace.length) {
-        const gone = await trashShorterCuts(replace);
+        const gone = await trashShorterCuts(replace, form);
         if (gone < replace.length) setError(replacedNote(replace, gone));
       }
       onChanged();

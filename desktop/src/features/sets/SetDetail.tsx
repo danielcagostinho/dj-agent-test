@@ -107,7 +107,9 @@ export function SetDetail({
     try {
       const r = await rekordboxApi.sendSet(set.id, on);
       setInRekordbox(on);
-      const list = r.playlists?.find((p) => p.name === set.title);
+      const list = r.playlists?.find(
+        (p) => p.name === (r.set_names?.[set.id] ?? set.title),
+      );
       const n = list?.tracks ?? 0;
       const gaps = [
         list?.missing && `${list.missing} not downloaded yet`,

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from dj_agent.match import _version, normalize, same_artists
+from dj_agent.match import _version, normalize, same_artists, usable_identity
 
 PAGES = 2  # Deezer search pages of 10, per query
 
@@ -68,13 +68,14 @@ def shorter_cuts(artist: str, title: str, version: str | None, rows: list[dict])
     """The library rows an extended cut supersedes: the same track, the same
     remix (or the original), in a shorter cut. Nothing if `version` isn't an
     extended cut."""
-    if not is_extended(version):
+    if not is_extended(version) or not usable_identity(title, version):
         return []
     want, c = normalize(title), cut(version)
     return [
         r
         for r in rows
-        if normalize(r.get("title")) == want
+        if usable_identity(r.get("title"), r.get("version"))
+        and normalize(r.get("title")) == want
         and same_artists(r.get("artist"), artist)
         and cut(r.get("version")) == c
         and not is_extended(r.get("version"))

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, release-0.6]
 
 # The jobs only read the repo; don't hand them a token that can write.
 permissions:
@@ -36,3 +36,20 @@ jobs:
           restore-keys: ${{ runner.os }}-pip-
       - run: pip install -r requirements-dev.txt
       - run: pytest -q --tb=short
+
+  desktop:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm install --no-save --ignore-scripts playwright@1.60.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/check-recovery.cjs

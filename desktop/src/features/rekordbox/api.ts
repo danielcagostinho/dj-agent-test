@@ -21,6 +21,7 @@ export interface RekordboxImport {
   cued?: number;
   /** What was written (only right after writing); `missing` and `ids` of
    *  `tracks` are placeholders, `cued` tracks have cues. */
+  set_names?: Record<string, string>;
   playlists?: {
     name: string;
     tracks: number;
